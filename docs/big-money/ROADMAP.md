@@ -1080,6 +1080,9 @@ through it (W4's bills and renewals) rather than building their own.
   the daily summary are next.
 - **W10.4 — Budget-side sources:** overspent categories and held-back bank
   changes, which only the app can compute from the budget, and W4.2's bills.
+  Categories and the month close to their budget or over it are implemented
+  (2026-12-17, `plans/budget-alerts.md`, L058), told while an app is open
+  somewhere. Held-back changes and bills are next.
 
 **Done when:** an alert is raised once per condition and resolves when the
 condition ends; each member of a profile sees its alerts with their own read

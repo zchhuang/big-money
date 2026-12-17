@@ -99,12 +99,14 @@ export function createAlertService(
      * nothing, so a slow evaluation cannot undo a newer one. `now` is the
      * time it is applied: a stored time later than that came from a clock
      * that has since jumped back, and is ignored, so it cannot freeze
-     * evaluation until the clock catches up.
+     * evaluation until the clock catches up. `reader` is the person the report
+     * came from, if any: a new alert they know of already is read for them.
      */
     apply(
       report: SourceReport,
       evaluatedAt: number,
       now: number = evaluatedAt,
+      reader?: string,
     ): ApplyResult {
       const type: AlertType = report.type;
       if (EVENT_TYPES.includes(type)) throw new Error('alert-report-kind');
@@ -119,6 +121,9 @@ export function createAlertService(
           return { removed, surfaced, resolved };
         }
         repository.setEvaluatedAt(type, evaluatedAt);
+        for (const subject of report.marked ?? []) {
+          repository.setMark(type, subject, evaluatedAt);
+        }
         const keep = new Set([
           ...report.raised.map(draft => draft.dedupeKey),
           ...report.unknown,
@@ -150,11 +155,13 @@ export function createAlertService(
               changedAt: evaluatedAt,
               resolvedAt: null,
             });
-            surfaced.push(id);
+            if (!draft.isTold) surfaced.push(id);
+            else if (reader) repository.mark(reader, id, 'read_at', now);
             continue;
           }
           const reopened = existing.state === 'resolved';
-          const changed = reopened || existing.variant !== draft.variant;
+          const changed =
+            !draft.isTold && (reopened || existing.variant !== draft.variant);
           repository.update({
             ...existing,
             severity: draft.severity,
@@ -314,6 +321,22 @@ export function createAlertService(
               ...row,
               payload: { ...payload, ended: 'turned-off' },
             });
+          }
+        }
+        if (type === 'budget.limit') {
+          for (const open of repository.openKeys(type)) {
+            const row = repository.find(type, open.dedupeKey);
+            if (!row) continue;
+            const payload = parseAlertPayload('budget.limit', row.payload);
+            repository.update({
+              ...row,
+              payload: { ...payload, ended: 'turned-off' },
+            });
+          }
+          // Back on starts over, quietly: what was crossed meanwhile is not
+          // told all at once.
+          for (const subject of repository.marks(type).keys()) {
+            repository.removeMark(type, subject);
           }
         }
         repository.resolveAll(type, now);

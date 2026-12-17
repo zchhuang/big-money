@@ -50,6 +50,7 @@ function cells(month: string) {
 
 let readMonth: (month: string) => unknown;
 let saved: unknown[];
+let read: unknown[];
 let schedules: unknown[];
 let spending: unknown[];
 let canRead: (table: string) => boolean;
@@ -76,6 +77,7 @@ beforeEach(() => {
   localStorage.clear();
   readMonth = cells;
   saved = [];
+  read = [];
   schedules = [];
   spending = [];
   canRead = () => true;
@@ -93,6 +95,10 @@ beforeEach(() => {
     'budget/budget-amount': args => {
       saved.push(args);
       return null;
+    },
+    'alerts-mark-read': args => {
+      read.push(args);
+      return { data: { updated: 1 } };
     },
     'accounts-get': () => [
       { id: 'checking', name: 'Fixture Checking', offbudget: 0, closed: 0 },
@@ -127,12 +133,12 @@ afterEach(() => {
   window.innerWidth = initialWidth;
 });
 
-function renderPage(prefs: SyncedPrefs = {}) {
+function renderPage(prefs: SyncedPrefs = {}, entry = '/budget') {
   const store = createTestAppStore();
   store.dispatch(mergeSyncedPrefs(prefs));
   render(
     <TestProviders store={store} queryClient={createTestQueryClient()}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[entry]}>
         <BudgetOverTimePage />
       </MemoryRouter>
     </TestProviders>,
@@ -240,6 +246,26 @@ describe('BudgetOverTimePage', () => {
       expect(await button(/^Left in Groceries/)).toBeInTheDocument();
     },
   );
+
+  it('opens at the category an alert is about, in this month', async () => {
+    window.innerWidth = 375;
+    // Nothing is overspent, so the phone would keep the group closed.
+    readMonth = month =>
+      cells(month).map(({ name, value }) => ({
+        name,
+        value: name.endsWith('leftover-groceries') ? 2_000 : value,
+      }));
+    localStorage.setItem('budget.startMonth', JSON.stringify('2016-11'));
+    renderPage({}, '/budget?category=groceries&alert=alert-1');
+    expect(await button(/^Left in Groceries/)).toBeInTheDocument();
+    expect(screen.getByTestId('over-time-month')).toHaveTextContent(
+      'January 2017',
+    );
+    expect(screen.getByRole('row', { current: true })).toHaveTextContent(
+      'Groceries',
+    );
+    await vi.waitFor(() => expect(read).toEqual([{ ids: ['alert-1'] }]));
+  });
 
   it('shows what a tracking budget will save, and what it did', async () => {
     renderPage({ budgetType: 'tracking' });

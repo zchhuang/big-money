@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
@@ -15,6 +16,7 @@ import { LeftCell } from './LeftCell';
 import { SERIES_COLORS } from './seriesColors';
 import { ShareBar } from './ShareBar';
 import { SHARE_COLUMNS } from './shareColumns';
+import { useLinkedCategory } from './useBudgetLink';
 import { useFigureLabel } from './useFigureLabel';
 
 const rowClass = css({
@@ -61,6 +63,11 @@ export function CategoryTable({
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
   const labelOf = useFigureLabel();
+  const linked = useLinkedCategory();
+  const linkedRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (linked) linkedRow.current?.scrollIntoView?.({ block: 'center' });
+  }, [linked]);
   const color = SERIES_COLORS[colorIndex];
   const scale = Math.max(
     ...categories.map(({ spent, due, budgeted }) =>
@@ -107,7 +114,18 @@ export function CategoryTable({
         </span>
       </div>
       {categories.map(category => (
-        <div key={category.id} role="row" className={rowClass}>
+        <div
+          key={category.id}
+          ref={category.id === linked ? linkedRow : undefined}
+          role="row"
+          aria-current={category.id === linked ? 'true' : undefined}
+          className={rowClass}
+          style={
+            category.id === linked
+              ? { backgroundColor: theme.tableRowBackgroundHighlight }
+              : undefined
+          }
+        >
           <span role="rowheader" style={{ overflowWrap: 'anywhere' }}>
             {category.name}
           </span>

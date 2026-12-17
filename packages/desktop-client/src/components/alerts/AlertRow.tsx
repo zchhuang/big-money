@@ -13,6 +13,7 @@ import { toneColor } from '#components/banksync/toneColor';
 import { useNavigate } from '#hooks/useNavigate';
 
 import { describeAlert } from './alertMessages';
+import { budgetAlertPath } from './budgetAlertText';
 
 const figure = {
   ...styles.tnum,
@@ -60,6 +61,7 @@ export function AlertRow({
   // Connections fixes a connection; a large charge has nothing to fix there.
   const canOpenBankSync = isOpen && alert.type === 'connection.attention';
   // A phone that stopped is set up again in Settings.
+  const canOpenBudget = isOpen && alert.type === 'budget.limit';
   const canOpenSettings = isOpen && alert.type === 'channel.push_stopped';
 
   return (
@@ -115,7 +117,7 @@ export function AlertRow({
         </Text>
       </View>
 
-      {(canOpenBankSync || canOpenSettings || canDismiss) && (
+      {(canOpenBankSync || canOpenBudget || canOpenSettings || canDismiss) && (
         <View
           style={{
             flexDirection: 'row',
@@ -136,6 +138,15 @@ export function AlertRow({
               }
             >
               <Trans>Open Connections</Trans>
+            </Button>
+          )}
+          {canOpenBudget && (
+            <Button
+              size={size}
+              variant="normal"
+              onPress={() => navigate(budgetAlertPath(alert))}
+            >
+              <Trans>Open Budget</Trans>
             </Button>
           )}
           {canOpenSettings && (

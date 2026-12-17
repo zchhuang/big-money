@@ -1,7 +1,11 @@
 // What a push says (W10 M3). Pure. `detailed` (the default, the owner's
 // choice) names amounts, merchants and accounts; `generic` says only what
 // kind of thing happened. Either way it travels inside Bark's ciphertext.
-import type { AlertSeverity, AlertView } from '#alerts/models';
+import type {
+  AlertSeverity,
+  AlertView,
+  BudgetLimitPayload,
+} from '#alerts/models';
 import type { Money } from '#financial/models';
 
 import type { BarkLevel, BarkMessage } from './bark';
@@ -50,8 +54,55 @@ function absolute(amount: Money): Money {
   return { ...amount, minor: amount.minor.replace(/^-/, '') };
 }
 
+/** The days after `today` in a budget's month; negative once it is over. */
+export function daysLeftIn(month: string, today: string) {
+  const [year, number] = month.split('-').map(Number);
+  // Day 0 of the next month is the last of this one.
+  return Math.round(
+    (Date.UTC(year, number, 0) - Date.parse(today)) / 86_400_000,
+  );
+}
+
+/** What is left once the scheduled payments are made; below zero, over. */
+function leftOf({ spent, limit, due }: BudgetLimitPayload): Money {
+  const minor = BigInt(limit.minor) - BigInt(spent.minor) - BigInt(due.minor);
+  return { ...limit, minor: minor.toString() };
+}
+
+function budgetText(
+  payload: BudgetLimitPayload,
+  today: string,
+): { title: string; body: string } {
+  const { categoryName, spent, limit, due } = payload;
+  const name = categoryName ?? 'This month';
+  const left = leftOf(payload);
+  const isOver = BigInt(left.minor) < 0n;
+  // Only the payments still to come put it over.
+  const isComing = isOver && BigInt(spent.minor) <= BigInt(limit.minor);
+  const days = daysLeftIn(payload.month, today);
+  const coming =
+    BigInt(due.minor) > 0n
+      ? `, with ${formatMoney(due)} of scheduled payments to come`
+      : '';
+  return {
+    title: isOver
+      ? `${name} ${isComing ? 'will be' : 'is'} ${formatMoney(absolute(left))} over budget`
+      : BigInt(left.minor) === 0n
+        ? `${name}: nothing left`
+        : `${name}: ${formatMoney(left)} left`,
+    body: `${formatMoney(spent)} of ${formatMoney(limit)} spent${coming}. ${
+      days <= 0
+        ? 'Last day of the month.'
+        : `${days} ${days === 1 ? 'day' : 'days'} left in the month.`
+    }`,
+  };
+}
+
 /** The alert's own words, before the lock-screen choice. */
-function detailed(alert: AlertView): { title: string; body: string } {
+function detailed(
+  alert: AlertView,
+  today: string,
+): { title: string; body: string } {
   const payload = alert.payload;
   switch (alert.type) {
     case 'connection.attention': {
@@ -94,6 +145,10 @@ function detailed(alert: AlertView): { title: string; body: string } {
       }
       break;
     }
+    case 'budget.limit': {
+      if ('budgetId' in payload) return budgetText(payload, today);
+      break;
+    }
     case 'backup.attention':
       return {
         title: 'Server backups need you',
@@ -132,6 +187,10 @@ const GENERIC: Record<AlertView['type'], { title: string; body: string }> = {
     title: 'A balance is low',
     body: 'Open Big Money to see it.',
   },
+  'budget.limit': {
+    title: 'A budget is close to its limit, or over it',
+    body: 'Open Big Money to see it.',
+  },
   'backup.attention': {
     title: 'Server backups need you',
     body: 'Open Big Money to see it.',
@@ -146,21 +205,62 @@ const GENERIC: Record<AlertView['type'], { title: string; body: string }> = {
   },
 };
 
-/** The link a tap opens: the alert, by id only. */
-export function alertUrl(appUrl: string, alertId: string) {
-  return `${appUrl}/inbox?alert=${encodeURIComponent(alertId)}`;
+/** The link a tap opens, by ids only: the alert, or the budget it is about. */
+export function alertUrl(appUrl: string, { id, payload }: AlertView) {
+  const alert = `alert=${encodeURIComponent(id)}`;
+  if (!('budgetId' in payload)) return `${appUrl}/inbox?${alert}`;
+  return payload.categoryId === null
+    ? `${appUrl}/budget?${alert}`
+    : `${appUrl}/budget?category=${encodeURIComponent(payload.categoryId)}&${alert}`;
 }
 
 export function alertMessage(
   alert: AlertView,
   lockScreen: LockScreen,
   appUrl: string,
+  /** The person's own day. */
+  today: string,
 ): BarkMessage {
-  const text = lockScreen === 'generic' ? GENERIC[alert.type] : detailed(alert);
+  const text =
+    lockScreen === 'generic' ? GENERIC[alert.type] : detailed(alert, today);
   return {
     ...text,
     level: LEVELS[alert.severity],
-    url: alertUrl(appUrl, alert.id),
+    url: alertUrl(appUrl, alert),
+  };
+}
+
+/** How many budgets one push names before it only counts the rest. */
+const BUDGETS_NAMED = 4;
+
+/** Several budgets crossed at once, as after a bank refresh: one push. */
+export function budgetsMessage(
+  alerts: readonly AlertView[],
+  lockScreen: LockScreen,
+  appUrl: string,
+): BarkMessage {
+  const payloads = alerts.flatMap(({ payload }) =>
+    'budgetId' in payload ? [payload] : [],
+  );
+  const named = payloads.slice(0, BUDGETS_NAMED).map(payload => {
+    const left = leftOf(payload);
+    const amount = formatMoney(absolute(left));
+    return `${payload.categoryName ?? 'This month'}: ${amount} ${BigInt(left.minor) < 0n ? 'over' : 'left'}`;
+  });
+  const more = payloads.length - named.length;
+  return {
+    title:
+      lockScreen === 'generic'
+        ? 'Budgets are close to their limit, or over it'
+        : `${payloads.length} budgets are close to their limit, or over it`,
+    body:
+      lockScreen === 'generic'
+        ? 'Open Big Money to see them.'
+        : [...named, ...(more > 0 ? [`and ${more} more`] : [])].join('\n'),
+    level: alerts.some(({ severity }) => severity === 'warning')
+      ? LEVELS.warning
+      : LEVELS.info,
+    url: `${appUrl}/inbox`,
   };
 }
 
