@@ -73,7 +73,7 @@ function judgeCategory(
   ) {
     return { ...crossing, level: 'over' };
   }
-  const close = settings.close === null ? null : (own?.close ?? settings.close);
+  const close = own?.close ?? settings.close;
   return close !== null &&
     !isSmall &&
     isAtLeast(spent, limit, close) &&

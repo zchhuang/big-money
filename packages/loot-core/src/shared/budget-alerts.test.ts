@@ -152,6 +152,10 @@ describe('getCrossings', () => {
     expect(crossings(figures, { settings: { close: null } })).toEqual([
       ['fun', 'over'],
     ]);
+    // A level of its own holds with the general one off.
+    expect(
+      crossings(figures, { settings: { close: null, over: null, categories } }),
+    ).toEqual([['food', 'close']]);
     expect(crossings(figures, { settings: { over: null } })).toEqual([
       ['fun', 'close'],
       ['gas', 'close'],

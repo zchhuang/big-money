@@ -88,7 +88,11 @@ export function describeBudgetAlert(
   const rest =
     days === 0
       ? t('Last day of the month.')
-      : t('{{count}} days left in the month.', { count: days });
+      : t('{{count}} days left in the month.', {
+          count: days,
+          // Without it, a build with no translations says "1 days".
+          defaultValue_one: '{{count}} day left in the month.',
+        });
   return {
     title,
     status: isOver

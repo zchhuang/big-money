@@ -89,17 +89,13 @@ export function CategoryTable({
             key={category.id}
             ref={category.id === linked ? linkedRow : undefined}
             aria-current={category.id === linked ? 'true' : undefined}
+            style={
+              category.id === linked
+                ? { backgroundColor: theme.tableRowBackgroundHighlight }
+                : undefined
+            }
           >
-            <th
-              scope="row"
-              style={{
-                overflowWrap: 'anywhere',
-                ...(category.id === linked && {
-                  boxShadow: `inset 3px 0 0 ${theme.warningText}`,
-                  paddingLeft: 9,
-                }),
-              }}
-            >
+            <th scope="row" style={{ overflowWrap: 'anywhere' }}>
               {category.name}
             </th>
             <td>

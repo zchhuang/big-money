@@ -97,14 +97,14 @@ export function BudgetAlerts() {
       anchor="budget-alerts"
       title={t('Budget alerts')}
       description={t(
-        'Each is told once a month for a category, in Alerts and on your phones. Big Money checks while it is open on one of your devices: with it closed everywhere, you hear when you next open it.',
+        'You are told once per category each month, in Alerts and on your phones. Big Money checks only while it is open on one of your devices. With it closed everywhere, you hear the next time you open it.',
       )}
     >
       <SettingsRow
         title={t('Close to the budget')}
         htmlFor="settings-budget-close"
         description={t(
-          'Only while money goes faster than the month does. A bill that uses its budget as planned is left out, and so are budgets under 25.',
+          'Only while spending is ahead of the month: most of it gone on the 10th, not on the 28th. Planned bills and budgets under 25 are left out.',
         )}
         control={
           <Select

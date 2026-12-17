@@ -224,7 +224,8 @@ export function describeAlert(
   if (alert.type === 'budget.limit') {
     return {
       ...describeBudgetAlert(t, alert, language, monthUtils.currentDay()),
-      when: openedOrResolved(t, alert, now),
+      // Going over is newer than the day it came close.
+      when: openedOrResolved(t, { ...alert, openedAt: alert.changedAt }, now),
     };
   }
   const resolvedAt = alert.state === 'resolved' ? alert.resolvedAt : null;
