@@ -29,6 +29,7 @@ const statusByReason: Readonly<Record<string, number>> = {
   'financial-portfolio-holding-not-found': 404,
   'financial-budget-not-active': 404,
   'financial-account-already-mapped': 409,
+  'financial-account-decided': 409,
   'financial-preview-changed': 409,
   'financial-mapping-changed': 409,
   'investment-needs-off-budget': 409,
@@ -401,6 +402,10 @@ export function createFinancialRouter(
     if (offBudget !== undefined && typeof offBudget !== 'boolean') {
       throw new Error('invalid-off-budget');
     }
+    const onlyUndecided: unknown = req.body?.onlyUndecided;
+    if (onlyUndecided !== undefined && typeof onlyUndecided !== 'boolean') {
+      throw new Error('invalid-only-undecided');
+    }
     const replaces = optionalAccountId(req.body?.replaces);
     const confirmDistinct = optionalConfirmation(req.body?.confirmDistinct);
     // The budget rows a replacement takes over (the service checks they
@@ -435,6 +440,7 @@ export function createFinancialRouter(
           : {}),
         ...(isString(moveFrom) ? { moveFrom } : {}),
         offBudget: offBudget === true,
+        onlyUndecided: onlyUndecided === true,
         ...(replaces !== undefined ? { replaces } : {}),
         ...(confirmDistinct !== undefined ? { confirmDistinct } : {}),
         ...(adopt !== undefined ? { adopt } : {}),

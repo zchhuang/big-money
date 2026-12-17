@@ -17,6 +17,7 @@ import {
   TestProviders,
 } from '#mocks';
 
+import { AddToBudgetProvider } from './AddToBudgetProvider';
 import { BankConnections } from './BankConnections';
 import { readPendingBankLink, writePendingBankLink } from './pendingBankLink';
 import {
@@ -101,7 +102,9 @@ function renderSection(store = createTestAppStore()) {
   return render(
     <MemoryRouter>
       <TestProviders store={store} queryClient={queryClient}>
-        <BankConnections />
+        <AddToBudgetProvider>
+          <BankConnections />
+        </AddToBudgetProvider>
       </TestProviders>
     </MemoryRouter>,
   );
@@ -611,7 +614,9 @@ describe('BankConnections', () => {
     render(
       <MemoryRouter>
         <TestProviders queryClient={queryClient}>
-          <BankConnections focusConnection="conn-b" />
+          <AddToBudgetProvider>
+            <BankConnections focusConnection="conn-b" />
+          </AddToBudgetProvider>
         </TestProviders>
       </MemoryRouter>,
     );
@@ -658,7 +663,9 @@ describe('BankConnections', () => {
       <MemoryRouter>
         <TestProviders queryClient={queryClient}>
           <UnreadCount />
-          <BankConnections />
+          <AddToBudgetProvider>
+            <BankConnections />
+          </AddToBudgetProvider>
         </TestProviders>
       </MemoryRouter>,
     );

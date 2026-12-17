@@ -286,6 +286,8 @@ export function describeError(t: TFunction, reason: string): string {
       return t('That budget account no longer exists. Choose another.');
     case 'financial-account-not-mapped':
       return t('That account was not going to this budget.');
+    case 'financial-account-decided':
+      return t('A choice was already made for that account.');
     case 'invalid-account-name':
       return t('The new budget account needs a name.');
     case 'plaid-token-unreadable':

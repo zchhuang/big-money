@@ -48,6 +48,17 @@ export type FinancialAccountListEntity = FinancialAccountEntity & {
    * certain. Both still count; the owner has to say.
    */
   maybeSameAs?: string[];
+  /**
+   * A person keeps it out of this budget: unmapped here, or "Don't import"
+   * chosen. Choices made before the server recorded them are not known.
+   */
+  leftOut?: boolean;
+  /**
+   * Nobody has decided about it, in any budget of this profile, and a live
+   * connection reports it: the app may add it by itself. Absent from an
+   * older server, so nothing is added then.
+   */
+  undecided?: boolean;
   /** One entry for each connection it comes from. */
   collections: AccountCollection[];
 };
