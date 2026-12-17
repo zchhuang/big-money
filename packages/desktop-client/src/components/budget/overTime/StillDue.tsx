@@ -8,14 +8,14 @@ import type { MonthLine } from '@actual-app/core/shared/budget-month-line';
 import { Link } from '#components/common/Link';
 import { FinancialText } from '#components/FinancialText';
 import { PrivacyFilter } from '#components/PrivacyFilter';
-import type { ExpectedRow } from '#components/schedules/expectedRows';
 import { getStateColor } from '#components/schedules/scheduleColors';
 import { useScheduleText } from '#components/schedules/useScheduleText';
 import { WealthPanel } from '#components/wealth/WealthPanel';
 
 import { Amount } from './Amount';
+import type { MonthBill } from './useMonthBills';
 
-type StillDueProps = { line: MonthLine; due: ExpectedRow[]; today: string };
+type StillDueProps = { line: MonthLine; due: MonthBill[]; today: string };
 
 /** The bills the month still has to pay, in date order. */
 export function StillDue({ line, due, today }: StillDueProps) {
@@ -75,6 +75,8 @@ export function StillDue({ line, due, today }: StillDueProps) {
                     color: theme.pageTextSubdued,
                   }}
                 >
+                  {row.category?.name ?? t('no category yet')}
+                  {' · '}
                   {text.shortDay(date)}
                   {' · '}
                   <span style={{ color: getStateColor(row) }}>

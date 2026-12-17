@@ -207,6 +207,7 @@ export function getLinkedTransactionsQuery() {
       'account',
       'date',
       'amount',
+      'category',
       'parent_id',
       'transfer_id',
     ]);
