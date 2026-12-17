@@ -17,8 +17,8 @@ function group(
     name,
     ...options,
     categories: categories.map(category => ({
-      id: `c-${category.replace('*', '')}`,
-      name: category.replace('*', ''),
+      id: `c-${category.replace(/\*$/, '')}`,
+      name: category.replace(/\*$/, ''),
       group: id,
       hidden: category.endsWith('*'),
       is_income: options.is_income,
