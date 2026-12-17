@@ -19,6 +19,7 @@ import { TotalFigure } from '#components/wealth/TotalFigure';
 import { useNow } from '#components/wealth/useNow';
 import { useAccounts } from '#hooks/useAccounts';
 import * as bindings from '#spreadsheet/bindings';
+import { balanceColor } from '#util/moneyColor';
 
 import { ClearedBalances } from './ClearedBalances';
 import { SyncingLabel } from './SyncingLabel';
@@ -111,7 +112,12 @@ export function AccountHeading({
               binding={bindings.accountBalance(account.id)}
               type="financial"
             >
-              {props => <CellValueText {...props} />}
+              {props => (
+                <CellValueText
+                  {...props}
+                  style={{ color: balanceColor(props.value) }}
+                />
+              )}
             </CellValue>
           ) : (
             total && <TotalFigure total={total} />

@@ -4,6 +4,7 @@ import { theme } from '@actual-app/components/theme';
 import { FinancialText } from '#components/FinancialText';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { useFormat } from '#hooks/useFormat';
+import { changeColor } from '#util/moneyColor';
 
 import { withMinus } from './wealthLabels';
 
@@ -21,12 +22,7 @@ export function ChangeFigure({ amount, suffix, style }: ChangeFigureProps) {
     <FinancialText
       style={{
         whiteSpace: 'nowrap',
-        color:
-          amount === 0
-            ? theme.pageTextSubdued
-            : amount > 0
-              ? theme.numberPositive
-              : theme.numberNegative,
+        color: changeColor(amount) ?? theme.pageTextSubdued,
         ...style,
       }}
     >

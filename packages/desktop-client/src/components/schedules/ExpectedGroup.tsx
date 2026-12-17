@@ -10,6 +10,7 @@ import { css } from '@emotion/css';
 
 import { FinancialText } from '#components/FinancialText';
 import { PrivacyFilter } from '#components/PrivacyFilter';
+import { changeColor } from '#util/moneyColor';
 
 import { ExpectedList } from './ExpectedList';
 import { getGroupTotals } from './expectedRows';
@@ -133,7 +134,7 @@ export function ExpectedGroup({
             {[payments, income]
               .filter(({ count }) => count > 0)
               .map((total, index) => (
-                <span key={index}>
+                <span key={index} style={{ color: changeColor(total.amount) }}>
                   <PrivacyFilter>{text.total(total)}</PrivacyFilter>
                 </span>
               ))}

@@ -6,6 +6,8 @@ import { spacing } from '@actual-app/components/tokens';
 import { View } from '@actual-app/components/view';
 import type { DayFigures } from '@actual-app/core/server/transactions/figures';
 
+import { changeColor } from '#util/moneyColor';
+
 import { Figure } from './Figure';
 import { addUpDays } from './transactionFigures';
 
@@ -44,11 +46,15 @@ export function FiguresLine({ figures }: { figures?: DayFigures[] }) {
               ? t('1 transaction')
               : t('{{count}} transactions', { count: total.count })}
           </span>
-          <Figure label={t('out')} value={total.out} />
+          <Figure
+            label={t('out')}
+            value={total.out}
+            color={changeColor(total.out)}
+          />
           <Figure
             label={t('in')}
             value={total.in}
-            color={total.in > 0 ? theme.numberPositive : undefined}
+            color={changeColor(total.in)}
           />
           {has('transfers') && (
             <Figure label={t('transfers')} value={total.transfers} />

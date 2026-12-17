@@ -8,7 +8,10 @@ import type { MonthLine } from '@actual-app/core/shared/budget-month-line';
 import { Link } from '#components/common/Link';
 import { FinancialText } from '#components/FinancialText';
 import { PrivacyFilter } from '#components/PrivacyFilter';
-import { getStateColor } from '#components/schedules/scheduleColors';
+import {
+  getAmountColor,
+  getStateColor,
+} from '#components/schedules/scheduleColors';
 import { useScheduleText } from '#components/schedules/useScheduleText';
 import { WealthPanel } from '#components/wealth/WealthPanel';
 
@@ -66,7 +69,13 @@ export function StillDue({ line, due, today }: StillDueProps) {
                   {text.name(row)}
                 </span>
                 <PrivacyFilter>
-                  <FinancialText>{text.amount(amount, isAbout)}</FinancialText>
+                  <FinancialText
+                    style={{
+                      color: getAmountColor({ amount, flow: row.flow }),
+                    }}
+                  >
+                    {text.amount(amount, isAbout)}
+                  </FinancialText>
                 </PrivacyFilter>
                 <span
                   style={{

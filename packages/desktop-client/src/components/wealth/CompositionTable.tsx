@@ -11,6 +11,7 @@ import { Swatch } from '#components/charts/Swatch';
 import { PortfolioLink } from '#components/portfolio/PortfolioLink';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { useFormat } from '#hooks/useFormat';
+import { balanceColor } from '#util/moneyColor';
 
 import { CLASS_COLORS } from './classColors';
 import { classLabel, withMinus } from './wealthLabels';
@@ -70,7 +71,7 @@ export function CompositionTable({ months, classes }: CompositionTableProps) {
           key={`${key}-${month.month}`}
           style={{
             ...styles.tnum,
-            color: value === null ? theme.pageTextSubdued : undefined,
+            color: value === null ? theme.pageTextSubdued : balanceColor(value),
           }}
         >
           {value === null ? (
