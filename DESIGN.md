@@ -589,6 +589,8 @@ Beside "Where it went", seven months of all spending.
   Budgeted turns into a field; what is left opens move, cover and rollover; spent
   opens its transactions. Its name for screen readers includes the amount,
   except in privacy mode.
+- **Opened from an alert:** the category it is about is scrolled to and takes the
+  selection tint.
 - **Loading:** a month not read yet leaves the last one in place, with a line
   under its name that says which is loading. Nothing moves, and the arrows count
   from the month asked for.

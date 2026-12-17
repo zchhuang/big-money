@@ -137,6 +137,35 @@ function lowAlert(
   };
 }
 
+type BudgetAlert = Extract<AlertEntity, { type: 'budget.limit' }>;
+
+function budgetAlert(
+  id: string,
+  payload: Partial<BudgetAlert['payload']> = {},
+  patch: Partial<Omit<BudgetAlert, 'type' | 'payload'>> = {},
+): BudgetAlert {
+  const usd = (minor: string) => ({ code: 'USD', scale: 2, minor });
+  return {
+    ...lowAlert(id),
+    type: 'budget.limit',
+    payload: {
+      budgetId: 'budget-1',
+      // The tests' own month (`currentDay`).
+      month: '2017-01',
+      categoryId: `cat-${id}`,
+      categoryName: `Fixture ${id}`,
+      level: 'close',
+      spent: usd('41800'),
+      limit: usd('50000'),
+      due: usd('0'),
+      asOf: '2017-01-01',
+      told: 'close',
+      ...payload,
+    },
+    ...patch,
+  };
+}
+
 type Reply = { data: unknown } | { error: string };
 let alerts: AlertEntity[];
 let getReply: (() => Reply) | null;
@@ -197,6 +226,7 @@ function renderPage(entry = '/inbox') {
             }
           />
           <Route path="/connections" element={<Landed />} />
+          <Route path="/budget" element={<Landed />} />
           <Route path="/more" element={<Landed />} />
           <Route path="/settings/general" element={<Landed />} />
         </Routes>
@@ -781,5 +811,46 @@ describe('UnreadCount', () => {
     );
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(screen.getByTestId('count')).toBeEmptyDOMElement();
+  });
+
+  it('says how a budget stands, and opens it at the category', async () => {
+    const usd = (minor: string) => ({ code: 'USD', scale: 2, minor });
+    alerts = [
+      budgetAlert('food'),
+      budgetAlert('fun', { level: 'over', spent: usd('51240') }),
+      budgetAlert('month', {
+        categoryId: null,
+        categoryName: null,
+        level: 'over',
+        due: usd('9000'),
+      }),
+      budgetAlert(
+        'gas',
+        { ended: 'within' },
+        { state: 'resolved', resolvedAt: ago(HOUR) },
+      ),
+    ];
+    renderPage();
+    const row = (name: string) => screen.findByRole('listitem', { name });
+    expect(await row('Fixture food')).toHaveTextContent(
+      '$418.00 of $500.00 spent. 30 days left in the month.',
+    );
+    expect(await row('Fixture food')).toHaveTextContent('$82.00 left');
+    expect(await row('Fixture fun')).toHaveTextContent('! $12.40 over');
+    expect(await row('January as a whole')).toHaveTextContent(
+      '$418.00 of $500.00 spent, with $90.00 of scheduled payments to come.',
+    );
+    expect(await row('January as a whole')).toHaveTextContent('! $8.00 over');
+    expect(await row('Fixture gas')).toHaveTextContent(
+      'No longer close or over, by your settings.',
+    );
+    await userEvent.click(
+      within(await row('Fixture food')).getByRole('button', {
+        name: 'Open Budget',
+      }),
+    );
+    expect(screen.getByTestId('landed')).toHaveTextContent(
+      '/budget?category=cat-food&alert=food',
+    );
   });
 });

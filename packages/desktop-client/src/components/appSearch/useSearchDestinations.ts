@@ -201,6 +201,11 @@ export function useSearchDestinations(): SearchDestinations {
     ...(serverURL
       ? [
           setting(
+            'budget-alerts',
+            t('Budget alerts'),
+            t('overspending, limits, thresholds, warnings, notify'),
+          ),
+          setting(
             'phone-notifications',
             t('Phone notifications'),
             t('push notifications, quiet hours, lock screen, phones'),

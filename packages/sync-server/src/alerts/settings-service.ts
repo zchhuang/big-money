@@ -7,6 +7,7 @@ import { DEFAULT_QUIET_HOURS, isQuietTime } from './delivery/quiet-hours';
 import type {
   AlertSettings,
   AlertSettingsChange,
+  BudgetLimitSettings,
   PersonAlertSettings,
   ProfileAlertSettings,
   SwitchableType,
@@ -26,7 +27,17 @@ export const DEFAULT_SUMMARY_TIME = '08:00';
 /** More watched accounts than anyone needs, and a bound on the payload. */
 export const MAX_WATCHED_ACCOUNTS = 50;
 
+/** More categories than a budget has, and a bound on the payload. */
+const MAX_CATEGORY_LEVELS = 500;
+
 const DEFAULTS: ProfileAlertSettings = {
+  'budget.limit': {
+    enabled: true,
+    close: 80,
+    over: 100,
+    month: true,
+    categories: [],
+  },
   'transaction.large': { enabled: true, threshold: DEFAULT_THRESHOLD },
   'balance.low': { enabled: false, accounts: [] },
 };
@@ -44,6 +55,7 @@ export const SETTINGS_REFUSALS = [
   'invalid-alert-type',
   'invalid-alert-threshold',
   'invalid-alert-account',
+  'invalid-alert-budget',
   'invalid-alert-timezone',
   'invalid-alert-summary-time',
   'invalid-alert-quiet-hours',
@@ -87,6 +99,78 @@ function readThreshold(
     fail('invalid-alert-threshold');
   }
   return { code, scale, minor };
+}
+
+/** `close` is told before a budget is spent, `over` from when it is. */
+function isClose(value: unknown): value is number | null {
+  return value === null || (isPercent(value) && value < 100);
+}
+function isOver(value: unknown): value is number | null {
+  return value === null || (isPercent(value) && value >= 100);
+}
+function isPercent(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= 200
+  );
+}
+
+function readCategoryLevels(
+  raw: unknown,
+): BudgetLimitSettings['categories'] | null {
+  if (!Array.isArray(raw) || raw.length > MAX_CATEGORY_LEVELS) return null;
+  const levels = raw.flatMap((entry: unknown) =>
+    isRecord(entry) &&
+    typeof entry.categoryId === 'string' &&
+    ID.test(entry.categoryId) &&
+    isClose(entry.close)
+      ? [{ categoryId: entry.categoryId, close: entry.close }]
+      : [],
+  );
+  const ids = new Set(levels.map(({ categoryId }) => categoryId));
+  return ids.size === raw.length ? levels : null;
+}
+
+/** Only what a change names, each part checked. */
+function readBudgetChange(raw: unknown): Partial<BudgetLimitSettings> {
+  if (!isRecord(raw)) fail('invalid-alert-settings');
+  const { close, over, month, categories } = raw;
+  const next: Partial<BudgetLimitSettings> = {};
+  if (close !== undefined) {
+    if (!isClose(close)) fail('invalid-alert-budget');
+    next.close = close;
+  }
+  if (over !== undefined) {
+    if (!isOver(over)) fail('invalid-alert-budget');
+    next.over = over;
+  }
+  if (month !== undefined) {
+    if (typeof month !== 'boolean') fail('invalid-alert-budget');
+    next.month = month;
+  }
+  if (categories !== undefined) {
+    next.categories =
+      readCategoryLevels(categories) ?? fail('invalid-alert-budget');
+  }
+  return next;
+}
+
+function storedBudgetLimits(
+  params: unknown,
+): ProfileAlertSettings['budget.limit'] {
+  const defaults = DEFAULTS['budget.limit'];
+  const raw = isRecord(params) ? params : {};
+  const close = isClose(raw.close) ? raw.close : defaults.close;
+  const over = isOver(raw.over) ? raw.over : defaults.over;
+  return {
+    enabled: close !== null || over !== null,
+    close,
+    over,
+    month: typeof raw.month === 'boolean' ? raw.month : defaults.month,
+    categories: readCategoryLevels(raw.categories) ?? defaults.categories,
+  };
 }
 
 function isTimezone(value: string) {
@@ -144,6 +228,9 @@ export function readProfileSettings(
   const large = repository.typeSetting('transaction.large');
   const low = repository.typeSetting('balance.low');
   return {
+    'budget.limit': storedBudgetLimits(
+      repository.typeSetting('budget.limit')?.params,
+    ),
     'transaction.large': {
       enabled: large?.enabled ?? DEFAULTS['transaction.large'].enabled,
       threshold:
@@ -190,6 +277,10 @@ export function createAlertSettingsService(
         if (!SWITCHABLE_TYPES.some(type => type === key)) {
           fail('invalid-alert-type');
         }
+      }
+      const budget = raw.profile['budget.limit'];
+      if (budget !== undefined) {
+        change.profile['budget.limit'] = readBudgetChange(budget);
       }
       const large = raw.profile['transaction.large'];
       if (large !== undefined) {
@@ -345,6 +436,19 @@ export function createAlertSettingsService(
       const change = readChange(raw, deps.accounts());
       return repository.transaction(() => {
         const current = profile();
+        const budget = change.profile?.['budget.limit'];
+        if (budget) {
+          const { enabled, ...params } = {
+            ...current['budget.limit'],
+            ...budget,
+          };
+          saveType(
+            'budget.limit',
+            enabled,
+            { enabled: params.close !== null || params.over !== null, params },
+            now,
+          );
+        }
         const large = change.profile?.['transaction.large'];
         if (large) {
           const next = { ...current['transaction.large'], ...large };

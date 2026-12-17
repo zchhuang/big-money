@@ -19,6 +19,13 @@ import { createAlertSettings, createAlertStore } from './index';
 const vault = createVault(randomBytes(32));
 const T0 = Date.parse('2026-12-12T15:00:00Z');
 const usd = { code: 'USD', scale: 2 };
+const BUDGETS = {
+  enabled: true,
+  close: 80,
+  over: 100,
+  month: true,
+  categories: [],
+};
 
 let db: Database.Database;
 let checking: string;
@@ -60,9 +67,10 @@ function settings(profileId = 'profile-a') {
 }
 
 describe('alert settings', () => {
-  it('starts with large transactions on at 500 USD and low balances off', () => {
+  it('starts with budgets at 80% and 100%, large transactions at 500 USD, and low balances off', () => {
     expect(settings().read('user-a')).toEqual({
       profile: {
+        'budget.limit': BUDGETS,
         'transaction.large': {
           enabled: true,
           threshold: { ...usd, minor: '50000' },
@@ -99,6 +107,7 @@ describe('alert settings', () => {
     expect(settings().read('user-a')).toEqual(saved);
     expect(saved).toEqual({
       profile: {
+        'budget.limit': BUDGETS,
         'transaction.large': {
           enabled: true,
           threshold: { ...usd, minor: '75000' },
@@ -356,6 +365,7 @@ describe('alert settings', () => {
     );
     expect(settings('profile-b').read('user-b')).toEqual({
       profile: {
+        'budget.limit': BUDGETS,
         'transaction.large': {
           enabled: true,
           threshold: { ...usd, minor: '50000' },
@@ -416,6 +426,38 @@ describe('alert settings', () => {
       quietHours: { start: '22:00', end: '07:00' },
       lockScreen: 'detailed',
     });
+  });
+
+  it('keeps the budget levels, each checked, and is off when both are never', () => {
+    const set = (change: object) =>
+      settings().change('user-a', { profile: { 'budget.limit': change } }, T0)
+        .profile['budget.limit'];
+    const categories = [
+      { categoryId: 'food', close: 60 },
+      { categoryId: 'gifts', close: null },
+    ];
+    expect(set({ close: 90, categories })).toEqual({
+      enabled: true,
+      close: 90,
+      over: 100,
+      month: true,
+      categories,
+    });
+    expect(set({ over: null })).toMatchObject({ enabled: true, categories });
+    expect(set({ close: null })).toMatchObject({ enabled: false });
+    expect(set({ over: 110 })).toMatchObject({ enabled: true, close: null });
+    for (const bad of [
+      { close: 100 },
+      { close: 0 },
+      { close: 80.5 },
+      { over: 99 },
+      { over: '100' },
+      { month: 'yes' },
+      { categories: [{ categoryId: 'food', close: 100 }] },
+      { categories: [categories[0], categories[0]] },
+    ]) {
+      expect(() => set(bad)).toThrow('invalid-alert-budget');
+    }
   });
 
   it('watches a wallet account (a Venmo balance) as well as a bank account', () => {

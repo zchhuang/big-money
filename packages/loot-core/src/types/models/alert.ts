@@ -119,6 +119,50 @@ export type BalanceLowAlert = {
   };
 };
 
+/**
+ * Spending is close to a budget, or over it. One alert for each category and
+ * month (or the month as a whole); it changes as the spending does.
+ */
+export type BudgetLimitAlert = {
+  type: 'budget.limit';
+  payload: {
+    /** The budget's file on the server. */
+    budgetId: string;
+    /** YYYY-MM */
+    month: string;
+    /** Null for the month as a whole. */
+    categoryId: string | null;
+    categoryName: string | null;
+    level: 'close' | 'over';
+    spent: AlertMoney;
+    limit: AlertMoney;
+    /** Scheduled payments still to come; zero for a category. */
+    due: AlertMoney;
+    /** The person's own day when it was worked out, YYYY-MM-DD. */
+    asOf: string;
+    /** The highest level they have been told of this month. */
+    told: 'close' | 'over';
+    /** Why a resolved alert ended. */
+    ended?: 'within' | 'month-over' | 'turned-off';
+  };
+};
+
+/** What the app found in the open budget, for the server to keep and tell. */
+export type BudgetAlertReport = {
+  /** The person's own day, YYYY-MM-DD. */
+  today: string;
+  currency: { code: string; scale: number };
+  /** Everything close or over now; what is missing is neither. */
+  crossings: Array<{
+    categoryId: string | null;
+    name: string | null;
+    level: 'close' | 'over';
+    spent: number;
+    limit: number;
+    due: number;
+  }>;
+};
+
 /** One of this person's phones stopped receiving pushes (W10 M3). */
 export type ChannelStoppedAlert = {
   type: 'channel.push_stopped';
@@ -129,8 +173,23 @@ export type ChannelStoppedAlert = {
 /** An exact amount: signed minor units of its currency. */
 export type AlertMoney = { code: string; scale: number; minor: string };
 
+/**
+ * When to say that spending is close to a budget, or over it. Percentages of
+ * the budget; null is never.
+ */
+export type BudgetAlertSettings = {
+  close: number | null;
+  over: number | null;
+  /** The month as a whole too, not only its categories. */
+  month: boolean;
+  /** Categories with a `close` of their own; null is never anything. */
+  categories: { categoryId: string; close: number | null }[];
+};
+
 /** What the profile chose to be told. */
 export type ProfileAlertSettings = {
+  /** `enabled` follows from the levels: off when both are never. */
+  'budget.limit': { enabled: boolean } & BudgetAlertSettings;
   'transaction.large': { enabled: boolean; threshold: AlertMoney };
   'balance.low': {
     enabled: boolean;
@@ -187,6 +246,7 @@ export type AlertSettings = {
 /** A change to the settings; what it leaves out stays as it is. */
 export type AlertSettingsChange = {
   profile?: {
+    'budget.limit'?: Partial<BudgetAlertSettings>;
     'transaction.large'?: Partial<ProfileAlertSettings['transaction.large']>;
     'balance.low'?: Partial<ProfileAlertSettings['balance.low']>;
   };
@@ -199,6 +259,7 @@ export type AlertEntity = (
   | BackupKeyChangedAlert
   | TransactionLargeAlert
   | BalanceLowAlert
+  | BudgetLimitAlert
   | ChannelStoppedAlert
 ) & {
   id: string;

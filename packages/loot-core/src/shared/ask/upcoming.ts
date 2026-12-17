@@ -82,7 +82,7 @@ export async function readSchedules(budget: AskBudget) {
       );
   }
 
-  return { schedules, transactions, waiting, nameOf };
+  return { schedules, transactions, scheduleAccounts, waiting, nameOf };
 }
 
 /** Payments due, and money expected, up to a day or the next pay. */

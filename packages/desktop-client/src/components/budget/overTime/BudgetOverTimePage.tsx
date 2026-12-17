@@ -15,6 +15,7 @@ import { useLocalPref } from '#hooks/useLocalPref';
 import { useUndo } from '#hooks/useUndo';
 
 import { OverTimeContent } from './OverTimeContent';
+import { useBudgetLink } from './useBudgetLink';
 import { useBudgetOverTime } from './useBudgetOverTime';
 
 /** Budget opens here: where the money went, month by month, by group. */
@@ -23,6 +24,7 @@ export function BudgetOverTimePage() {
   const { isNarrowWidth } = useResponsive();
   // The table keeps its month here too, so both views show the same one.
   const [startMonth, setStartMonth] = useLocalPref('budget.startMonth');
+  useBudgetLink(setStartMonth);
   const state = useBudgetOverTime(startMonth || monthUtils.currentMonth());
   const applyBudgetAction = useBudgetActions();
   const { showUndoNotification } = useUndo();

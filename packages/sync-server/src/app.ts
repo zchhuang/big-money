@@ -144,24 +144,30 @@ app.use(
   ),
 );
 
+function openAlertDelivery(profileId: string) {
+  const vaultKey = alertsVaultKey();
+  if (!vaultKey) return null;
+  return createAlertDelivery(
+    getAccountDb().db,
+    createVault(vaultKey),
+    profileId,
+    {
+      enqueue: (channelId, runAt) =>
+        enqueueDelivery(getServerJobs(), profileId, channelId, runAt),
+      onChannelGone: () => enqueueEvaluation(getServerJobs(), profileId),
+    },
+  );
+}
+// Sealed with the vault key, Plaid or not (backup alerts need no bank).
+function openAlerts(profileId: string) {
+  const vaultKey = alertsVaultKey();
+  return vaultKey
+    ? createAlertStore(getAccountDb().db, createVault(vaultKey), profileId)
+    : null;
+}
+
 // A person's phones (W10 M3), on exactly when the inbox is.
-app.use(
-  '/alerts',
-  createDeliveryRouter(profileId => {
-    const vaultKey = alertsVaultKey();
-    if (!vaultKey) return null;
-    return createAlertDelivery(
-      getAccountDb().db,
-      createVault(vaultKey),
-      profileId,
-      {
-        enqueue: (channelId, runAt) =>
-          enqueueDelivery(getServerJobs(), profileId, channelId, runAt),
-        onChannelGone: () => enqueueEvaluation(getServerJobs(), profileId),
-      },
-    );
-  }),
-);
+app.use('/alerts', createDeliveryRouter(openAlertDelivery));
 
 // Alerts are sealed with the server's vault key, so the inbox is on exactly
 // when it is set (with or without Plaid: backup alerts need no bank); without
@@ -169,13 +175,7 @@ app.use(
 app.use(
   '/alerts',
   createAlertsRouter(
-    // Sealed with the vault key, Plaid or not (backup alerts need no bank).
-    profileId => {
-      const vaultKey = alertsVaultKey();
-      return vaultKey
-        ? createAlertStore(getAccountDb().db, createVault(vaultKey), profileId)
-        : null;
-    },
+    openAlerts,
     Date.now,
     // Settings too: how a person is reached (phones, quiet hours) needs no
     // bank. Without Plaid there are just no accounts to set a limit on.
@@ -189,6 +189,11 @@ app.use(
       );
     },
     profileId => enqueueEvaluation(getServerJobs(), profileId),
+    (profileId, surfaced) => {
+      const alerts = openAlerts(profileId);
+      if (!alerts) return;
+      openAlertDelivery(profileId)?.fanOut(alerts.occurrences(surfaced));
+    },
   ),
 );
 

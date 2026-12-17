@@ -15,6 +15,7 @@ import {
   vi,
 } from 'vitest';
 
+import { applyBudgetReport, parseBudgetReport } from '#alerts/budget-reports';
 import {
   createAlertDelivery,
   createAlertSettings,
@@ -264,6 +265,39 @@ function raise(...drafts: AlertDraft<'balance.low'>[]) {
   return result.surfaced;
 }
 
+/** The app's report of these budgets, pushed as the route does. */
+function reportBudgets(
+  crossings: {
+    id: string | null;
+    level: 'close' | 'over';
+    spent: number;
+    due?: number;
+  }[],
+) {
+  const report = parseBudgetReport(
+    {
+      today: new Date(clock).toISOString().slice(0, 10),
+      currency: usd,
+      crossings: crossings.map(({ id, level, spent, due = 0 }) => ({
+        categoryId: id,
+        name: id && `Fixture ${id}`,
+        level,
+        spent,
+        limit: 50000,
+        due,
+      })),
+    },
+    clock,
+  );
+  if (!report) throw new Error('refused');
+  const alerts = store();
+  delivery().fanOut(
+    alerts.occurrences(
+      applyBudgetReport(alerts, 'budget-1', 'user-a', report, clock),
+    ),
+  );
+}
+
 async function runDue() {
   const due = queued.filter(job => job.runAt <= clock);
   queued = queued.filter(job => job.runAt > clock);
@@ -278,6 +312,111 @@ async function runDue() {
 function shown() {
   return bark.received.map(push => push.shown);
 }
+
+describe('budget pushes', () => {
+  it('says what is spent and left, and opens that category', async () => {
+    await phone('user-a', 'DEVICEA1');
+    reportBudgets([]);
+    reportBudgets([{ id: 'food', level: 'close', spent: 41800 }]);
+    await runDue();
+    expect(bark.received).toEqual([]);
+    clock += 60_000;
+    await runDue();
+    expect(shown()).toEqual([
+      expect.objectContaining({
+        title: 'Fixture food: $82.00 left',
+        body: '$418.00 of $500.00 spent. 19 days left in the month.',
+        url: expect.stringMatching(
+          /^https:\/\/bigmoney\.tailnet\.test\/budget\?category=food&alert=[\w-]+$/,
+        ),
+      }),
+    ]);
+    // The budget's id and the figures stay out of the link.
+    expect(JSON.stringify(shown())).not.toContain('budget-1');
+
+    reportBudgets([{ id: 'food', level: 'over', spent: 51240 }]);
+    clock += 60_000;
+    await runDue();
+    expect(shown()[1]).toMatchObject({
+      title: 'Fixture food is $12.40 over budget',
+    });
+  });
+
+  it('says when only the scheduled payments put the month over', async () => {
+    await phone('user-a', 'DEVICEA1');
+    reportBudgets([]);
+    reportBudgets([{ id: null, level: 'over', spent: 45000, due: 6000 }]);
+    clock += 60_000;
+    await runDue();
+    expect(shown()).toEqual([
+      expect.objectContaining({
+        title: 'This month will be $10.00 over budget',
+        body: '$450.00 of $500.00 spent, with $60.00 of scheduled payments to come. 19 days left in the month.',
+      }),
+    ]);
+  });
+
+  it('sends what one bank refresh crosses as one push', async () => {
+    await phone('user-a', 'DEVICEA1');
+    reportBudgets([]);
+    const crossed = ['a', 'b', 'c', 'd', 'e', 'f'].map(id => ({
+      id,
+      level: id === 'a' ? ('over' as const) : ('close' as const),
+      spent: id === 'a' ? 51000 : 45000,
+    }));
+    // Categorized over some seconds.
+    reportBudgets(crossed.slice(0, 2));
+    clock += 5000;
+    reportBudgets(crossed);
+    clock += 60_000;
+    await runDue();
+    expect(shown()).toEqual([
+      expect.objectContaining({
+        title: '6 budgets are close to their limit, or over it',
+        body: [
+          'Fixture a: $10.00 over',
+          'Fixture b: $50.00 left',
+          'Fixture c: $50.00 left',
+          'Fixture d: $50.00 left',
+          'and 2 more',
+        ].join('\n'),
+        url: `${APP}/inbox`,
+      }),
+    ]);
+  });
+
+  it('sends nothing for an amount put right at once, or a month that ended', async () => {
+    await phone('user-a', 'DEVICEA1');
+    reportBudgets([]);
+    reportBudgets([{ id: 'food', level: 'over', spent: 60000 }]);
+    clock += 10_000;
+    reportBudgets([]);
+    clock += 60_000;
+    await runDue();
+    expect(bark.received).toEqual([]);
+
+    clock = Date.parse('2026-12-31T23:30:00Z');
+    person('user-a', { timezone: 'UTC' });
+    reportBudgets([{ id: 'gas', level: 'over', spent: 60000 }]);
+    clock = Date.parse('2027-01-01T07:00:00Z');
+    await runDue();
+    expect(bark.received).toEqual([]);
+  });
+
+  it('names no budget or amount in generic text', async () => {
+    await phone('user-a', 'DEVICEA1');
+    person('user-a', { lockScreen: 'generic' });
+    reportBudgets([]);
+    reportBudgets([
+      { id: 'food', level: 'over', spent: 60000 },
+      { id: 'fun', level: 'over', spent: 60000 },
+    ]);
+    clock += 60_000;
+    await runDue();
+    expect(shown()).toHaveLength(1);
+    expect(JSON.stringify(shown())).not.toMatch(/Fixture|\$/);
+  });
+});
 
 describe('phone delivery', () => {
   it('pushes an alert encrypted, with only the key, IV, id and ciphertext in clear', async () => {

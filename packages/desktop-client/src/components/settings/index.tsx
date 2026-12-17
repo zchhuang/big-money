@@ -32,6 +32,7 @@ import { AiSuggestions } from './AiSuggestions';
 import { AssistantAccess } from './AssistantAccess';
 import { AuthSettings } from './AuthSettings';
 import { Backups } from './Backups';
+import { BudgetAlerts } from './BudgetAlerts';
 import { BudgetTypeSettings } from './BudgetTypeSettings';
 import { CurrencySettings } from './Currency';
 import { EncryptionSettings } from './Encryption';
@@ -295,6 +296,7 @@ export function GeneralSettings() {
       <SettingsGroup title={t('Budget')}>
         <BudgetTypeSettings />
       </SettingsGroup>
+      {serverURL && <BudgetAlerts />}
       {serverURL && <PhoneNotifications />}
       {serverURL && <AiSuggestions />}
       {serverURL && <AssistantAccess />}

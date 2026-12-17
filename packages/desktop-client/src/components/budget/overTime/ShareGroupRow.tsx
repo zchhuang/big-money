@@ -23,6 +23,7 @@ import { GroupMonths } from './GroupMonths';
 import { SERIES_COLORS } from './seriesColors';
 import { ShareBar } from './ShareBar';
 import { SHARE_COLUMNS } from './shareColumns';
+import { useLinkedCategory } from './useBudgetLink';
 
 type ShareGroupRowProps = {
   budgetType: BudgetType;
@@ -52,7 +53,9 @@ export function ShareGroupRow({
   const { isNarrowWidth } = useResponsive();
   const [isOpened, setIsOpened] = useState<boolean | null>(null);
   // Once opened it stays, or covering a category would close it.
-  if (isOpenAtFirst && isOpened === null) setIsOpened(true);
+  const linked = useLinkedCategory();
+  const isLinked = group.categories.some(({ id }) => id === linked);
+  if ((isOpenAtFirst || isLinked) && isOpened === null) setIsOpened(true);
   const isOpen = isOpened === true;
   const { name, share, spent, budgeted, left, due, overspentCount } = group;
   const color = SERIES_COLORS[group.colorIndex];
