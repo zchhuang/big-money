@@ -101,7 +101,7 @@ describe('useCategorizeTransactions', () => {
       result.current.categorize({ ids: ['a', 'b'], onSuccess: vi.fn() }),
     );
     expect(notes()[0].message).toBe(
-      '2 still need a category. AI was not sure: 1. AI was not asked, as Settings or the bank record rules it out: 1.',
+      '2 still need a category. AI was not sure about 1. AI was not asked about 1, because of Settings or what the bank sent.',
     );
   });
 

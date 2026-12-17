@@ -170,7 +170,7 @@ describe('what Categorize leaves', () => {
         isAiStopped: false,
       }),
     ).toBe(
-      '5 still need a category. None of your categories fits, so add one in Review: 1. AI was not sure: 2. AI was not asked, as Settings or the bank record rules it out: 1. Not from a linked bank, so AI does not see them: 1.',
+      '5 still need a category. AI suggests a new category for 1, in Review. AI was not sure about 2. AI was not asked about 1, because of Settings or what the bank sent. AI does not look at 1, not from a linked bank.',
     );
   });
 

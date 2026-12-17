@@ -156,15 +156,15 @@ function describeLeft(t: TFunction, left: LeftReason[]): string {
     [
       of('new-category'),
       count =>
-        t('None of your categories fits, so add one in Review: {{count}}.', {
+        t('AI suggests a new category for {{count}}, in Review.', {
           count,
         }),
     ],
-    [of('unsure'), count => t('AI was not sure: {{count}}.', { count })],
+    [of('unsure'), count => t('AI was not sure about {{count}}.', { count })],
     [
       of('no-answer'),
       count =>
-        t('AI gave no usable answer, so try again later: {{count}}.', {
+        t('AI gave no usable answer for {{count}}, so try again later.', {
           count,
         }),
     ],
@@ -172,20 +172,20 @@ function describeLeft(t: TFunction, left: LeftReason[]): string {
       of('not-asked'),
       count =>
         t(
-          'AI was not asked, as Settings or the bank record rules it out: {{count}}.',
+          'AI was not asked about {{count}}, because of Settings or what the bank sent.',
           { count },
         ),
     ],
     [
       of('not-bank'),
       count =>
-        t('Not from a linked bank, so AI does not see them: {{count}}.', {
+        t('AI does not look at {{count}}, not from a linked bank.', {
           count,
         }),
     ],
     [
       of('dismissed'),
-      count => t('You dismissed the suggestion: {{count}}.', { count }),
+      count => t('You dismissed the suggestion for {{count}}.', { count }),
     ],
   ];
   return say
