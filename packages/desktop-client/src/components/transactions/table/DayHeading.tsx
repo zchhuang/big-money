@@ -9,6 +9,7 @@ import { FinancialText } from '#components/FinancialText';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { useLocale } from '#hooks/useLocale';
 import { formatSignedAmount } from '#util/formatSignedAmount';
+import { changeColor } from '#util/moneyColor';
 
 import { dayLabel } from './dayLabel';
 
@@ -59,8 +60,16 @@ export function DayHeading({
             color: theme.pageTextSubdued,
           }}
         >
-          {!!figures?.out && <span>{formatSignedAmount(figures.out)}</span>}
-          {!!figures?.in && <span>{formatSignedAmount(figures.in)}</span>}
+          {!!figures?.out && (
+            <span style={{ color: changeColor(figures.out) }}>
+              {formatSignedAmount(figures.out)}
+            </span>
+          )}
+          {!!figures?.in && (
+            <span style={{ color: changeColor(figures.in) }}>
+              {formatSignedAmount(figures.in)}
+            </span>
+          )}
         </FinancialText>
       </PrivacyFilter>
     </View>

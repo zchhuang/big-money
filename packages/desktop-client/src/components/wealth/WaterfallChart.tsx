@@ -4,6 +4,7 @@ import { View } from '@actual-app/components/view';
 
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { useWideLayout } from '#hooks/useWideLayout';
+import { changeColor } from '#util/moneyColor';
 
 import { layOutWaterfall } from './waterfall';
 
@@ -53,16 +54,15 @@ export function WaterfallChart({
       top: layout.start,
       level: layout.start,
       color: theme.pageTextSubdued,
+      captionColor: undefined,
     },
     ...steps.map((step, index) => ({
       ...step,
       ...layout.bars[index],
       color:
-        step.isNeutral || !step.change
-          ? theme.pageTextSubdued
-          : step.change > 0
-            ? theme.numberPositive
-            : theme.numberNegative,
+        (step.isNeutral ? undefined : changeColor(step.change)) ??
+        theme.pageTextSubdued,
+      captionColor: step.isNeutral ? undefined : changeColor(step.change),
     })),
     {
       ...end,
@@ -71,6 +71,7 @@ export function WaterfallChart({
       top: last,
       level: last,
       color: theme.pageText,
+      captionColor: undefined,
     },
   ];
 
@@ -122,6 +123,7 @@ export function WaterfallChart({
                       textAlign: 'center',
                       whiteSpace: 'nowrap',
                       fontSize: 12,
+                      color: column.captionColor,
                       fontWeight: isEdge ? 600 : 400,
                       fontVariantNumeric: 'tabular-nums',
                     }}

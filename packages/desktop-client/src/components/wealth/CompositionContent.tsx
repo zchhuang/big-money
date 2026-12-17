@@ -24,6 +24,7 @@ import { useFormat } from '#hooks/useFormat';
 import { useLocale } from '#hooks/useLocale';
 import { usePrivacyMode } from '#hooks/usePrivacyMode';
 import { useWideLayout } from '#hooks/useWideLayout';
+import { balanceColor } from '#util/moneyColor';
 
 import { ChangeFigure } from './ChangeFigure';
 import { CLASS_COLORS } from './classColors';
@@ -94,6 +95,7 @@ export function CompositionContent({
     changeLabel?: string,
   ) => ({
     value: balance(entry.balance),
+    valueColor: balanceColor(entry.balance.value),
     context: (
       <>
         {entry.change.value === null ? (

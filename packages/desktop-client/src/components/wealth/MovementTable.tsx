@@ -14,6 +14,7 @@ import { Link } from '#components/common/Link';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { useFormat } from '#hooks/useFormat';
 import { useLocale } from '#hooks/useLocale';
+import { balanceColor } from '#util/moneyColor';
 
 import { ChangeFigure } from './ChangeFigure';
 import { UnknownCount } from './UnknownCount';
@@ -66,7 +67,7 @@ export function MovementTable({
     <span
       style={{
         ...styles.tnum,
-        color: value === null ? theme.pageTextSubdued : undefined,
+        color: value === null ? theme.pageTextSubdued : balanceColor(value),
       }}
     >
       {value === null ? (
