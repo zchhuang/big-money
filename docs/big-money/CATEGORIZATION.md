@@ -145,6 +145,11 @@ and after which question: [INFERENCE.md](INFERENCE.md) (W11.2, L036).
   Accepting a suggestion or
   choosing another category uses it up too: clearing the category by hand later
   does not bring it back.
+- **Asked again:** nothing is asked by itself about a row with a dismissed or
+  undone suggestion. Pressing Categorize (a row, all, or chosen transactions in
+  an account) asks again without the categories turned down for that row, so
+  another of the owner's or a new one can come. Rows with different categories
+  turned down are asked about in separate rounds.
 - **What was on screen counts.** Accept and Dismiss, one row or many, send the
   category shown. If another suggestion has taken its place, that row is left as
   it is, and Review shows the new one and says so.

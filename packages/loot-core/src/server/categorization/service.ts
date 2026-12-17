@@ -236,8 +236,18 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
     );
   }
 
+  /** What the owner's rules say, unless they turned that down for this row. */
+  async function ruleFor({ id, dismissed }: ReviewQueueItem) {
+    const rule = await ownerRules.decide(id);
+    return rule?.category && dismissed?.includes(rule.category) ? null : rule;
+  }
+
   /** What to ask about next, after the owner's rules had their say. */
-  async function nextForAi(settings: AiSettings, only?: readonly string[]) {
+  async function nextForAi(
+    settings: AiSettings,
+    only: readonly string[] | undefined,
+    isAskedAgain: boolean,
+  ) {
     const { engine, ledger, persistence, scope } = await open();
     const categories = await ledger.categories();
     const declined = persistence.state.declinedCategories ?? [];
@@ -266,7 +276,7 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
     const withoutRule = new Set<string>();
     for (const item of await engine.queue()) {
       if (item.state !== 'suggested') continue;
-      const rule = await ownerRules.decide(item.id);
+      const rule = await ruleFor(item);
       if (rule) {
         verdicts.push({
           transactionId: item.id,
@@ -286,7 +296,11 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
       row =>
         bankTransactionId(row.importedId) !== null &&
         (!only || only.includes(row.id)),
+      { isAskedAgain },
     );
+    // Rows are asked about together only when the same categories were turned
+    // down for them, which are then left out. The others come next.
+    let dismissed: string[] | undefined;
     for (const item of candidates) {
       const bankId = bankTransactionId(item.importedId);
       if (
@@ -295,13 +309,26 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
       ) {
         continue;
       }
-      const rule = await ownerRules.decide(item.id);
+      // What a rule decides stays the rule's, turned down or not, until the
+      // person asks for something else.
+      const rule = isAskedAgain
+        ? await ruleFor(item)
+        : await ownerRules.decide(item.id);
       if (rule) {
         verdicts.push({
           transactionId: item.id,
           fingerprint: item.fingerprint,
           category: rule.category,
         });
+        continue;
+      }
+      // One whose category is gone changes nothing about the question.
+      const turnedDown = categories
+        .map(({ id }) => id)
+        .filter(id => item.dismissed?.includes(id));
+      dismissed ??= turnedDown;
+      if (dismissed.join() !== turnedDown.join()) {
+        hasMore = true;
         continue;
       }
       if (rows.length === AI_ROWS) {
@@ -321,9 +348,11 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
         byName.set(key, byName.has(key) ? null : id);
       }
     }
-    const names = new Map(
-      [...byName].filter((e): e is [string, string] => e[1] !== null),
-    );
+    const all = [...byName].filter((e): e is [string, string] => e[1] !== null);
+    const offered = all.filter(([, id]) => !dismissed?.includes(id));
+    // All turned down: the server takes no question without categories, and
+    // the one that was dismissed is still not suggested.
+    const names = new Map(offered.length > 0 ? offered : all);
     return { scope, changed, rows, hasMore, names, addable, askedWith };
   }
 
@@ -394,7 +423,9 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
         names,
         addable,
         askedWith,
-      } = await serialize(() => nextForAi(settings.data, only));
+      } = await serialize(() =>
+        nextForAi(settings.data, only, trigger === 'chosen'),
+      );
       if (rows.length === 0 || names.size === 0) return none(null, before);
       if (names.size > AI_CATEGORIES) {
         return none(
@@ -463,7 +494,8 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
       });
       return {
         changed: before + made,
-        hasMore: hasMore && stopped === null,
+        // A round that answered nothing would only be the same one again.
+        hasMore: hasMore && stopped === null && Object.keys(answers).length > 0,
         stopped,
       };
     },

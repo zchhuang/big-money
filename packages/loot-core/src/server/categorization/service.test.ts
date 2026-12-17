@@ -727,6 +727,71 @@ describe('asking the AI', () => {
     expect((await itemsById(review)).get('t2')?.suggestion).toBeUndefined();
   });
 
+  it('asks again when the person does, leaving out only what they turned down', async () => {
+    const review = aiService();
+    await review.askAi();
+    await review.reject([{ id: 't1', shown: 'food' }]);
+    const { batch } = await review.approve([{ id: 't2', shown: 'food' }]);
+    await review.undo(batch);
+
+    // Nobody asked: both stay as they are.
+    await review.askAi();
+    expect(asked).toHaveLength(1);
+
+    answerAbout = id => isCalled(id === 'bank-t1' ? 'Health' : 'Travel');
+    expect((await review.askAi(['t1', 't2'])).changed).toBe(2);
+    expect(asked.at(-1)).toMatchObject({
+      transactions: expect.arrayContaining(['bank-t1', 'bank-t2']),
+      categories: ['Travel'],
+    });
+    const items = await itemsById(review);
+    expect(items.get('t1')?.newCategory).toBe('health');
+    expect(items.get('t2')?.suggestion?.category).toBe('travel');
+  });
+
+  it('asks apart about rows that had different categories turned down', async () => {
+    const review = aiService();
+    await review.askAi();
+    await review.reject([{ id: 't1', shown: 'food' }]);
+    await db.updateTransaction({ id: 't2', amount: -1400 });
+    answerAbout = () => ({ kind: 'abstained' });
+    expect((await review.askAi(['t1', 't2'])).hasMore).toBe(true);
+    expect((await review.askAi(['t1', 't2'])).hasMore).toBe(false);
+    expect(
+      asked.slice(1).map(a => [a.transactions, a.categories.length]),
+    ).toEqual(
+      expect.arrayContaining([
+        [['bank-t1'], 1],
+        [['bank-t2'], 2],
+      ]),
+    );
+    // It has answered both, so pressing again asks nothing.
+    await review.askAi(['t1', 't2']);
+    expect(asked).toHaveLength(3);
+  });
+
+  it('asks about a row whose correction or rule was turned down', async () => {
+    const review = aiService();
+    await review.approve([
+      { id: 't1', category: 'food' },
+      { id: 't2', category: 'food' },
+    ]);
+    await review.queue();
+    await review.reject([{ id: 't3', shown: 'food' }]);
+    answerAbout = () => isCalled('Travel');
+    await review.askAi(['t3']);
+    expect(asked.at(-1)?.categories).toEqual(['Travel']);
+    expect((await itemsById(review)).get('t3')?.suggestion).toMatchObject({
+      category: 'travel',
+      source: 'ai',
+    });
+    // The rule made of those corrections does not take it away again.
+    await review.askAi();
+    expect((await itemsById(review)).get('t3')?.suggestion?.category).toBe(
+      'travel',
+    );
+  });
+
   it('never replaces a category chosen while it was thinking', async () => {
     const review = aiService();
     meanwhile = async () => {
