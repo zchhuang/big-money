@@ -8,6 +8,7 @@ import {
   describeAiProblem,
   describeReviewOutcome,
 } from '#components/review/reviewMessages';
+import { hasSuggestion, whyLeft } from '#components/review/reviewQueueModel';
 import { addNotification } from '#notifications/notificationsSlice';
 import { useDispatch } from '#redux';
 
@@ -99,13 +100,23 @@ export function useCategorizeTransactions() {
       });
       if (count > 0) onSuccess();
 
+      // What was left says why, once the suggestions are applied.
+      const asked = new Set(open);
+      const reasons =
+        left > 0
+          ? (
+              await send('categorization-queue').catch(() => ({ items: [] }))
+            ).items
+              .filter(item => asked.has(item.id) && !hasSuggestion(item))
+              .map(whyLeft)
+          : [];
       const problem =
         left > 0 && stopped ? describeAiProblem(t, stopped, true) : null;
       const message = [
         describeReviewOutcome(t, {
           kind: 'auto',
           count,
-          left,
+          left: reasons,
           isAiStopped: stopped !== null,
         }),
         problem?.text,

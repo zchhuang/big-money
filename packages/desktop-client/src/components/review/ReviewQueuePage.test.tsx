@@ -607,7 +607,7 @@ describe('ReviewQueuePage', () => {
     await userEvent.click(button);
     expect(
       await screen.findByText(
-        /^Categorized 2 transactions. 1 has no suggestion/,
+        /^Categorized 2 transactions. 1 still needs a category/,
       ),
     ).toBeInTheDocument();
     const only = ['t-market', 't-air', 't-refund'];

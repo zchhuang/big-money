@@ -345,7 +345,7 @@ describe('/inference/categorize', () => {
     // The log says what was decided, without saying about what.
     const [, round] = logged.of('ai.round');
     expect(round).toContain(
-      ' info ai.round task=categorize version=1 provider=gemini model=gemini-3.1-flash-lite asked=6 skipped=4 skipped_why=person:1,no-merchant:1,transfer:1,names-anyone:1 answered=1 abstained=1 invalid=0 left=0 sent=2 remembered=0 categories=2 round=',
+      ' info ai.round task=categorize version=2 provider=gemini model=gemini-3.1-flash-lite asked=6 skipped=4 skipped_why=person:1,no-merchant:1,transfer:1,names-anyone:1 answered=1 abstained=1 invalid=0 left=0 sent=2 remembered=0 categories=2 round=',
     );
     expect(logged.of('ai.call')[0]).toContain('outcome=ok items=2');
     for (const secret of ['ixture', 'rivate', 'PRIVATE', 'Groceries', KEY]) {

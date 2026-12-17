@@ -161,3 +161,34 @@ export function hasTooFewCategories(
     items.some(item => item.state === 'abstained')
   );
 }
+
+/** A derived row (an opening, a fee) has a second colon: AI never sees it. */
+const LINKED_BANK_ROW = /^big-money:[^:]+$/;
+
+/** Why a row has no suggestion although the AI was working. */
+export type LeftReason =
+  | 'new-category'
+  | 'unsure'
+  | 'no-answer'
+  | 'dismissed'
+  | 'not-bank'
+  | 'not-asked';
+
+export function whyLeft({
+  importedId,
+  state,
+  newCategory,
+}: Pick<ReviewQueueItem, 'importedId' | 'state' | 'newCategory'>): LeftReason {
+  if (newCategory) return 'new-category';
+  if (!LINKED_BANK_ROW.test(importedId ?? '')) return 'not-bank';
+  switch (state) {
+    case 'abstained':
+      return 'unsure';
+    case 'rejected':
+      return 'dismissed';
+    case 'retry':
+      return 'no-answer';
+    default:
+      return 'not-asked';
+  }
+}
