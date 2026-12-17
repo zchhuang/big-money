@@ -7,6 +7,14 @@
 const NUMBER_MATTERS =
   /\b(?:(?:check|cheque|chk)s?(?!\s?(?:card|crd)\b)|transfers?|xfe?r|trnsfr|tfr|wire|acc(?:oun)?t|loan|mortgage|policy|ending|zelle|venmo|pay\s?pal|cash\s?app)\b/i;
 
+/**
+ * Whether a name speaks of a check, an account or a payment to anyone, where
+ * one name for all would put different people together.
+ */
+export function namesAnyone(name: string): boolean {
+  return NUMBER_MATTERS.test(name);
+}
+
 // Square, Toast, Shopify, Clover and Lightspeed.
 const CARD_READER = /^(?:sq|tst|sp|cke|ls)\s?\*\s*/i;
 
@@ -30,7 +38,7 @@ const ENDINGS = [
  */
 export function tidyBankName(name: string): string {
   const original = name.trim();
-  if (NUMBER_MATTERS.test(original)) return original;
+  if (namesAnyone(original)) return original;
 
   let tidy = original.replace(CARD_READER, '').replace(STORE_NUMBER, '');
   let before: string;

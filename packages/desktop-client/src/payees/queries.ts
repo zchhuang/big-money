@@ -59,6 +59,15 @@ export const payeeQueries = {
       },
       placeholderData: new Map(),
     }),
+  /** What was tidied unasked, and what that left because of a shared name. */
+  tidied: () =>
+    queryOptions({
+      queryKey: [...payeeQueries.lists(), 'tidied'],
+      queryFn: async () =>
+        (await send('payees-tidied')) ?? { tidied: 0, shared: 0 },
+      // Manually invalidated when payees change via sync events
+      staleTime: Infinity,
+    }),
   listNearby: () =>
     queryOptions<NearbyPayeeEntity[]>({
       queryKey: [...payeeQueries.all(), 'nearby'],

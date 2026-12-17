@@ -16,7 +16,13 @@ import type {
   RuleEntity,
 } from '#types/models';
 
-import { getForgettableBankNames } from './bank-names';
+import {
+  getTidied,
+  getTidyNames,
+  tidyPayeeNames,
+  undoTidied,
+} from './automatic-names';
+import { getForgettableBankNames, isTidyingBankNames } from './bank-names';
 import { getUnnamedPayees, suggestPayeeNames } from './suggest-names';
 
 export type PayeesHandlers = {
@@ -29,6 +35,9 @@ export type PayeesHandlers = {
   'payees-batch-change': typeof batchChangePayees;
   'payees-suggest-names': typeof suggestNames;
   'payees-apply-names': typeof applyPayeeNames;
+  'payees-tidy-names': typeof tidyPayeeNames;
+  'payees-tidied': typeof getTidied;
+  'payees-tidied-undo': typeof undoTidied;
   'payees-check-orphaned': typeof checkOrphanedPayees;
   'payees-get-rules': typeof getPayeeRules;
   'payee-location-create': typeof createPayeeLocation;
@@ -55,6 +64,11 @@ app.method(
 app.method('payees-batch-change', mutator(undoable(batchChangePayees)));
 app.method('payees-suggest-names', suggestNames);
 app.method('payees-apply-names', mutator(undoable(applyPayeeNames)));
+// Not undoable, as nobody pressed anything: Cmd/Ctrl+Z must take back what the
+// person did last. The Payees page undoes this.
+app.method('payees-tidy-names', mutator(tidyPayeeNames));
+app.method('payees-tidied', getTidied);
+app.method('payees-tidied-undo', mutator(undoable(undoTidied)));
 app.method('payees-check-orphaned', checkOrphanedPayees);
 app.method('payees-get-rules', getPayeeRules);
 app.method('payee-location-create', mutator(createPayeeLocation));
@@ -125,13 +139,21 @@ async function mergePayees({
   const bankNames = keepBankNames
     ? await getForgettableBankNames(merged.map(payee => payee.id))
     : new Map<PayeeEntity['id'], string[]>();
+  await joinPayees(targetId, mergeIds, [...bankNames.values()].flat());
+}
+
+/** Makes one payee of several, which gets these names of the bank's. */
+async function joinPayees(
+  targetId: PayeeEntity['id'],
+  mergeIds: Array<PayeeEntity['id']>,
+  names: string[],
+) {
   const targetRuleIds = new Set(
     rules.getRulesForPayee(targetId).flatMap(rule => rule.getId() ?? []),
   );
 
   await db.mergePayees(targetId, mergeIds);
 
-  const names = [...bankNames.values()].flat();
   if (names.length > 0) {
     await rules.updatePayeeRenameRule(names, targetId);
   }
@@ -184,42 +206,89 @@ async function batchChangePayees({
   }
 }
 
-async function suggestNames() {
-  return suggestPayeeNames(askAiNames);
+async function suggestNames(options?: { isUnseen?: boolean }) {
+  return suggestPayeeNames(askAiNames, options);
 }
 
 /**
  * Gives payees the names the owner chose from the suggestions, all in one
  * undo. Payees given one name become one payee, and join the payee that has
  * that name already. One the owner named in the meantime is left alone.
+ *
+ * With `isAll`, every other name that is still the bank's is tidied as well,
+ * unless that is turned off.
  */
 async function applyPayeeNames({
   names,
+  isAll = false,
 }: {
   names: Array<{ name: string; payeeIds: Array<PayeeEntity['id']> }>;
-}): Promise<{ named: number }> {
+  isAll?: boolean;
+}): Promise<{
+  named: number;
+  /** Of those, how many are one with another payee now. */
+  joined: number;
+  payeeIds: Array<PayeeEntity['id']>;
+}> {
   const unnamed = await getUnnamedPayees();
-  let named = 0;
-  for (const { name: chosen, payeeIds } of names) {
-    const name = chosen.trim();
-    if (name === '') continue;
-    const ids = payeeIds.filter(id => unnamed.delete(id));
-    if (ids.length === 0) continue;
+  const payeeIds: Array<PayeeEntity['id']> = [];
+  let joined = 0;
 
-    const existing = (await db.getPayees()).find(
+  async function give(
+    chosen: string,
+    wanted: Array<PayeeEntity['id']>,
+    { keepBankNames }: { keepBankNames: boolean },
+  ) {
+    const name = chosen.trim();
+    if (name === '') return;
+    const ids = wanted.filter(id => unnamed.has(id));
+    if (ids.length === 0) return;
+
+    const sameName = (await db.getPayees()).filter(
       payee =>
         payee.transfer_acct == null &&
         payee.name?.toLowerCase() === name.toLowerCase(),
     );
+    const existing =
+      sameName.find(payee => ids.includes(payee.id)) ?? sameName[0];
     const targetId = existing?.id ?? ids[0];
     if (ids.includes(targetId)) {
-      await batchChangePayees({ updated: [{ id: targetId, name }] });
+      await db.updatePayee({ id: targetId, name });
     }
     const mergeIds = ids.filter(id => id !== targetId);
-    if (mergeIds.length > 0) await mergePayees({ targetId, mergeIds });
-    named += ids.length;
+    // What only changed its capitals is still found by its name.
+    const renamed = existing ? mergeIds : ids;
+    const bankNames = keepBankNames
+      ? renamed.flatMap(id => unnamed.get(id)?.bankNames ?? [])
+      : [];
+    if (mergeIds.length > 0) {
+      await joinPayees(targetId, mergeIds, bankNames);
+    } else if (bankNames.length > 0) {
+      await rules.updatePayeeRenameRule(bankNames, targetId);
+    }
+    for (const id of ids) unnamed.delete(id);
+    payeeIds.push(...ids);
+    joined += mergeIds.length;
   }
-  return { named };
+
+  for (const { name, payeeIds: wanted } of names) {
+    await give(name, wanted, { keepBankNames: true });
+  }
+  if (isAll && (await isTidyingBankNames())) {
+    const byName = new Map<string, { name: string; ids: string[] }>();
+    for (const { id, to } of await getTidyNames()) {
+      const key = to.toLowerCase();
+      const group = byName.get(key) ?? { name: to, ids: [] };
+      group.ids.push(id);
+      byName.set(key, group);
+    }
+    // No rename rule, as when a name is tidied on arrival: AI may still be
+    // asked what the business is called.
+    for (const { name, ids } of byName.values()) {
+      await give(name, ids, { keepBankNames: false });
+    }
+  }
+  return { named: payeeIds.length, joined, payeeIds };
 }
 
 async function checkOrphanedPayees({
