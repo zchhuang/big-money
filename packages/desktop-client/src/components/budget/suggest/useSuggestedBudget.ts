@@ -137,6 +137,7 @@ export function useSuggestedBudget(
   const offBudget = new Set(
     accounts.filter(({ offbudget }) => offbudget).map(({ id }) => id),
   );
+  const ids = categories.list.map(({ id }) => id);
   const { scheduled, bills } =
     payments.kind === 'failed'
       ? { scheduled: [], bills: [] }
@@ -147,10 +148,10 @@ export function useSuggestedBudget(
           payeeNames: payments.source.payeeNames,
           offBudget,
           transactions: history.data,
+          known: new Set(ids),
           month,
           today,
         });
-  const ids = categories.list.map(({ id }) => id);
   return {
     kind: 'ready',
     bounds: bounds.data,

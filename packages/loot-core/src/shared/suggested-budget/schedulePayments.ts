@@ -1,4 +1,5 @@
 import * as monthUtils from '#shared/months';
+import { getScheduleCategory } from '#shared/schedule-category';
 import type { ScheduleAccounts } from '#shared/schedule-kind';
 import {
   getExpectedAmount,
@@ -6,7 +7,7 @@ import {
   getScheduleMonth,
 } from '#shared/schedule-month';
 import type { ScheduleTransaction } from '#shared/schedule-month';
-import type { ScheduleEntity } from '#types/models';
+import type { CategoryEntity, ScheduleEntity } from '#types/models';
 
 import type { HistoryTransaction, LongBill, ScheduledPayment } from './models';
 
@@ -17,26 +18,38 @@ function getEveryMonths({ _date }: ScheduleEntity) {
   return _date.frequency === 'monthly' ? interval : 1;
 }
 
-/** What its rule sets, else what its last payment or its payee's last had. */
+/**
+ * As everywhere, what its rule sets or its last payment has. A schedule with no
+ * categorized payment yet takes its payee's last one: a budget wants a bill in its
+ * first month too, and the person looks it over before it counts.
+ */
 function getCategory(
-  { id, _actions, _payee }: ScheduleEntity,
+  schedule: ScheduleEntity,
+  linked: readonly ScheduleTransaction[],
   transactions: readonly HistoryTransaction[],
-): string | null {
-  const set = (_actions ?? []).find(
-    action => action.op === 'set' && action.field === 'category',
-  );
-  if (set && 'value' in set && typeof set.value === 'string') return set.value;
-  const latest = (matches: (entry: HistoryTransaction) => boolean) =>
+  known: ReadonlySet<CategoryEntity['id']>,
+): CategoryEntity['id'] | null {
+  const found = getScheduleCategory(schedule, linked, known);
+  if (
+    found != null ||
+    schedule._payee == null ||
+    linked.some(
+      entry => entry.schedule === schedule.id && entry.category != null,
+    )
+  ) {
+    return found;
+  }
+  return (
     transactions
-      .filter(entry => entry.category != null && matches(entry))
+      .filter(
+        ({ payee, category }) =>
+          payee === schedule._payee && category != null && known.has(category),
+      )
       .reduce<HistoryTransaction | null>(
         (last, entry) =>
           last == null || entry.date > last.date ? entry : last,
         null,
-      )?.category ?? null;
-  return (
-    latest(entry => entry.schedule === id) ??
-    (_payee == null ? null : latest(entry => entry.payee === _payee))
+      )?.category ?? null
   );
 }
 
@@ -52,6 +65,7 @@ export function readSchedules({
   offBudget,
   payeeNames,
   transactions,
+  known,
   month,
   today,
 }: {
@@ -61,6 +75,8 @@ export function readSchedules({
   offBudget: ReadonlySet<string>;
   payeeNames: ReadonlyMap<string, string>;
   transactions: readonly HistoryTransaction[];
+  /** The categories a payment can still be in. */
+  known: ReadonlySet<CategoryEntity['id']>;
   month: string;
   today: string;
 }): { scheduled: ScheduledPayment[]; bills: LongBill[] } {
@@ -83,7 +99,7 @@ export function readSchedules({
           (schedule._payee == null
             ? null
             : (payeeNames.get(schedule._payee) ?? null)),
-        category: getCategory(schedule, transactions),
+        category: getCategory(schedule, linked, transactions, known),
       },
     ]),
   );

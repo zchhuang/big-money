@@ -1,4 +1,5 @@
 import type { ScheduleAccounts } from '#shared/schedule-kind';
+import type { ScheduleTransaction } from '#shared/schedule-month';
 import type { ScheduleEntity } from '#types/models';
 
 import type { HistoryTransaction } from './models';
@@ -46,10 +47,15 @@ const past = {
   isStartingBalance: false,
 } satisfies HistoryTransaction;
 
-const read = (...schedules: ScheduleEntity[]) =>
+const read = (...schedules: ScheduleEntity[]) => readWith([], ...schedules);
+const readWith = (
+  linked: ScheduleTransaction[],
+  ...schedules: ScheduleEntity[]
+) =>
   readSchedules({
     schedules,
-    linked: [],
+    linked,
+    known: new Set(['health', 'fun', 'food']),
     accounts,
     offBudget: new Set(['loan']),
     payeeNames: new Map(),
@@ -79,6 +85,23 @@ describe('readSchedules', () => {
       schedule({ _actions: [{ op: 'set', field: 'category', value: 'fun' }] }),
     );
     expect(scheduled).toMatchObject([{ category: 'fun' }]);
+  });
+
+  it.each([
+    ['its last payment', ['food'], 'food'],
+    ['none when its last payment was split', ['food', 'fun'], null],
+  ])('goes by %s before its payee', (_name, categories, expected) => {
+    const payments = categories.map(category => ({
+      id: category,
+      schedule: 's',
+      account: 'checking',
+      date: '2026-11-05',
+      amount: -4_500,
+      category,
+    }));
+    expect(readWith(payments, schedule({})).scheduled).toMatchObject([
+      { category: expected },
+    ]);
   });
 
   it('leaves out paying a card in the budget, not a loan outside it', () => {

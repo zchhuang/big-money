@@ -1727,8 +1727,10 @@ W3). Amends L046, which left existing payees alone.
 - **Writing:** `budget/set-amounts` takes each amount with what the category had
   when it was shown (`was`). If any differs, or a category is gone, it writes
   nothing and says so. Otherwise all of it is one change to undo.
-- **A schedule's category** is the one its rule sets, else its last payment's,
-  else its payee's last. Without any, it is listed, never guessed.
+- **A schedule's category** comes from `shared/schedule-category.ts`. Only here,
+  a schedule with no categorized payment yet takes its payee's last category, so
+  a new bill is suggested in its first month. Without any, it is listed, never
+  guessed.
 - **Rejected:** goal templates, which write notes and budget again each month,
   and the averages in the same menu, which count part months and one-offs.
 
