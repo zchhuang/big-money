@@ -10,7 +10,7 @@ import { isTidyingBankNames } from './bank-names';
 import { getDismissedPayees, getUnnamedPayees } from './suggest-names';
 
 // Tidies, unasked, the payees that were there before names were tidied as they
-// arrive (docs/big-money/ARCHITECTURE_LEDGER.md, L046 and L054). All of it
+// arrive (docs/big-money/ARCHITECTURE_LEDGER.md, L046 and L056). All of it
 // happens here: no name leaves the device.
 
 /** What one run renamed, kept in the budget so that any device can undo it. */

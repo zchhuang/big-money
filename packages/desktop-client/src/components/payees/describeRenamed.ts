@@ -48,10 +48,9 @@ function describeLeft(t: TFunction, left: NameLeftReason[]): string {
     [
       of('names-anyone'),
       count =>
-        t(
-          'Checks, transfers and payment apps are left for you to name: {{count}}.',
-          { count },
-        ),
+        t('You name checks, transfers and payment apps yourself: {{count}}.', {
+          count,
+        }),
     ],
     [
       of('not-bank'),

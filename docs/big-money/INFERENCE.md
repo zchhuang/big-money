@@ -98,17 +98,20 @@ the model may answer with when none of the owner's fits (L053).
 
 ### What Suggest names sends
 
-The **Suggest names** button on the Payees page asks what to call payees that
-still go by the bank's wording (`POST /inference/suggest-names`). Only the name
+**Suggest names** and **Rename all** on the Payees page ask what to call payees
+that still go by the bank's wording (`POST /inference/suggest-names`). Only the name
 is sent, not even the direction of money. Which names may go follows the rules
 above: task `suggest-names`, class `merchant`, for recognized businesses, and
 `suggest-any-names`, class `names`, once every name may be sent.
 
-- The button first says what goes and to whom. Nothing is asked until the owner
-  presses Ask AI there, never in the background, and nothing is renamed until
-  they accept. The list can be changed or dismissed, and one undo takes
-  all of it back.
-- A payee with a rename rule was named by the owner and is neither asked about
+- Both say what goes and to whom before anything does. Nothing is asked until
+  the owner presses Ask AI or Rename all, never in the background. Tidying that
+  happens unasked (L056) is done on the device and sends nothing.
+- Suggest names shows a list first, to change or dismiss, and renames what the
+  owner accepts. Rename all uses every name at once. One undo takes either back.
+- Rename all does not ask about checks, transfers, accounts and payment apps:
+  one name could put different people together, and nobody looks first.
+- A payee that a rule sets was named by the owner and is neither asked about
   nor changed (`server/payees/suggest-names.ts` in `loot-core`). A dismissed one
   has the synced preference `dismissed-payee-name:<payee>` and is not asked
   about again.

@@ -35,13 +35,21 @@ Actual defaults with Category Learning enabled. You can find this setting in the
 
 ### Names From Your Bank
 
-A new payee gets a tidier name than the one your bank sent: "SQ *BLUE BTL 0423" becomes "Blue Btl". Payees you already have keep their names. To keep the bank's wording for new payees, turn off **Tidy names of new payees** at the bottom of the **Payees** page.
+Payees get a tidier name than the one your bank sent: "SQ *BLUE BTL 0423" becomes "Blue Btl". This happens when a payee is new, and when you open your budget for payees you already have. **Undo** on the **Payees** page brings the bank's wording back. To always keep it, turn off **Tidy names from your bank** at the bottom of the page.
+
+A payee keeps the bank's wording if its tidy name is another payee's too. **Rename all** makes one payee of them.
 
 The bank's own name stays on the transaction. Searching an account for it finds the transaction, also after you rename the payee.
 
+### Rename All
+
+On the **Payees** page, **Rename all** gives every payee that still has the bank's wording a better name. If AI is on, it asks AI what the businesses are called. It tidies the rest, makes one payee of those that get the same name, and says how many it left and why. One undo takes everything back.
+
+Checks, transfers and payment apps are left out, because one name could cover several people.
+
 ### Suggested Names
 
-Some names are too short to tidy, such as "WHOLEFDS MKT". On the **Payees** page, **Suggest names** asks AI what the businesses behind them are called. You can change or dismiss each suggestion before you use it. Payees that get the same name become one payee, and one undo takes everything back.
+Some names are too short to tidy, such as "WHOLEFDS MKT". To see the names before they are used, choose **Suggest names**. It asks AI what the businesses behind them are called. You can change or dismiss each suggestion before you use it. Payees that get the same name become one payee, and one undo takes everything back.
 
 Payees you named yourself are never changed. AI has to be turned on in **Settings**, which also says what is sent. Names your bank connection does not recognize are left out unless you turn on **Ask about every bank transaction** there.
 

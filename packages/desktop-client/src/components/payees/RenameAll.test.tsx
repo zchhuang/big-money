@@ -110,7 +110,7 @@ describe('Rename all', () => {
 
     await press();
     await screen.findByText(
-      'Renamed 2 payees. 1 of them joined another payee. 2 kept their names. AI did not know 1. Checks, transfers and payment apps are left for you to name: 1.',
+      'Renamed 2 payees. 1 of them joined another payee. 2 kept their names. AI did not know 1. You name checks, transfers and payment apps yourself: 1.',
     );
     expect(sent('payees-suggest-names')).toEqual([{ isUnseen: true }]);
     expect(sent('payees-apply-names')).toEqual([
