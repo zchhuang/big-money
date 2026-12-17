@@ -1786,3 +1786,20 @@ Names suggested by AI are on `claude/suggest-payee-names`.
   makes new accounts, from a start date, never all history.
 - **Consequence:** a bank sync reads which accounts exist and are mapped when it
   runs, not from the screen, so an account made a moment ago is included.
+
+### L056 — The app says which budgets are crossed; the server says what is news
+
+- **Decision (2026-12-17, W10.4, [plan](../../plans/budget-alerts.md)):** budget
+  alerts are worked out in the app, from the Budget page's own figures, and sent
+  to the server as a complete report (`POST /alerts/budget`). The server keeps
+  what was told, so several devices, or one opened again, tell a crossing once.
+- **Why not the server:** it stores the budget file but does not read it (it may
+  be end-to-end encrypted), and a second calculation could disagree with the
+  page. This is the exception L023 left open, not a change to it.
+- **Accepted limit:** nothing is told while no device has the app open. Bank
+  spending does not reach the budget then either.
+- **Storage:** nothing new. Alerts, marks and settings use the tables of L023,
+  L025 and L026. The names and figures of the categories that crossed, and
+  nothing else of the budget, reach the server, sealed.
+- **Consequence:** changes to `buildOverTime` or `isSpendingDue` change what is
+  told as well as what the page shows.

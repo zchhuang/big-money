@@ -842,7 +842,7 @@ describe('UnreadCount', () => {
     );
     expect(await row('January as a whole')).toHaveTextContent('! $8.00 over');
     expect(await row('Fixture gas')).toHaveTextContent(
-      'No longer close to its limit.',
+      'No longer close or over, by your settings.',
     );
     await userEvent.click(
       within(await row('Fixture food')).getByRole('button', {

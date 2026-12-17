@@ -14,7 +14,8 @@ count in the navigation (M2). M4.1 adds event alerts and
 `transaction.large`. M4.2 adds settings (types on or off, thresholds,
 watched accounts, a person's timezone and summary time), `balance.low`,
 and keyed digests for the dedupe keys that would name a transaction or an
-account. There is no phone delivery (M3), no settings screen (M4.3) and no
+account. `budget.limit` (W10.4, 2026-12-17) tells of budgets, with its own
+settings group. There is no phone delivery (M3), no settings screen (M4.3) and no
 `summary.daily` (M4.4) yet.
 
 ## Where it lives
@@ -31,6 +32,8 @@ account. There is no phone delivery (M3), no settings screen (M4.3) and no
 | `sources/connection-attention.ts`                                               | Pure: connection health to alerts                                                                                           |
 | `sources/transaction-large.ts`                                                  | Pure: new large outflows to event alerts                                                                                    |
 | `sources/balance-low.ts`                                                        | Pure: watched balances below their thresholds to condition alerts                                                           |
+| `sources/budget-limit.ts`                                                       | Pure: the budgets the app says are close or over to alerts, and months that ended                                           |
+| `budget-reports.ts`                                                             | Checks the app's budget report and applies it                                                                               |
 | `sources/backup-attention.ts`                                                   | Pure: the backup job's status to the server owner's alert (W8.2)                                                            |
 | `sources/backup-key-changed.ts`                                                 | Pure: the owner's last key replacement to a `backup.key-changed` event                                                      |
 | `vault-key.ts`                                                                  | The key alerts are sealed with: `PLAID_ENCRYPTION_KEY`, Plaid on or not                                                     |
@@ -43,7 +46,8 @@ account. There is no phone delivery (M3), no settings screen (M4.3) and no
 
 loot-core calls the routes from `server/financial/alerts.ts`
 (`alerts-get`, `alerts-mark-read`, `alerts-dismiss`, `alerts-settings-get`,
-`alerts-settings-set`); the types are `AlertEntity`, `AlertInbox`,
+`alerts-settings-set`); `server/financial/budget-alerts.ts` adds
+`alerts-budget-report`. The types are `AlertEntity`, `AlertInbox`,
 `AlertSettings` and `AlertSettingsChange` in `types/models/alert.ts`.
 
 Alerts are on exactly when the server has its vault key
@@ -255,6 +259,53 @@ below the threshold the profile set for it. Severity `warning`.
   10-minute overlap it can, by chance.
 - An empty merchant shows as "Large transaction".
 
+### `budget.limit`
+
+Spending is close to a budget, or over it, for a category or the month as a
+whole (W10.4, [plan](../../plans/budget-alerts.md), L056).
+
+**The app works it out, because only it can read the budget.** Bank spending
+also reaches the budget only through an open app. So **with Big Money closed on
+every device nothing is told** until it is next opened. One left open, with
+automatic bank sync on, tells with nobody there. Spending without a category
+counts for none, as on the Budget page.
+
+- **Which are told** (`loot-core/src/shared/budget-alerts.ts`, pure). The
+  figures are the Budget page's own (`buildOverTime`); the limit is spent plus
+  left, so it includes what earlier months left.
+  - **Close:** 80% of the limit by default, and only while the share spent is
+    ahead of the share of the month gone.
+  - **Over:** more than the limit by default.
+  - **Small budgets:** under 25 (dollars, or the currency's unit) never close;
+    over only once over by 5.
+  - **A planned bill is not close** (`isPlannedBill`): every payment this month
+    comes from a schedule, or it is the only one and either uses the budget
+    exactly or follows three months with at most one payment each. Over is
+    still told.
+  - **Never told:** no budget, a refund, a debt from earlier months that is more
+    than the budget, a hidden category, and one set to "Never tell".
+  - **The month as a whole:** scheduled payments still to come count toward over,
+    as in the page's own sentence. They do not for a category: which one a
+    schedule goes to can depend on rules that run when it posts.
+- **When the app looks:** 5 seconds after the budget changes or a sync ends, and
+  every hour (`useBudgetAlerts`). The same report is not sent twice within an
+  hour.
+- **`POST /alerts/budget`** `{today, currency, crossings}` carries only the
+  budgets that crossed: id, name, level, spent, limit and due. The server's
+  day must be within a day of `today`. A report of a month before one already
+  reported changes nothing.
+- **One alert per category and month.** Its key is a digest of the budget, month
+  and category; the variant is `close` or `over`. `told` in the payload keeps
+  the highest level told, so one that ends and comes back opens again without
+  being news: nothing is pushed, and read stays read. Severity: `info` for
+  close, `warning` for over.
+- **The first report of a budget is not news.** What it has crossed already shows
+  in the inbox, read by whoever's app sent it, and is not pushed. Turning the
+  type off and on again does the same.
+- **It ends** when a report no longer has it (a refund, more money, another
+  level), when its month is over (the next report, or the hourly evaluation with
+  no app open), or when the type is turned off.
+
 ### `connection.attention`
 
 Reads the same connection list and health Connections shows
@@ -391,6 +442,7 @@ from the framework, and no alert code runs a timer.
 | `GET /`         |                           | `{enabled, alerts, unread}` for this person |
 | `POST /read`    | `{ids: string[]}` (1–200) | `{updated}`: how many were this profile's   |
 | `POST /dismiss` | `{ids: string[]}` (1–200) | `{updated}`                                 |
+| `POST /budget`  | the app's budget report   | `{raised}`: how many are news               |
 
 An id of another profile is skipped, not an error, and nothing is written
 for it. With alerts off, `POST` answers 503 `alerts-disabled`.
@@ -407,7 +459,10 @@ stays. It is applied whole or not at all.
 
 - **`profile`** (decision 6, what is raised): `transaction.large`
   `{enabled, threshold}` and `balance.low` `{enabled, accounts:
-  [{accountId, threshold}]}`. `connection.attention` cannot be turned off:
+  [{accountId, threshold}]}`; and `budget.limit` `{close, over, month,
+  categories: [{categoryId, close}]}`, where a level is a percentage or `null`
+  for never, `close: null` on a category means it is told nothing, and the type
+  is on while close or over is. `connection.attention` cannot be turned off:
   it is how the person learns collecting stopped.
 - **`person`** (how alerts reach this person): `timezone` (IANA, null until
   the app sends one) and `summaryTime` (`HH:MM`, default `08:00`), for the
@@ -418,7 +473,7 @@ stays. It is applied whole or not at all.
   `invalid-alert-type`, `invalid-alert-threshold` (not a positive whole
   number of minor units, or not in a currency and scale of one of the
   profile's accounts), `invalid-alert-account` (not this profile's bank or wallet
-  account, or listed twice; at most 50), `invalid-alert-timezone`,
+  account, or listed twice; at most 50), `invalid-alert-budget`, `invalid-alert-timezone`,
   `invalid-alert-summary-time`, `invalid-alert-quiet-hours` (not `HH:MM`,
   or a start equal to its end), `invalid-alert-lock-screen`.
 - **Storage:** `alert_profile_settings` (one row per type once changed,
@@ -562,6 +617,11 @@ reachable (over Tailscale later is fine: the inbox reads the alert then).
 - **Nothing stale:** when a delivery's turn comes, an alert that resolved,
   was deleted, or was dismissed by that person is `suppressed`; one more
   than 24 hours late is `expired`.
+- **Budgets together:** a `budget.limit` push waits for the next whole minute at
+  least 30 seconds away, so one bank refresh is one message and a slip corrected
+  at once is none. Two or more due together are one push, "3 budgets are close
+  to their limit, or over it", with up to four named. One whose month has ended
+  is `suppressed`.
 - **Collapse:** more than 3 due at once on a channel go as one "N new
   alerts" push. A burst after a sync already arrives as one batch alert
   (M4.1).
@@ -643,6 +703,11 @@ Alerts:
   yet.", then "Check the server log or /health for details." They offer
   only "Dismiss": a backup is fixed in the server's
   settings, not in the app. Resolved: "Backups are working again."
+- **Budget rows** (`budget.limit`) name the category, or "December as a whole":
+  "$418.00 of $500.00 spent. 12 days left in the month.", with `$82.00 left` or
+  `! $12.40 over`. "Open Budget" goes to `/budget?category=<id>&alert=<id>`,
+  which shows this month, scrolls to the category, tints its row and marks the
+  alert read. A push opens the same address.
 - **Lists.** "Needs you" (open, not dismissed); "Show dismissed (n)"; and
   "Resolved in the last 30 days", without actions.
 - **Read.** Opening the page marks the open unread alerts read for this
@@ -753,10 +818,20 @@ Alerts:
   and marked; the unread count updated when a refresh ends, without the
   inbox's poll.
 
+- `budget.limit`: loot-core `shared/budget-alerts.test.ts` (levels, the month's
+  pace, small budgets, planned bills, refunds, the month with bills to come) and
+  `server/financial/budget-alerts.test.ts` (a real budget file, what is sent and
+  when); `alerts/budget-reports.test.ts` (real SQLite: the quiet first report,
+  each level once, a new month, another budget, off and on, nothing readable in
+  the plain columns); `alerts/delivery/service.test.ts` (one push for several);
+  desktop-client `settings/BudgetAlerts.test.tsx`, `AlertsPage.test.tsx` and
+  `budget/overTime/BudgetOverTimePage.test.tsx` (the link).
+
 ## Not yet
 
 - A second channel kind (Web Push or a webhook, M5), per-type channel
   choices, and a self-hosted Bark server.
 - The settings screen (M4.3) and `summary.daily` (M4.4).
-- Budget-side alerts (overspent categories, held-back bank changes) and
-  W4's bill alerts (W10.4).
+- Budget alerts while no app is open, and scheduled payments counted for one
+  category.
+- Held-back bank changes and W4's bill alerts (W10.4).

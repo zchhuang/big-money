@@ -36,7 +36,7 @@ function endedHint(t: TFunction, { ended }: BudgetAlert['payload']) {
     case 'turned-off':
       return t('Budget alerts were turned off.');
     default:
-      return t('No longer close to its limit.');
+      return t('No longer close or over, by your settings.');
   }
 }
 
