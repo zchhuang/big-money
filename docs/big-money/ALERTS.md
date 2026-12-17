@@ -262,7 +262,7 @@ below the threshold the profile set for it. Severity `warning`.
 ### `budget.limit`
 
 Spending is close to a budget, or over it, for a category or the month as a
-whole (W10.4, [plan](../../plans/budget-alerts.md), L056).
+whole (W10.4, [plan](../../plans/budget-alerts.md), L058).
 
 **The app works it out, because only it can read the budget.** Bank spending
 also reaches the budget only through an open app. So **with Big Money closed on
@@ -285,8 +285,8 @@ counts for none, as on the Budget page.
   - **Never told:** no budget, a refund, a debt from earlier months that is more
     than the budget, a hidden category, and one set to "Never tell".
   - **The month as a whole:** scheduled payments still to come count toward over,
-    as in the page's own sentence. They do not for a category: which one a
-    schedule goes to can depend on rules that run when it posts.
+    as in the page's own sentence. They do not
+    yet for a category, where the page shows them only as "after bills".
 - **When the app looks:** 5 seconds after the budget changes or a sync ends, and
   every hour (`useBudgetAlerts`). The same report is not sent twice within an
   hour.

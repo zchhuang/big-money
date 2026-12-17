@@ -315,7 +315,9 @@ describe('BudgetOverTimePage', () => {
       expect(screen.getByText(/has no amount/)).toBeInTheDocument();
       const due = screen.getByRole('region', { name: 'Still due' });
       expect(within(due).getAllByRole('listitem')).toHaveLength(2);
-      expect(due).toHaveTextContent('Rent−40.00Thu Jan 5 · in 4 days');
+      expect(due).toHaveTextContent(
+        'Rent−40.00no category yet · Thu Jan 5 · in 4 days',
+      );
       expect(due).toHaveTextContent('Waterunknown');
     });
 
@@ -347,6 +349,47 @@ describe('BudgetOverTimePage', () => {
       expect(await answer()).toHaveTextContent('75.00 left');
       expect(screen.getByText(/no bills are counted/)).toBeInTheDocument();
       expect(screen.queryByText('Still due')).toBeNull();
+    });
+  });
+
+  describe('where it went', () => {
+    const inGroceries = {
+      _actions: [{ op: 'set', field: 'category', value: 'groceries' }],
+    };
+
+    it('takes a bill off what its category and group have left', async () => {
+      schedules = [
+        { ...bill('Market', '2017-01-05', -4_000), ...inGroceries },
+        bill('Rent', '2017-01-06', -700),
+      ];
+      renderPage();
+      const panel = await screen.findByRole('region', { name: 'Fixture Food' });
+      await vi.waitFor(() =>
+        // The group's row, then its only category's.
+        expect(
+          within(panel).getAllByText(
+            (_, element) => element?.textContent === '−60.00 after bills',
+          ),
+        ).toHaveLength(2),
+      );
+      // The figure itself stays the table's.
+      expect(await button('Left in Groceries: −20.00')).toBeVisible();
+      expect(
+        screen.getByRole('region', { name: 'Where it went' }),
+      ).toHaveTextContent('7.00 still due has no category yet');
+      expect(
+        screen.getByRole('region', { name: 'Still due' }),
+      ).toHaveTextContent('Market−40.00Groceries');
+    });
+
+    it('closes a group, and says what is overspent in it', async () => {
+      renderPage();
+      const panel = await screen.findByRole('region', { name: 'Fixture Food' });
+      const header = within(panel).getAllByRole('button')[0];
+      expect(header).toHaveAttribute('aria-expanded', 'true');
+      await userEvent.click(header);
+      expect(screen.queryByRole('button', { name: /^Left in/ })).toBeNull();
+      expect(panel).toHaveTextContent('1 overspent');
     });
   });
 });

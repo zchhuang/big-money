@@ -1685,8 +1685,10 @@ Names suggested by AI are on `claude/suggest-payee-names`.
 - **Contract:** spending by day follows the budget sheet's own rule (categorized,
   on a budget account, hidden categories only in an envelope budget), so the line
   ends on the total the table shows.
-- **Not decided here:** schedules store no category. Showing one per bill needs
-  it derived from the schedule's rule, or from its last payment.
+- **A bill's category is derived, never stored** (`shared/schedule-category.ts`):
+  the one its schedule's rule sets, or else its last categorized payment's. A
+  payment split between several has none. Bills without one are named apart, not
+  guessed.
 
 ### L053 — A log line holds only fields that were listed for it
 
@@ -1787,7 +1789,7 @@ Names suggested by AI are on `claude/suggest-payee-names`.
 - **Consequence:** a bank sync reads which accounts exist and are mapped when it
   runs, not from the screen, so an account made a moment ago is included.
 
-### L056 — The app says which budgets are crossed; the server says what is news
+### L058 — The app says which budgets are crossed; the server says what is news
 
 - **Decision (2026-12-17, W10.4, [plan](../../plans/budget-alerts.md)):** budget
   alerts are worked out in the app, from the Budget page's own figures, and sent

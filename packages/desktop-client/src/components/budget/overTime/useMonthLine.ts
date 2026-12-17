@@ -3,7 +3,6 @@ import {
   getDaySpendingQuery,
   getMonthLineRange,
   getSpendingCategories,
-  isSpendingDue,
 } from '@actual-app/core/shared/budget-month-line';
 import type {
   DaySpending,
@@ -14,12 +13,10 @@ import type {
   BudgetType,
 } from '@actual-app/core/shared/budget-over-time';
 
-import { buildCalendarMonth } from '#components/schedules/expectedRows';
-import type { ExpectedRow } from '#components/schedules/expectedRows';
-import type { ExpectedPaymentsResult } from '#components/schedules/useExpectedPayments';
-import { useAccounts } from '#hooks/useAccounts';
 import { useCategories } from '#hooks/useCategories';
 import { useQuery } from '#hooks/useQuery';
+
+import type { MonthBill, MonthBills } from './useMonthBills';
 
 export type MonthLineState =
   | { kind: 'loading' }
@@ -28,7 +25,7 @@ export type MonthLineState =
       kind: 'ready';
       line: MonthLine;
       /** The bills to come, in date order. */
-      due: ExpectedRow[];
+      due: MonthBill[];
       /** The schedules could not be read, so no bill is counted. */
       isWithoutBills: boolean;
     };
@@ -44,7 +41,7 @@ export type MonthLineInput = {
   month: string;
   today: string;
   range: { start: string; end: string };
-  payments: ExpectedPaymentsResult;
+  bills: MonthBills;
 };
 
 export function useMonthLine({
@@ -53,38 +50,18 @@ export function useMonthLine({
   month,
   today,
   range: { start, end },
-  payments,
+  bills,
 }: MonthLineInput): MonthLineState {
   const { data: categories } = useCategories();
-  const { data: accounts } = useAccounts();
   const { data: spending, error } = useQuery<DaySpending>(
     () => getDaySpendingQuery(start, end),
     [start, end],
   );
   if (error) return { kind: 'failed' };
-  if (
-    spending == null ||
-    categories == null ||
-    accounts == null ||
-    payments.kind === 'loading'
-  ) {
+  if (spending == null || categories == null || bills.kind === 'loading') {
     return { kind: 'loading' };
   }
-  const offBudget = new Set(
-    accounts.filter(({ offbudget }) => offbudget).map(({ id }) => id),
-  );
-  const due =
-    payments.kind === 'failed'
-      ? []
-      : buildCalendarMonth({ ...payments.source, month, today }).filter(
-          ({ schedule, occurrences }) =>
-            isSpendingDue(
-              occurrences[0],
-              schedule,
-              payments.source.accounts,
-              offBudget,
-            ),
-        );
+  const due = bills.kind === 'ready' ? bills.bills : [];
   return {
     kind: 'ready',
     line: buildMonthLine({
@@ -97,6 +74,6 @@ export function useMonthLine({
       due: due.map(({ occurrences }) => occurrences[0]),
     }),
     due,
-    isWithoutBills: payments.kind === 'failed',
+    isWithoutBills: bills.kind === 'failed',
   };
 }

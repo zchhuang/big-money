@@ -49,8 +49,8 @@ the alerts, and the phone, belong to the server. This joins the two.
    Such a category is never close; over still is.
 5. **Do scheduled payments count?**
    Decision: for the month as a whole, toward going over, as on the Budget page.
-   Not for one category: which category a schedule goes to can depend on rules
-   that run only when it posts.
+   Not yet for one category. The page began to place bills in categories
+   (`getScheduleCategory`) while this was built; counting them is a later step.
 6. **How does the phone stay quiet?**
    Decision: budget pushes wait for the next whole minute at least 30 seconds
    away, and two or more due together are one message. The first report of a

@@ -1,6 +1,6 @@
 # 2026-12-17 — Budget alerts, close and over (claude/budget-threshold-alerts-7c45fd)
 
-**Workstream:** W10.4. Plan: `plans/budget-alerts.md`. Decision: L056. Contract:
+**Workstream:** W10.4. Plan: `plans/budget-alerts.md`. Decision: L058. Contract:
 ALERTS.md, `budget.limit`.
 
 ## Changes
