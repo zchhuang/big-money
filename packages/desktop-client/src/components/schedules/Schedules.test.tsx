@@ -197,6 +197,53 @@ it('links the past payments on a second try, without a second schedule', async (
   ]);
 });
 
+it('tracks a found payment under the name it was corrected to', async () => {
+  suggestions = [suggestion];
+  schedules = [];
+  renderPage();
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Review suggestions' }),
+  );
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Rename Fixture Music' }),
+  );
+  const field = screen.getByRole('textbox', {
+    name: 'New name for Fixture Music',
+  });
+  await userEvent.clear(field);
+  await userEvent.type(field, 'Songs{Enter}');
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Accept Songs' }),
+  );
+  expect(await screen.findByText('Songs is tracked now.')).toBeInTheDocument();
+  expect(created).toEqual([
+    { conditions: suggestion._conditions, schedule: { name: 'Songs' } },
+  ]);
+});
+
+it('refuses the name of another schedule for a found payment', async () => {
+  suggestions = [suggestion];
+  renderPage();
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Review suggestions' }),
+  );
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Rename Fixture Music' }),
+  );
+  const field = screen.getByRole('textbox', {
+    name: 'New name for Fixture Music',
+  });
+  await userEvent.clear(field);
+  await userEvent.type(field, 'Fixture Rent{Enter}');
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'There is already a schedule with this name',
+  );
+  await userEvent.keyboard('{Escape}');
+  expect(
+    screen.getByRole('button', { name: 'Accept Fixture Music' }),
+  ).toBeInTheDocument();
+});
+
 it('says a day whole, and moves by keyboard into the next month', async () => {
   renderPage();
   await userEvent.click(

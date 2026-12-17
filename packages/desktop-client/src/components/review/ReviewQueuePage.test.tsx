@@ -867,7 +867,7 @@ describe('categories an AI would add', () => {
     renderPage();
     expect(
       await screen.findByRole('link', { name: 'See the standard categories' }),
-    ).toHaveAttribute('href', '/settings/categories');
+    ).toHaveAttribute('href', '/settings/categories#standard-categories');
   });
 
   it.each([

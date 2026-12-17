@@ -34,6 +34,7 @@ import { AuthSettings } from './AuthSettings';
 import { Backups } from './Backups';
 import { BudgetAlerts } from './BudgetAlerts';
 import { BudgetTypeSettings } from './BudgetTypeSettings';
+import { CategoryManager } from './categories/CategoryManager';
 import { CurrencySettings } from './Currency';
 import { EncryptionSettings } from './Encryption';
 import { ExperimentalFeatures } from './Experimental';
@@ -320,6 +321,7 @@ export function CategorySettings() {
 
   return (
     <SettingsSections title={t('Categories')}>
+      <CategoryManager />
       <StandardCategories />
     </SettingsSections>
   );

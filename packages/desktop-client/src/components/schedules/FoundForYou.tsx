@@ -5,6 +5,7 @@ import { Button, ButtonWithLoading } from '@actual-app/components/button';
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
+import { q } from '@actual-app/core/shared/query';
 import {
   dismissalPrefs,
   restoreDismissedPrefs,
@@ -13,6 +14,7 @@ import { getExpectedAmount } from '@actual-app/core/shared/schedule-month';
 import type { DiscoverScheduleEntity } from '@actual-app/core/types/models';
 import { useQuery } from '@tanstack/react-query';
 
+import { EditableName } from '#components/common/EditableName';
 import { FinancialText } from '#components/FinancialText';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { useAccounts } from '#hooks/useAccounts';
@@ -20,6 +22,7 @@ import { useDateFormat } from '#hooks/useDateFormat';
 import { useLocale } from '#hooks/useLocale';
 import { usePayees } from '#hooks/usePayees';
 import { saveSyncedPrefs } from '#prefs/prefsSlice';
+import { aqlQuery } from '#queries/aqlQuery';
 import { useDispatch } from '#redux';
 import { getRecurringDescription } from '#util/schedule';
 
@@ -53,8 +56,21 @@ export function FoundForYou({ text }: { text: ScheduleText }) {
   const [isOpen, setIsOpen] = useState(false);
   const [working, setWorking] = useState<string | null>(null);
   const [last, setLast] = useState<Decision | null>(null);
+  // Names corrected before accepting; the others go by their payee's.
+  const [names, setNames] = useState<Readonly<Record<string, string>>>({});
   const createdIds = useRef(new Map<string, string>());
   const statusRef = useRef<HTMLDivElement>(null);
+
+  async function onRename(id: string, name: string) {
+    const { data: sameName } = await aqlQuery(
+      q('schedules').filter({ name }).select('id'),
+    );
+    if (sameName.length > 0) {
+      return t('There is already a schedule with this name');
+    }
+    setNames(previous => ({ ...previous, [id]: name }));
+    return null;
+  }
 
   // The button that was pressed leaves with its row.
   function settle(decision: Decision | null) {
@@ -65,7 +81,11 @@ export function FoundForYou({ text }: { text: ScheduleText }) {
   async function onAccept(suggestion: DiscoverScheduleEntity, name: string) {
     setWorking(suggestion.id);
     try {
-      await acceptSuggestion(suggestion, createdIds.current);
+      await acceptSuggestion(
+        suggestion,
+        createdIds.current,
+        names[suggestion.id],
+      );
       settle({ suggestion, name, outcome: 'accepted' });
     } catch (error) {
       console.error('Failed to accept a suggestion:', error);
@@ -195,6 +215,7 @@ export function FoundForYou({ text }: { text: ScheduleText }) {
         <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>
           {suggestions.map(suggestion => {
             const name =
+              names[suggestion.id] ??
               payees.find(({ id }) => id === suggestion.payee)?.name ??
               t('Unnamed payee');
             const account = accounts.find(
@@ -224,12 +245,11 @@ export function FoundForYou({ text }: { text: ScheduleText }) {
                 }}
               >
                 <div style={{ minWidth: 0 }}>
-                  <div
-                    title={name}
-                    style={{ ...styles.ellipsisText, fontWeight: 500 }}
-                  >
-                    {name}
-                  </div>
+                  <EditableName
+                    name={name}
+                    onSave={newName => onRename(suggestion.id, newName)}
+                    style={{ fontWeight: 500 }}
+                  />
                   <div style={{ fontSize: 12, color: theme.pageTextSubdued }}>
                     {getRecurringDescription(
                       suggestion.date,

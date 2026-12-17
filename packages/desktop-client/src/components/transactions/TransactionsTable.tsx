@@ -2046,6 +2046,7 @@ const Transaction = memo(function Transaction({
                   onSelect={onSave}
                   showHiddenCategories={showHiddenCategories}
                   canCreate
+                  showManageCategories
                 />
               </SheetNameProvider>
             )}

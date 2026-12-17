@@ -54,7 +54,7 @@ async function open() {
       <StandardCategories />
     </TestProviders>,
   );
-  await screen.findByText('Your categories');
+  await screen.findByText('Match the standard set');
   return userEvent.setup();
 }
 const apply = () => screen.getByRole('button', { name: 'Apply' });

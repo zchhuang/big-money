@@ -174,6 +174,12 @@ function setUp({
         1,
       );
     },
+    'account-update': args => {
+      const { id, name } = args as { id: string; name: string };
+      const account = budgetAccounts.find(a => a.id === id);
+      if (account) account.name = name;
+      return {};
+    },
     'account-balance': args => balances[(args as { id: string }).id] ?? 0,
     sync: () => {
       events.push('sync');
@@ -302,6 +308,34 @@ describe('Add to budget', () => {
     // What is left can be tried again.
     expect(
       screen.getByText('1 account is not in this budget yet: Fixture card'),
+    ).toBeVisible();
+  });
+
+  it("lets the bank's name be corrected right after adding", async () => {
+    setUp({
+      bank: [{ id: 'card', name: 'Fixture card' }],
+      budget: [{ id: 'acct-1', name: 'Checking', closed: 1 }],
+      rows: { card: 12 },
+    });
+    await pressAdd();
+    await screen.findByText(/^Added Fixture card with 12/);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Rename Fixture card' }),
+    );
+    const field = screen.getByRole('textbox', {
+      name: 'New name for Fixture card',
+    });
+    await userEvent.clear(field);
+    await userEvent.type(field, 'Checking{Enter}');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Name Checking already exists.',
+    );
+    await userEvent.clear(field);
+    await userEvent.type(field, 'Everyday card{Enter}');
+    expect(
+      await screen.findByText(
+        'Added Everyday card with 12 transactions from the last 90 days.',
+      ),
     ).toBeVisible();
   });
 

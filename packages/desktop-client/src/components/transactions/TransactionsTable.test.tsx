@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { MemoryRouter } from 'react-router';
 
 import {
   generateAccount,
@@ -222,38 +223,40 @@ function LiveTransactionTable(props: LiveTransactionTableProps) {
   // implementation properly uses the right latest state even if the
   // hook dependencies haven't changed
   return (
-    <TestProviders queryClient={queryClient}>
-      <AuthProvider>
-        <SpreadsheetProvider>
-          <SchedulesProvider>
-            <SelectedProviderWithItems
-              name="transactions"
-              items={transactions}
-              fetchAllIds={() => Promise.resolve(transactions.map(t => t.id))}
-            >
-              <SplitsExpandedProvider>
-                <TransactionTable
-                  {...props}
-                  transactions={transactions}
-                  loadMoreTransactions={vi.fn()}
-                  // @ts-expect-error TODO: fix me
-                  commonPayees={[]}
-                  payees={payees}
-                  addNotification={console.log}
-                  onSave={onSave}
-                  onSplit={onSplit}
-                  onAdd={onAdd}
-                  onAddSplit={onAddSplit}
-                  onCreatePayee={onCreatePayee}
-                  showSelection
-                  allowSplitTransaction
-                />
-              </SplitsExpandedProvider>
-            </SelectedProviderWithItems>
-          </SchedulesProvider>
-        </SpreadsheetProvider>
-      </AuthProvider>
-    </TestProviders>
+    <MemoryRouter>
+      <TestProviders queryClient={queryClient}>
+        <AuthProvider>
+          <SpreadsheetProvider>
+            <SchedulesProvider>
+              <SelectedProviderWithItems
+                name="transactions"
+                items={transactions}
+                fetchAllIds={() => Promise.resolve(transactions.map(t => t.id))}
+              >
+                <SplitsExpandedProvider>
+                  <TransactionTable
+                    {...props}
+                    transactions={transactions}
+                    loadMoreTransactions={vi.fn()}
+                    // @ts-expect-error TODO: fix me
+                    commonPayees={[]}
+                    payees={payees}
+                    addNotification={console.log}
+                    onSave={onSave}
+                    onSplit={onSplit}
+                    onAdd={onAdd}
+                    onAddSplit={onAddSplit}
+                    onCreatePayee={onCreatePayee}
+                    showSelection
+                    allowSplitTransaction
+                  />
+                </SplitsExpandedProvider>
+              </SelectedProviderWithItems>
+            </SchedulesProvider>
+          </SpreadsheetProvider>
+        </AuthProvider>
+      </TestProviders>
+    </MemoryRouter>
   );
 }
 

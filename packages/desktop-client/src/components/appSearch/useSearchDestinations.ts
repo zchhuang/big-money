@@ -201,7 +201,7 @@ export function useSearchDestinations(): SearchDestinations {
       name: t('Categories'),
       keywords: words(
         t(
-          'standard categories, standard set, default categories, merge categories, rename categories',
+          'add category, edit categories, rename categories, delete category, hide category, move category, category groups, standard categories, standard set, default categories, merge categories',
         ),
       ),
       path: '/settings/categories',

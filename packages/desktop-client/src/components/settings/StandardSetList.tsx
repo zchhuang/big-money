@@ -50,7 +50,7 @@ export function StandardSetList({
       description={
         <Trans>
           One short list to build on. Clear any you do not want. You can rename
-          them later in Budget without losing history.
+          them later without losing history.
         </Trans>
       }
     >

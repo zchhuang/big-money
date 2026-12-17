@@ -20,6 +20,7 @@ const SETTINGS_PAGE_BY_ANCHOR = {
   'budget-cache': 'advanced',
   'reset-sync': 'advanced',
   'repair-transactions': 'advanced',
+  'standard-categories': 'categories',
   experimental: 'experimental',
 } as const;
 

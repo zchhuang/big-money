@@ -28,6 +28,7 @@ export function CategoryAutocompleteModal({
   month,
   onSelect,
   canCreate,
+  showManageCategories,
   categoryGroups,
   showHiddenCategories,
   showNoneOption,
@@ -102,6 +103,7 @@ export function CategoryAutocompleteModal({
                   categoryGroups={categoryGroups}
                   showHiddenCategories={showHiddenCategories}
                   canCreate={canCreate}
+                  showManageCategories={showManageCategories}
                   value={null}
                 />
               </SheetNameProvider>

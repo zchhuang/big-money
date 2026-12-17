@@ -32,7 +32,7 @@ import { useSheetValue } from '#hooks/useSheetValue';
 import { useSyncedPref } from '#hooks/useSyncedPref';
 import { envelopeBudget, trackingBudget } from '#spreadsheet/bindings';
 
-import { Autocomplete } from './Autocomplete';
+import { Autocomplete, AutocompleteFooter } from './Autocomplete';
 import { CreateCategoryItem } from './CreateCategoryItem';
 import {
   CHOOSE_GROUP_STEP,
@@ -43,6 +43,7 @@ import {
 import type { CreateItem } from './createCategoryItems';
 import { filterCategorySuggestions } from './filterCategorySuggestions';
 import { ItemHeader } from './ItemHeader';
+import { ManageCategoriesButton } from './ManageCategoriesButton';
 import { useCreateCategoryFromMenu } from './useCreateCategoryFromMenu';
 
 type CategoryAutocompleteItem = Omit<CategoryEntity, 'group'> & {
@@ -228,6 +229,8 @@ type CategoryAutocompleteProps = ComponentProps<
    * categorize transactions, not for those that look categories up.
    */
   canCreate?: boolean;
+  /** Leads to the page where categories are changed, under the list. */
+  showManageCategories?: boolean;
 };
 
 export function CategoryAutocomplete({
@@ -241,6 +244,7 @@ export function CategoryAutocomplete({
   renderCategoryItem,
   showHiddenCategories,
   canCreate = false,
+  showManageCategories,
   ...props
 }: CategoryAutocompleteProps) {
   const { data: { grouped: defaultCategoryGroups } = { grouped: [] } } =
@@ -341,6 +345,13 @@ export function CategoryAutocomplete({
           renderCategoryItem={renderCategoryItem}
           showHiddenItems={showHiddenCategories}
           showBalances={showBalances}
+          footer={
+            showManageCategories && (
+              <AutocompleteFooter embedded={embedded}>
+                <ManageCategoriesButton />
+              </AutocompleteFooter>
+            )
+          }
         />
       )}
       {...choiceProps}
