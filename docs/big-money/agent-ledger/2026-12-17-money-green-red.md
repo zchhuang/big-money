@@ -23,6 +23,9 @@ marked by its minus sign alone.
 - `moneyColor.test.tsx` covers the helpers and three screens' parts.
 - A script read the computed color of every signed amount on 17 demo screens at
   1440 and 390 wide, before and after. Only the exceptions above are uncolored.
+- Typecheck, lint and `yarn test` (all packages) pass.
+- Visual tests in Docker: 40 failed on pictures before the update, all from this
+  change; 153 snapshots updated; then 241 passed and 1 skipped.
 
 ## Limits
 
