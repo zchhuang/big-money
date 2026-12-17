@@ -50,12 +50,35 @@ function cells(month: string) {
 
 let readMonth: (month: string) => unknown;
 let saved: unknown[];
+let schedules: unknown[];
+let spending: unknown[];
+let canRead: (table: string) => boolean;
+
+/** A bill of the checking account, due once a month from `next_date`. */
+function bill(name: string, next_date: string, amount: number | null) {
+  return {
+    id: name,
+    name,
+    next_date,
+    completed: false,
+    posts_transaction: false,
+    _payee: `payee-${name}`,
+    _account: 'checking',
+    _amount: amount,
+    _amountOp: 'is',
+    _date: { frequency: 'monthly', start: next_date },
+    _conditions: [],
+  };
+}
 
 beforeEach(() => {
   // The chosen month is remembered on the device.
   localStorage.clear();
   readMonth = cells;
   saved = [];
+  schedules = [];
+  spending = [];
+  canRead = () => true;
   const month = (args: unknown) => {
     return readMonth((args as { month: string }).month);
   };
@@ -70,6 +93,30 @@ beforeEach(() => {
     'budget/budget-amount': args => {
       saved.push(args);
       return null;
+    },
+    'accounts-get': () => [
+      { id: 'checking', name: 'Fixture Checking', offbudget: 0, closed: 0 },
+      { id: 'card', name: 'Fixture Card', offbudget: 0, closed: 0 },
+    ],
+    'payees-get': () => [
+      { id: 'payee-Card', name: 'Fixture Card', transfer_acct: 'card' },
+    ],
+    'schedule/get-created-dates': () => ({}),
+    query: args => {
+      const { table, groupExpressions } = args as {
+        table: string;
+        groupExpressions: unknown[];
+      };
+      if (!canRead(table)) return undefined;
+      return {
+        data:
+          table === 'schedules'
+            ? schedules
+            : table === 'transactions' && groupExpressions.length > 0
+              ? spending
+              : [],
+        dependencies: [table],
+      };
     },
   });
 });
@@ -216,5 +263,64 @@ describe('BudgetOverTimePage', () => {
     expect(screen.getByTestId('over-time-month')).toHaveTextContent(
       'December 2016',
     );
+  });
+
+  describe('how the month stands', () => {
+    const answer = () => screen.findByTestId('month-answer');
+    const food = (date: string, amount: number) => ({
+      date,
+      category: 'groceries',
+      amount,
+    });
+
+    it('takes the bills still due off the budget, and lists them', async () => {
+      spending = [food('2017-01-01', -2_500), food('2016-12-31', -7_100)];
+      schedules = [
+        bill('Rent', '2017-01-05', -4_000),
+        // Its purchases counted when they were made.
+        bill('Card', '2017-01-06', -900),
+        bill('Water', '2017-01-07', null),
+      ];
+      renderPage();
+      // 100 budgeted, less 25 spent and 40 due.
+      expect(await answer()).toHaveTextContent(
+        'On track: 35.00 left after bills',
+      );
+      expect(screen.getByText(/has no amount/)).toBeInTheDocument();
+      const due = screen.getByRole('region', { name: 'Still due' });
+      expect(within(due).getAllByRole('listitem')).toHaveLength(2);
+      expect(due).toHaveTextContent('Rent−40.00Thu Jan 5 · in 4 days');
+      expect(due).toHaveTextContent('Waterunknown');
+    });
+
+    it('warns when the bills take it over the budget', async () => {
+      spending = [food('2017-01-01', -2_500)];
+      schedules = [bill('Rent', '2017-01-05', -9_000)];
+      renderPage();
+      expect(await answer()).toHaveTextContent(
+        'Over by 15.00 once the bills are paid',
+      );
+    });
+
+    it('says how a month that is over ended, with no bills', async () => {
+      spending = [food('2016-12-05', -8_000)];
+      schedules = [bill('Rent', '2017-01-05', -9_000)];
+      renderPage();
+      await userEvent.click(await button('Previous month'));
+      await vi.waitFor(async () =>
+        expect(await answer()).toHaveTextContent('Ended 20.00 under budget'),
+      );
+      expect(screen.queryByText('Still due')).toBeNull();
+    });
+
+    it('judges without bills when the schedules cannot be read', async () => {
+      spending = [food('2017-01-01', -2_500)];
+      schedules = [bill('Rent', '2017-01-05', -4_000)];
+      canRead = table => table !== 'schedules';
+      renderPage();
+      expect(await answer()).toHaveTextContent('75.00 left');
+      expect(screen.getByText(/no bills are counted/)).toBeInTheDocument();
+      expect(screen.queryByText('Still due')).toBeNull();
+    });
   });
 });
