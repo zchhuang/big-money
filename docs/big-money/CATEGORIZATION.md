@@ -343,6 +343,22 @@ undo.
 - Corrections that Review learned for a merged category (per device) do not
   follow it.
 
+## Creating a category from a menu
+
+Menus that categorize transactions (the transaction table, bulk edit, splits,
+Review, the phone's picker, closing an account, and a rule's "set category")
+offer to create the typed name when no category has it. Menus that look
+categories up or move budgeted money do not: `canCreate` is off by default.
+
+- Enter picks the best match. The offer is highlighted only when nothing
+  matches.
+- A standard category with that name, or one that means the same, is offered
+  first if the budget has nothing for it, and goes in its standard group. Any
+  other name asks for a group, with the likeliest first.
+- A name is taken whatever its case, spacing or punctuation, in any group. For
+  a hidden category the menu says so instead of offering it.
+- Undo takes back the choice, then the category.
+
 ## Validation and Remaining Work
 
 ```sh
