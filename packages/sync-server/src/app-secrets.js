@@ -3,7 +3,6 @@ import express from 'express';
 import { isConnectorSecretName } from './profiles/secrets';
 import { SecretName, secretsService } from './services/secrets-service';
 import {
-  requestLoggerMiddleware,
   requireProfileMiddleware,
   validateSessionMiddleware,
 } from './util/middlewares';
@@ -12,7 +11,6 @@ const app = express();
 
 export { app as handlers };
 app.use(express.json());
-app.use(requestLoggerMiddleware);
 app.use(validateSessionMiddleware);
 // Connector secrets belong to the request's financial profile
 // (docs/big-money/PROFILES.md): any signed-in person manages their own, and

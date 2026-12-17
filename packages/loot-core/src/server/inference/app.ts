@@ -8,6 +8,7 @@ import { PostError } from '#server/errors';
 import { getJSON, patch, post } from '#server/post';
 import { getServer } from '#server/server-config';
 import type {
+  AiAppReport,
   AiCategories,
   AiNames,
   AiSettings,
@@ -75,6 +76,16 @@ export async function askAiCategories(request: {
 export async function askAiNames(transactions: string[]) {
   return call<AiNames>((url, headers) =>
     post(`${url}/suggest-names`, { transactions }, headers),
+  );
+}
+
+/**
+ * Tells the server's log how a round went here. Nothing waits for it, and a
+ * server that is away or does not know the route changes nothing.
+ */
+export function reportAi(report: AiAppReport) {
+  void call((url, headers) => post(`${url}/app-report`, report, headers)).catch(
+    () => undefined,
   );
 }
 

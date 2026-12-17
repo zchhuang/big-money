@@ -4,11 +4,14 @@
 import express from 'express';
 import type { Response } from 'express';
 
+import { logUnexpected } from '#logging/errors';
+import { log } from '#logging/logger';
 import {
   requireProfileMiddleware,
   validateSessionMiddleware,
 } from '#util/middlewares';
 
+import { readAppReport } from './app-report';
 import { isSettingsRefusal } from './settings-service';
 
 import type { Inference } from './index';
@@ -45,7 +48,8 @@ export function createInferenceRouter(openInference: OpenInference) {
     if (!inference) return;
     try {
       res.send({ status: 'ok', data: inference.settings.read() });
-    } catch {
+    } catch (error) {
+      logUnexpected('inference', error);
       res
         .status(500)
         .send({ status: 'error', reason: 'inference-settings-unreadable' });
@@ -64,6 +68,7 @@ export function createInferenceRouter(openInference: OpenInference) {
           .send({ status: 'error', reason: error.message });
         return;
       }
+      logUnexpected('inference', error);
       res
         .status(500)
         .send({ status: 'error', reason: 'inference-settings-unsaved' });
@@ -77,7 +82,8 @@ export function createInferenceRouter(openInference: OpenInference) {
     try {
       const result = await inference.tasks.runTask('connection-test', null);
       res.send({ status: 'ok', data: result });
-    } catch {
+    } catch (error) {
+      logUnexpected('inference', error);
       res
         .status(500)
         .send({ status: 'error', reason: 'inference-test-failed' });
@@ -97,11 +103,24 @@ export function createInferenceRouter(openInference: OpenInference) {
           .status(400)
           .send({ status: 'error', reason: 'invalid-categorize-request' });
       }
-    } catch {
+    } catch (error) {
+      logUnexpected('inference', error);
       res
         .status(500)
         .send({ status: 'error', reason: 'inference-categorize-failed' });
     }
+  });
+
+  // For the log only: it stores and changes nothing.
+  router.post('/app-report', (req, res) => {
+    const report = readAppReport(req.body);
+    if (!report) {
+      res.status(400).send({ status: 'error', reason: 'invalid-app-report' });
+      return;
+    }
+    const isStopped = report.stopped && report.stopped !== 'off';
+    log[isStopped || report.failed ? 'warn' : 'info']('ai.app', report);
+    res.send({ status: 'ok', data: null });
   });
 
   router.post('/suggest-names', async (req, res) => {
@@ -116,7 +135,8 @@ export function createInferenceRouter(openInference: OpenInference) {
           .status(400)
           .send({ status: 'error', reason: 'invalid-suggest-names-request' });
       }
-    } catch {
+    } catch (error) {
+      logUnexpected('inference', error);
       res
         .status(500)
         .send({ status: 'error', reason: 'inference-suggest-names-failed' });

@@ -142,7 +142,8 @@ Each call takes a row in `inference_usage` before the request leaves, counted
 and written in one transaction, so calls made at once cannot pass the daily cap
 (default 100). Failed calls count. The day starts at midnight Pacific, when
 Google's own limits reset. A row holds the time, task, version, provider,
-model, item count, tokens and outcome; never the prompt or the answer.
+model, item count, tokens and outcome; never the prompt or the answer. What each
+round answered, skipped and why is in the server's log ([LOGS.md](LOGS.md)).
 
 Timeouts: 30 seconds for Gemini, 60 for a local model, which may have to load.
 

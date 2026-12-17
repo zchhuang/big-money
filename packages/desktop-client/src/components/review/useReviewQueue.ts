@@ -14,8 +14,8 @@ import { useQueryClient } from '@tanstack/react-query';
 
 import { categoryQueries } from '#budget';
 
-import { hasSuggestion } from './reviewQueueModel';
-import type { NewCategoryGroup } from './reviewQueueModel';
+import { hasSuggestion, whyLeft } from './reviewQueueModel';
+import type { LeftReason, NewCategoryGroup } from './reviewQueueModel';
 
 export type ReviewOutcome =
   | {
@@ -23,8 +23,8 @@ export type ReviewOutcome =
       count: number;
       saved: ReviewBatchResult['saved'];
     }
-  /** After Categorize: how many it categorized, and how many it could not. */
-  | { kind: 'auto'; count: number; left: number; isAiStopped: boolean }
+  /** After Categorize: how many it categorized, and why each other was left. */
+  | { kind: 'auto'; count: number; left: LeftReason[]; isAiStopped: boolean }
   /** A category was added, and these went in it. */
   | { kind: 'added'; name: string; count: number }
   | { kind: 'declined'; name: string }
@@ -240,7 +240,7 @@ export function useReviewQueue() {
             outcome: {
               kind: 'auto',
               count: result?.applied.length ?? 0,
-              left: open.length - items.length,
+              left: open.filter(item => !hasSuggestion(item)).map(whyLeft),
               isAiStopped: stopped !== null,
             },
             failed: result?.failed ?? [],

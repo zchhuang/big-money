@@ -5,6 +5,8 @@
 // that could loosen it.
 import type { Dispatcher } from 'undici';
 
+import type { FieldsOf } from '#logging/events';
+import { log } from '#logging/logger';
 import { createPrivateNetworkDispatcher } from '#util/ssrf';
 
 import { readLocalAddress } from './local-address';
@@ -100,6 +102,9 @@ export type ItemsResult<Answer> = {
   answers: Array<ItemAnswer<Answer> | null>;
   stopped: Failure | null;
   provenance: Provenance | null;
+  /** Distinct questions the model was asked now, and those it had answered. */
+  sent: number;
+  remembered: number;
 };
 
 export function createInferenceService<
@@ -195,13 +200,33 @@ export function createInferenceService<
     { to, provenance, dailyCap }: Ready,
   ): Promise<{ value: ReturnType<AnyTask['check']> } | Failure> {
     const at = options.now();
+    const start = performance.now();
+    const items = task.countItems(input);
     const call = repository.reserveCall(
-      { ...provenance, items: task.countItems(input) },
+      { ...provenance, items },
       dailyCap,
       at,
       pacificDay(at),
     );
-    if (call === null) return { reason: 'rate-limited', problem: 'daily-cap' };
+    function logCall(failure: Failure | null, reply?: ModelReply) {
+      log[failure ? 'warn' : 'info']('ai.call', {
+        task: provenance.task as FieldsOf<'ai.call'>['task'],
+        version: provenance.version,
+        provider: provenance.provider,
+        model: provenance.model,
+        outcome: failure?.reason ?? 'ok',
+        problem: failure?.problem,
+        items,
+        tokens_in: reply?.kind === 'text' ? reply.inputTokens : null,
+        tokens_out: reply?.kind === 'text' ? reply.outputTokens : null,
+        ms: Math.round(performance.now() - start),
+      });
+    }
+    if (call === null) {
+      const refused: Failure = { reason: 'rate-limited', problem: 'daily-cap' };
+      logCall(refused);
+      return refused;
+    }
 
     const reply = readResult(
       to,
@@ -228,6 +253,7 @@ export function createInferenceService<
       inputTokens: reply.kind === 'text' ? reply.inputTokens : 0,
       outputTokens: reply.kind === 'text' ? reply.outputTokens : 0,
     });
+    logCall(failure, reply);
     if (!failure) {
       repository.clearPauses(provenance);
       return { value };
@@ -248,7 +274,14 @@ export function createInferenceService<
     ): Promise<TaskResult<OutputOf<Tasks[Id]>>> {
       const task = tasks[id];
       const to = ready(task);
-      if ('reason' in to) return { status: 'none', ...to };
+      if ('reason' in to) {
+        log.info('ai.call', {
+          task: task.id as FieldsOf<'ai.call'>['task'],
+          outcome: to.reason,
+          problem: to.problem,
+        });
+        return { status: 'none', ...to };
+      }
       const result = await ask(task, input, to);
       return 'reason' in result
         ? { status: 'none', ...result }
@@ -286,6 +319,8 @@ export function createInferenceService<
       const known = new Map<string, Known>();
       let stopped: Failure | null = null;
       let provenance: Provenance | null = null;
+      let sent = 0;
+      let remembered = 0;
       const lane = `${repository.profileId}:${readInferenceSettings(repository).provider}`;
 
       while (!stopped && known.size < questions.size) {
@@ -304,6 +339,7 @@ export function createInferenceService<
           ) {
             // Answers are credited to one model: start over with the new one.
             known.clear();
+            remembered = 0;
           }
           provenance = to.provenance;
           const asked = (key: string) =>
@@ -318,8 +354,12 @@ export function createInferenceService<
           for (const key of questions.keys()) {
             if (known.has(key)) continue;
             const saved = repository.answer(asked(key), options.now());
-            if (saved) known.set(key, saved.answer as Known);
-            else unknown.push(key);
+            if (saved) {
+              known.set(key, saved.answer as Known);
+              remembered++;
+            } else {
+              unknown.push(key);
+            }
           }
           const batch = unknown.slice(0, task.batchSize);
           if (batch.length === 0) return null;
@@ -333,6 +373,10 @@ export function createInferenceService<
             { items: batch.map(key => questions.get(key)), context },
             to,
           );
+          const isSent = !(
+            'reason' in result && result.problem === 'daily-cap'
+          );
+          if (isSent) sent += batch.length;
           if ('reason' in result) {
             if (result.reason !== 'invalid-output') return result;
             for (const key of batch) known.set(key, { kind: 'invalid' });
@@ -355,6 +399,8 @@ export function createInferenceService<
         answers: keys.map(key => known.get(key) ?? null),
         stopped,
         provenance,
+        sent,
+        remembered,
       };
     },
   };

@@ -3,6 +3,8 @@ import path from 'node:path';
 import { load } from 'migrate';
 
 import { config } from './load-config';
+import { logUnexpected } from './logging/errors';
+import { log } from './logging/logger';
 import { createMigrationStore } from './migration-record';
 
 type MigrationCallback = (err?: Error) => void;
@@ -54,10 +56,7 @@ export async function loadMigrationModules(
 }
 
 export async function run(direction: 'up' | 'down' = 'up'): Promise<void> {
-  console.log(
-    `Checking if there are any migrations to run for direction "${direction}"...`,
-  );
-
+  const start = performance.now();
   try {
     const migrationsModules = await loadMigrationModules(migrationsLoaders);
 
@@ -70,17 +69,28 @@ export async function run(direction: 'up' | 'down' = 'up'): Promise<void> {
         (err, set) => {
           if (err) return reject(err);
 
+          let ran = 0;
+          set.on('migration', ({ title }: { title: string }) => {
+            ran++;
+            log.info('migration.run', { name: title, direction });
+          });
           set[direction](err => {
-            if (err) return reject(err);
-
-            console.log('Migrations: DONE');
+            if (err) {
+              // The last migration.run line above names the one that failed.
+              logUnexpected('migration', err);
+              return reject(err);
+            }
+            log.info('migration.done', {
+              ran,
+              ms: Math.round(performance.now() - start),
+            });
             resolve();
           });
         },
       );
     });
   } catch (err) {
-    console.error('Error during migration process:', err);
+    logUnexpected('migration', err);
     throw err;
   }
 }

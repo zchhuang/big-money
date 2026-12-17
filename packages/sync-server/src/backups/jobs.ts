@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 
 import { PermanentJobError, RetryableJobError } from '#jobs/errors';
 import type { JobDefinition, JobOwner, Jobs } from '#jobs/models';
+import { log as logEvent } from '#logging/logger';
 
 import type { BackupConfig } from './config';
 import type { BackupTarget } from './local-target';
@@ -153,6 +154,7 @@ export function backupJob(deps: BackupJobDeps): JobDefinition<EmptyPayload> {
         return;
       }
       let name: string;
+      const start = performance.now();
       log(
         `Backup starting (schedule ${deps.config.schedule}, time zone ${scheduleTimeZone(deps.config)})`,
       );
@@ -171,14 +173,20 @@ export function backupJob(deps: BackupJobDeps): JobDefinition<EmptyPayload> {
           console.warn('Removing old partial backup files failed');
         }
         try {
-          ({ name } = await createBackup({
+          const written = await createBackup({
             accountDb: deps.accountDb(),
             layout: deps.layout,
             recipients: setup?.config.recipients ?? deps.config.recipients,
             target,
             appVersion: deps.appVersion,
             now: now(),
-          }));
+          });
+          name = written.name;
+          logEvent.info('backup.written', {
+            when: 'scheduled',
+            bytes: written.size,
+            ms: Math.round(performance.now() - start),
+          });
         } catch (error) {
           throw toJobError(error);
         }
@@ -210,6 +218,10 @@ export function backupJob(deps: BackupJobDeps): JobDefinition<EmptyPayload> {
           ...(deps.retention ? { policy: deps.retention } : {}),
           now: now(),
           justWritten: name,
+        });
+        logEvent[failed ? 'warn' : 'info']('backup.pruned', {
+          removed,
+          failed,
         });
         if (removed) log(`Removed ${removed} old backups`);
         if (failed) console.warn(`Removing ${failed} old backups failed`);

@@ -1,12 +1,15 @@
 import type { ReviewQueueItem } from '@actual-app/core/server/categorization/app';
+import type { TFunction } from 'i18next';
 import { describe, expect, it } from 'vitest';
 
+import { describeReviewOutcome } from './reviewMessages';
 import {
   actionTargets,
   focusAfterRemoval,
   moveFocus,
   planSplit,
   signedAmount,
+  whyLeft,
 } from './reviewQueueModel';
 
 function item(id: string): ReviewQueueItem {
@@ -142,5 +145,43 @@ describe('planSplit', () => {
     );
     expect(plan.amounts).toEqual([300, 200]);
     expect(plan.isValid).toBe(true);
+  });
+});
+
+describe('what Categorize leaves', () => {
+  const bank = { ...item('x'), importedId: 'big-money:x' };
+  const t = ((text: string, values?: { count?: number }) =>
+    text.replace('{{count}}', String(values?.count))) as TFunction;
+
+  it('counts each reason on its own, and no reason that has none', () => {
+    const left = [
+      { ...bank, state: 'abstained' as const, newCategory: 'groceries' },
+      { ...bank, state: 'abstained' as const },
+      { ...bank, state: 'abstained' as const },
+      { ...bank, state: 'pending' as const },
+      { ...bank, importedId: 'big-money:x:opening' },
+    ].map(whyLeft);
+
+    expect(
+      describeReviewOutcome(t, {
+        kind: 'auto',
+        count: 0,
+        left,
+        isAiStopped: false,
+      }),
+    ).toBe(
+      '5 still need a category. AI suggests a new category for 1, in Review. AI was not sure about 2. AI was not asked about 1, because of Settings or what the bank sent. AI does not look at 1, not from a linked bank.',
+    );
+  });
+
+  it('gives no reasons when the AI stopped, as another line says why', () => {
+    expect(
+      describeReviewOutcome(t, {
+        kind: 'auto',
+        count: 2,
+        left: ['not-asked'],
+        isAiStopped: true,
+      }),
+    ).toBe('Categorized 2 transactions. 1 still needs a category.');
   });
 });

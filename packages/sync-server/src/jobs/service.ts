@@ -4,6 +4,9 @@ import { randomUUID } from 'node:crypto';
 
 import createDebug from 'debug';
 
+import type { FieldsOf } from '#logging/events';
+import { log } from '#logging/logger';
+
 import type {
   EnqueueInput,
   EnqueueResult,
@@ -169,7 +172,7 @@ export function createJobService(deps: {
     enqueue: (type: string, input: EnqueueInput): EnqueueResult => {
       const definition = definitionOf(type);
       const id = randomUUID();
-      return repository.insertOrJoin(
+      const result = repository.insertOrJoin(
         {
           id,
           type,
@@ -182,6 +185,12 @@ export function createJobService(deps: {
         },
         now(),
       );
+      log.info('job.queued', {
+        type: type as FieldsOf<'job.queued'>['type'],
+        queued: result.jobId.slice(0, 8),
+        joined: result.joined,
+      });
+      return result;
     },
 
     cancel: (jobId: string, owner: JobOwner) => {

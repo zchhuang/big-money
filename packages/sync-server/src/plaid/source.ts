@@ -19,6 +19,7 @@ import type {
 import { isFinancialDataError } from '#financial/service';
 import { createFinancialStore } from '#financial/store';
 import { isCalendarDate } from '#financial/validation';
+import { log, logIdOf, withLogContext } from '#logging/logger';
 
 import { isActivityWindow } from './activity-window';
 import {
@@ -439,7 +440,28 @@ export function createPlaidIngestion(
       createFinancialStore(db, vault, profileId),
       createPlaidSource(store, profileId, [itemId]),
     );
+    logIngestion(itemId, result);
     return result;
   };
+}
+function logIngestion(itemId: string, result: SourceIngestionResult) {
+  withLogContext({ conn: logIdOf(itemId) }, () => {
+    if (result.status === 'failed') {
+      log.warn('bank.ingest', { outcome: 'failed', reason: result.reason });
+      return;
+    }
+    const { accounts, created, updated, unchanged, removed, ignored } = result;
+    const rejected = result.rejected.length;
+    log[rejected > 0 ? 'warn' : 'info']('bank.ingest', {
+      outcome: 'ok',
+      accounts,
+      created,
+      updated,
+      unchanged,
+      removed,
+      ignored,
+      rejected,
+    });
+  });
 }
 export type PlaidIngestion = ReturnType<typeof createPlaidIngestion>;

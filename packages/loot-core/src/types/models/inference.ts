@@ -67,6 +67,37 @@ export type AiCategories = {
   >;
   stopped: AiFailure | null;
   provenance: { model: string; task: string; version: number } | null;
+  /** Names this round in the server's log. */
+  round?: string;
+};
+
+/**
+ * What the app did with a round, for the server's log only
+ * (docs/big-money/LOGS.md): counts and codes, never a name or an amount.
+ */
+export type AiAppReport = {
+  step: 'asked' | 'applied';
+  /** Review was open, the person pressed Categorize, or bank sync brought some. */
+  trigger: 'review' | 'chosen' | 'arrivals';
+  /** Uncategorized transactions asked about. */
+  waiting?: number;
+  /** Suggestions the owner's own rules made, with no model. */
+  by_rule?: number;
+  suggested?: number;
+  applied?: number;
+  failed?: number;
+  /** Still uncategorized. */
+  left?: number;
+  stopped?:
+    | 'off'
+    | 'not-allowed'
+    | 'rate-limited'
+    | 'unavailable'
+    | 'invalid-output'
+    | 'no-server'
+    | 'too-many-categories'
+    | null;
+  round?: string | null;
 };
 
 /** The server's answer about what to call each transaction's business. */

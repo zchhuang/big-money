@@ -3,10 +3,7 @@ import express from 'express';
 import type { Request, Response } from 'express';
 
 import { sha256String } from '#util/hash';
-import {
-  requestLoggerMiddleware,
-  requireProfileSessionMiddleware,
-} from '#util/middlewares';
+import { requireProfileSessionMiddleware } from '#util/middlewares';
 
 import {
   AccountNotLinkedToRequisition,
@@ -82,7 +79,6 @@ const LINK_PAGE_HTML = `<!doctype html>
 </html>`;
 
 const app = express();
-app.use(requestLoggerMiddleware);
 
 app.get('/link', function (req, res) {
   res.send(LINK_PAGE_HTML);

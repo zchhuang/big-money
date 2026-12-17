@@ -6,7 +6,6 @@ import { handleError } from '#app-gocardless/util/handle-error';
 import { config } from '#load-config';
 import { SecretName, secretsService } from '#services/secrets-service';
 import {
-  requestLoggerMiddleware,
   requireProfileMiddleware,
   validateSessionMiddleware,
 } from '#util/middlewares';
@@ -20,7 +19,6 @@ const dispatcher = createSsrfDispatcher(networkOptions);
 
 const app = express();
 export { app as handlers };
-app.use(requestLoggerMiddleware);
 app.use(express.json());
 app.use(validateSessionMiddleware);
 // Secrets belong to the request's financial profile (res.locals.profileId,

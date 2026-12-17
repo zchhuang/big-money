@@ -22,6 +22,7 @@ is to convert them.
 | `src/alerts/`     | Alerts (W10): sources evaluated as jobs, a profile's alerts and each member's read state, the `/alerts` inbox routes; reads other modules only through their own functions                                                                                                 | [ALERTS.md](../../docs/big-money/ALERTS.md)                             |
 | `src/backups/`    | Whole-server backups: online SQLite snapshot, age-encrypted archive to public keys, local folder target, verified restore, scheduled job with 7/4/12 retention, data-folder lock, optional S3 off-site mirror, on by default with an owner-only `/backups` settings router | [BACKUP.md](../../docs/big-money/BACKUP.md)                             |
 | `src/inference/`  | The model layer (W11): named AI tasks, the data-class policy, Gemini and OpenAI-compatible adapters, a profile's AI settings, the daily cap and usage                                                                                                                      | [INFERENCE.md](../../docs/big-money/INFERENCE.md)                       |
+| `src/logging/`    | The server's log: every event and field it may hold, request IDs, safe descriptions of errors                                                                                                                                                                              | [LOGS.md](../../docs/big-money/LOGS.md)                                 |
 | `src/read-keys/`  | Read-only keys for assistants: one list of the routes a key opens, refused everywhere else                                                                                                                                                                                 | [ASSISTANT_ACCESS.md](../../docs/big-money/ASSISTANT_ACCESS.md)         |
 | `migrations/`     | Schema for these modules, in Actual's server account database                                                                                                                                                                                                              | [Architecture ledger](../../docs/big-money/ARCHITECTURE_LEDGER.md)      |
 
@@ -57,6 +58,10 @@ HTTP and storage.
 - **Secrets stay sealed.** Provider tokens and financial payloads go through
   the vault. Do not log them, and do not put credentials, tokens, or real
   financial data in tests, fixtures, or docs.
+- **Log through `logging/`, never `console.*`.** A line is an event in
+  `logging/events.ts`, and each field has a check. No field takes free text, a
+  name, an amount or a provider's message. A `catch` that answers 500 calls
+  `logUnexpected`.
 - **No new HTTP route without a real caller.** Each `/financial` route ships
   with the loot-core handler that calls it.
 - **Routers use the shared middleware** (`#util/middlewares`):

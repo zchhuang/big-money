@@ -31,7 +31,8 @@ port 3001 as well, so one checkout runs it at a time.
 ~/BigMoney/big-money logs
 ```
 
-`stop` lasts until `start`, or until you log in again.
+`stop` lasts until `start`, or until you log in again. [LOGS.md](LOGS.md) says
+what each line of the log means.
 
 ## What a deploy does
 

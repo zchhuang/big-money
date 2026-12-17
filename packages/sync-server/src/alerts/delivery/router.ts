@@ -4,6 +4,7 @@
 import express from 'express';
 import type { Request, Response } from 'express';
 
+import { logUnexpected } from '#logging/errors';
 import {
   requireProfileMiddleware,
   validateSessionMiddleware,
@@ -28,7 +29,8 @@ export function createDeliveryRouter(openDelivery: OpenDelivery) {
     let delivery: DeliveryService | null;
     try {
       delivery = openDelivery(res.locals.profileId);
-    } catch {
+    } catch (error) {
+      logUnexpected('alerts', error);
       res
         .status(503)
         .send({ status: 'error', reason: 'alerts-invalid-configuration' });
@@ -48,6 +50,7 @@ export function createDeliveryRouter(openDelivery: OpenDelivery) {
         .send({ status: 'error', reason: error.message });
       return;
     }
+    logUnexpected('alerts', error);
     res.status(500).send({ status: 'error', reason: failure });
   }
 

@@ -3,6 +3,7 @@
 import type { Request, Response } from 'express';
 import express from 'express';
 
+import { logUnexpected } from '#logging/errors';
 import {
   requireProfileMiddleware,
   validateSessionMiddleware,
@@ -54,7 +55,8 @@ export function createAlertsRouter(
   function open(res: Response) {
     try {
       return openAlerts(res.locals.profileId);
-    } catch {
+    } catch (error) {
+      logUnexpected('alerts', error);
       res
         .status(503)
         .send({ status: 'error', reason: 'alerts-invalid-configuration' });
@@ -73,7 +75,8 @@ export function createAlertsRouter(
           ? { enabled: true, ...alerts.list(res.locals.user_id, now()) }
           : { enabled: false, alerts: [], unread: 0 },
       });
-    } catch {
+    } catch (error) {
+      logUnexpected('alerts', error);
       res.status(500).send({ status: 'error', reason: 'alerts-unreadable' });
     }
   });
@@ -102,7 +105,8 @@ export function createAlertsRouter(
     let settings: AlertSettingsService | null;
     try {
       settings = openSettings(res.locals.profileId);
-    } catch {
+    } catch (error) {
+      logUnexpected('alerts', error);
       res
         .status(503)
         .send({ status: 'error', reason: 'alerts-invalid-configuration' });
@@ -121,7 +125,8 @@ export function createAlertsRouter(
     if (!settings) return;
     try {
       res.send({ status: 'ok', data: settings.read(res.locals.user_id) });
-    } catch {
+    } catch (error) {
+      logUnexpected('alerts', error);
       res
         .status(500)
         .send({ status: 'error', reason: 'alerts-settings-unreadable' });
@@ -148,6 +153,7 @@ export function createAlertsRouter(
         res.status(400).send({ status: 'error', reason: error.message });
         return;
       }
+      logUnexpected('alerts', error);
       res
         .status(500)
         .send({ status: 'error', reason: 'alerts-settings-unsaved' });

@@ -17,6 +17,7 @@ import {
 import { TO_REVIEW_FILTER } from '#shared/categorization/to-review';
 import { q } from '#shared/query';
 import type {
+  AiAppReport,
   AiCategories,
   AiSettings,
   RuleConditionEntity,
@@ -385,6 +386,7 @@ describe('asking the AI', () => {
   const isCalled = (value: string): Answer => ({ kind: 'answer', value });
 
   let asked: Asked[];
+  let reports: AiAppReport[];
   let settings: { data: AiSettings } | { error: string };
   /** The server's answer about a bank transaction. */
   let answerAbout: (bankId: string) => Answer | undefined;
@@ -394,6 +396,7 @@ describe('asking the AI', () => {
 
   beforeEach(async () => {
     asked = [];
+    reports = [];
     settings = {
       data: {
         enabled: true,
@@ -427,6 +430,7 @@ describe('asking the AI', () => {
       location: async () => ({ budgetDir, scope: person() }),
       ai: {
         settings: async () => settings,
+        report: report => void reports.push(report),
         async categories(request) {
           asked.push(request);
           await meanwhile();
@@ -444,6 +448,7 @@ describe('asking the AI', () => {
                 task: 'categorize',
                 version: 1,
               },
+              round: '0a1b2c3d',
             },
           };
         },
@@ -1107,6 +1112,35 @@ describe('asking the AI', () => {
       await recordRun('new', { at: '2026-11-02T12:00:00.000Z', items: {} });
       expect(await at('2026-10-30T12:00:00.000Z')).toEqual([]);
     });
+  });
+
+  it("tells the server's log what came of a round, in counts and codes", async () => {
+    const review = aiService();
+    await review.askAi();
+    await review.askAi();
+    await review.askAi();
+    expect(reports).toEqual([
+      {
+        step: 'asked',
+        trigger: 'review',
+        waiting: 3,
+        by_rule: 0,
+        suggested: expect.any(Number),
+        stopped: null,
+        round: '0a1b2c3d',
+      },
+      // Nothing left to ask about is said once, not after every change.
+      { step: 'asked', trigger: 'review', waiting: 0, stopped: null },
+    ]);
+
+    reports.length = 0;
+    await review.applySuggestions(['t1']);
+    if ('data' in settings) settings.data.enabled = false;
+    await review.askAi(['t1']);
+    expect(reports).toEqual([
+      { step: 'applied', trigger: 'chosen', applied: 1, left: 0 },
+      { step: 'asked', trigger: 'chosen', waiting: 0, stopped: 'off' },
+    ]);
   });
 
   it('asks about the named transactions only', async () => {

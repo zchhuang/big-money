@@ -16,8 +16,24 @@ import {
   tellDesktopApp,
 } from './src/backups/startup-messages';
 import { config } from './src/load-config';
+import { logUnexpected } from './src/logging/errors';
+import type { FieldsOf } from './src/logging/events';
+import { log } from './src/logging/logger';
 import { migrationTitles, run as runMigrations } from './src/migrations';
 import { removeLeftoverTempFiles } from './src/util/atomic-write';
+
+// Node would write the error's text to the log, which can quote a request or a
+// record. The server ends as it would have.
+process.on('uncaughtException', error => {
+  logUnexpected('uncaught', error, { fatal: true });
+  process.exit(1);
+});
+log.info('server.start', {
+  version: APP_VERSION,
+  node: process.version,
+  mode: (process.env.NODE_ENV ??
+    'production') as FieldsOf<'server.start'>['mode'],
+});
 
 // Held for the server's whole life, so a restore refuses to replace this
 // data folder under it and a second server waits (docs/big-money/BACKUP.md).
@@ -39,6 +55,7 @@ try {
   // Every upgrade gets a way back: a backup before pending migrations. The
   // desktop app waits as long as it takes, rather than give up on a server
   // that is about to start.
+  const start = performance.now();
   const backup = await backupBeforeMigrations({
     config: readBackupConfig(),
     layout: serverLayout(),
@@ -51,10 +68,17 @@ try {
     onProgress: bytes => tellDesktopApp(SERVER_BACKUP_PROGRESS, { bytes }),
   });
   if (backup) {
+    log.info('backup.written', {
+      when: 'before-upgrade',
+      bytes: backup.size,
+      ms: Math.round(performance.now() - start),
+    });
     console.log(`Backed up before migrations: ${backup.name}`);
     tellDesktopApp(SERVER_BACKED_UP);
   }
 } catch (err) {
+  logUnexpected('startup', err, { fatal: true });
+  // Says what to fix: a backup setting, or another server on this folder.
   console.log('Error starting app:', err instanceof Error ? err.message : err);
   process.exit(1);
 }
@@ -66,6 +90,6 @@ runMigrations()
     void import('./src/app.js').then(app => app.run()); // run the app
   })
   .catch(err => {
-    console.log('Error starting app:', err);
+    logUnexpected('startup', err, { fatal: true });
     process.exit(1);
   });
