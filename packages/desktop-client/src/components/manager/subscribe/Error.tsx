@@ -16,6 +16,10 @@ function getErrorMessage(reason, t: TFunction) {
     case 'network-failure':
     case 'no-server':
       return t('Cannot reach the Big Money server. Check that it is running.');
+    case 'parse-failure':
+      // Something answered, but not with the server's JSON: another program, a
+      // proxy's page, or a development web port with no server behind it.
+      return t('What answered at this address is not a Big Money server.');
     default:
       return t('The server returned an error while checking its status.');
   }
@@ -38,6 +42,7 @@ export function Error() {
           fontSize: 16,
           color: theme.pageTextDark,
           lineHeight: 1.4,
+          textAlign: 'center',
         }}
       >
         {getErrorMessage(error, t)}
@@ -48,10 +53,15 @@ export function Error() {
             marginTop: 10,
             color: theme.pageTextSubdued,
             lineHeight: 1.4,
+            maxWidth: 480,
+            textAlign: 'center',
           }}
         >
+          {/* Development copies run beside the real app and look the same. */}
           <Trans>
-            In development, run yarn start:server-dev and open localhost:5006.
+            This is a development copy of Big Money at{' '}
+            {{ address: window.location.host }}, not the app you use. You can
+            close this page.
           </Trans>
         </Text>
       )}

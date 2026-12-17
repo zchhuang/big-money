@@ -263,9 +263,16 @@ There are no checking-only account filters: account types/subtypes, currencies,
 and nullable/unknown fields are preserved from Plaid.
 
 `PLAID_COUNTRY_CODES` selects permitted countries. Availability still depends on
-institution, country, account, consent, and your Plaid agreement. Configure a
-registered HTTPS `PLAID_REDIRECT_URI` for institutions that require OAuth. The
-Hosted Link URL is not a substitute for registering required OAuth redirects.
+institution, country, account, consent, and your Plaid agreement.
+
+**Banks that sign in on their own site (OAuth), such as Capital One:** leave
+`PLAID_REDIRECT_URI` empty. Plaid says OAuth works on the web
+[without one](https://plaid.com/docs/link/oauth/); it is for Link inside a phone
+app. With it empty, Plaid is given no address of ours: the sign-in starts and
+ends on Plaid's page, and the app learns the result by asking the server
+(`POST /sessions/<id>/complete`). So no page of Big Money opens after the bank.
+One that does is another copy of the app: check its address. Production access
+to each bank is in the Plaid Dashboard, under US OAuth Institutions.
 
 ## Data Retrieval and Models
 

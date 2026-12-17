@@ -42,6 +42,14 @@ yarn build:server    # sync server (builds the browser first)
 Read the server's log first: `docs/big-money/LOGS.md`. A development server
 prints the same lines in its terminal.
 
+**A test copy opens in the owner's browser**
+
+Starting the web app opens a tab in this Mac's default browser, where the owner
+may be using the real one, even signing in to a bank. Start yours with
+`BROWSER=none` (`BROWSER=none yarn start:test-server`), or `--no-open` when you
+run Vite yourself, and open it in your own browser. A web port with no server
+behind it shows "What answered at this address is not a Big Money server".
+
 **Tests behave unexpectedly**
 
 1. Clear the lage cache: `rm -rf .lage`.
