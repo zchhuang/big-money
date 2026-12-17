@@ -17,7 +17,7 @@ type OwnCategoriesListProps = {
   onMove: (id: string, key: string | null) => void;
 };
 
-/** The person's categories, each with where it goes. */
+/** The person's categories, each with the standard one it becomes. */
 export function OwnCategoriesList({
   own,
   moves,
@@ -39,9 +39,10 @@ export function OwnCategoriesList({
 
   return (
     <SettingsGroup
-      title={t('Your categories')}
+      anchor="standard-categories"
+      title={t('Match the standard set')}
       description={t(
-        'Choose where each one goes. Nothing changes until you press Apply.',
+        'Optional: turn your categories into one short, standard list. Choose where each one goes. Nothing changes until you press Apply.',
       )}
     >
       {own.map(category => (

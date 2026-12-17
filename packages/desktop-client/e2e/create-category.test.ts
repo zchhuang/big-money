@@ -66,4 +66,19 @@ test.describe('Creating a category where one is chosen', () => {
       ).toHaveText('Travel');
     }
   });
+
+  test('corrects the name the menu filled in, right after', async () => {
+    const accountPage = await navigation.goToAccountPage('Ally Savings');
+    await accountPage.waitFor();
+    const cell = accountPage.transactionTableRow.nth(1).getByTestId('category');
+    await cell.click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('vacation');
+    await page.getByRole('option', { name: /"Travel"/ }).click();
+    await page.getByRole('button', { name: 'Rename', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Category name' }).fill('Trips');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(cell).toHaveText('Trips');
+  });
 });

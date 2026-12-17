@@ -328,6 +328,15 @@ not this Node module. It keeps budget scope, fingerprint checks, the journal
 and explicit approval; calls are serialized in the worker instead of the CLI's
 file lock.
 
+## Editing categories
+
+Settings, Categories lists the owner's categories by group, above the standard
+set (`components/settings/categories/`): add a category or a group, rename in
+place, move to another group of the same kind, hide, show and delete. Budget
+links to it as "Edit categories". It uses Budget's own mutations, so one with
+transactions or budgeted money asks where they go, and Undo takes a change back.
+The income group can be renamed but not hidden or deleted.
+
 ## The standard set
 
 Settings > Categories shows the owner's categories beside one short standard
@@ -363,6 +372,9 @@ categories up or move budgeted money do not: `canCreate` is off by default.
 - A name is taken whatever its case, spacing or punctuation, in any group. For
   a hidden category the menu says so instead of offering it.
 - Undo takes back the choice, then the category.
+- Once made, a message offers to rename it: the menu fills in a standard
+  category's name, and a typed one may have a slip.
+- In the transaction table and Review, the menu also leads to "Edit categories".
 
 ## Validation and Remaining Work
 

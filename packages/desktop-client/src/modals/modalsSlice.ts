@@ -279,6 +279,7 @@ export type Modal =
         categoryGroups?: CategoryGroupEntity[];
         onSelect: (categoryId: string | null, categoryName: string) => void;
         canCreate?: boolean;
+        showManageCategories?: boolean;
         month?: string | undefined;
         showHiddenCategories?: boolean;
         showNoneOption?: boolean;
@@ -470,6 +471,10 @@ export type Modal =
         onValidate?: (value: string) => string | null;
         onSubmit: (value: string) => Promise<void>;
       };
+    }
+  | {
+      name: 'rename-category';
+      options: { id: CategoryEntity['id'] };
     }
   | {
       name: 'new-category';

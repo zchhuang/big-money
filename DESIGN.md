@@ -593,6 +593,19 @@ Under the line, beside the months. It took the place of the group panels and the
 - **The bar at the foot** stays in view with the total and "Budget N categories".
   On a phone it stands where the tabs are elsewhere.
 
+### Names Corrected In Place
+
+A name the app filled in (from the bank, the standard set or a payee) can be
+corrected where it stands, before or right after it is added.
+
+- **`EditableName`** (`components/common/`): the name is the button, with a small
+  pencil that is always there, since a phone has no hover. Enter or pressing
+  elsewhere saves, Escape does not. A name that cannot be used says why under the
+  field, which stays open.
+- **In a line of text**, such as "Added Checking", a "Rename" button follows it.
+- Used in Settings, Categories; for accounts just added from a bank; and in
+  Found for you.
+
 ### Budget Over Time
 
 Beside "Where it went", seven months of all spending.

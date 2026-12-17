@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import type { CSSProperties } from 'react';
 import { NavLink, useLocation } from 'react-router';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
@@ -25,10 +26,11 @@ type ViewTabsProps = {
   /** Names the set, for assistive technology. */
   label: string;
   tabs: ReadonlyArray<{ to: string; label: string }>;
+  style?: CSSProperties;
 };
 
 /** The views of one page, each at its own address. */
-export function ViewTabs({ label, tabs }: ViewTabsProps) {
+export function ViewTabs({ label, tabs, style }: ViewTabsProps) {
   const { isNarrowWidth } = useResponsive();
   const { pathname } = useLocation();
   // The first tab is the page's own address, where links to it point.
@@ -46,6 +48,7 @@ export function ViewTabs({ label, tabs }: ViewTabsProps) {
         whiteSpace: 'nowrap',
         fontSize: isNarrowWidth ? 15 : 14,
         borderBottom: `1px solid ${theme.tableBorder}`,
+        ...style,
       }}
     >
       {tabs.map(tab => (

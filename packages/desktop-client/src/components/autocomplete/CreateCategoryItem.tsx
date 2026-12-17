@@ -60,7 +60,7 @@ export function CreateCategoryItem({
       case 'hidden':
         return {
           label: t(
-            '"{{name}}" already exists, but it is hidden. Show it again on the Budget page to use it.',
+            '"{{name}}" already exists, but it is hidden. To use it, show it again in Settings, under Categories.',
             { name: create.name, interpolation },
           ),
         };

@@ -4,6 +4,7 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 
 import { Link } from '#components/common/Link';
+import { settingPath } from '#components/settings/settingsAnchors';
 
 /** Says why an AI left so much: there was too little to choose from. */
 export function FewCategoriesNotice() {
@@ -15,7 +16,7 @@ export function FewCategoriesNotice() {
       </Trans>{' '}
       <Link
         variant="internal"
-        to="/settings/categories"
+        to={settingPath('standard-categories')}
         style={{ whiteSpace: 'nowrap' }}
       >
         <Trans>See the standard categories</Trans>

@@ -15,12 +15,14 @@ import { aqlQuery } from '#queries/aqlQuery';
 export async function acceptSuggestion(
   suggestion: DiscoverScheduleEntity,
   createdIds: Map<string, string>,
+  /** A name for it, when it is not to go by its payee's. */
+  name?: string,
 ) {
   let scheduleId = createdIds.get(suggestion.id);
   if (!scheduleId) {
     scheduleId = await send('schedule/create', {
       conditions: suggestion._conditions,
-      schedule: {},
+      schedule: name ? { name } : {},
     });
     createdIds.set(suggestion.id, scheduleId);
   }

@@ -73,6 +73,7 @@ import { OutOfSyncMigrationsModal } from './modals/OutOfSyncMigrationsModal';
 import { PasswordEnableModal } from './modals/PasswordEnableModal';
 import { PayeeAutocompleteModal } from './modals/PayeeAutocompleteModal';
 import { PluggyAiInitialiseModal } from './modals/PluggyAiInitialiseModal';
+import { RenameCategoryModal } from './modals/RenameCategoryModal';
 import { ScheduledTransactionMenuModal } from './modals/ScheduledTransactionMenuModal';
 import { SelectLinkedAccountsModal } from './modals/SelectLinkedAccountsModal';
 import { SimpleFinInitialiseModal } from './modals/SimpleFinInitialiseModal';
@@ -249,6 +250,9 @@ export function Modals() {
 
         case 'suggest-payee-names':
           return <SuggestNamesModal key={key} />;
+
+        case 'rename-category':
+          return <RenameCategoryModal key={key} {...modal.options} />;
 
         case 'new-category':
           return <NewCategoryModal key={key} {...modal.options} />;

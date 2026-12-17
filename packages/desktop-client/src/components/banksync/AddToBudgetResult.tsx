@@ -1,10 +1,10 @@
 import { Trans, useTranslation } from 'react-i18next';
 
-import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 
+import { AddedAccountLine } from './AddedAccountLine';
 import { describeError } from './connectionStatus';
 import { DEFAULT_START_DAYS } from './defaultStartDate';
 import type { AddedAccount, AddRun } from './useAddToBudget';
@@ -59,12 +59,11 @@ export function AddToBudgetResult({ run }: AddToBudgetResultProps) {
           </Text>
         )}
         {added.map(account => (
-          <Text
+          <AddedAccountLine
             key={account.actualAccountId}
-            style={{ ...styles.tnum, color: theme.pageText }}
-          >
-            {describeAdded(account)}
-          </Text>
+            added={account}
+            describe={describeAdded}
+          />
         ))}
         {importProblem && (
           <Text style={{ color: theme.warningText }}>
