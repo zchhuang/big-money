@@ -119,8 +119,24 @@ again: it ignores `--old-data`, and its updates keep no copy. Run the same file 
 - After a Homebrew upgrade of Node, the server rebuilds its native modules on
   the next start.
 
-Only this Mac can reach the server: `server.env` sets
-`ACTUAL_HOSTNAME=127.0.0.1`.
+The server answers only this Mac: `server.env` sets
+`ACTUAL_HOSTNAME=127.0.0.1`. Other devices come in through Tailscale, below.
+
+## From your phone
+
+Tailscale gives the server an https address that only devices signed in to your
+own Tailscale account can open. It is not on the public internet. Set it up
+once, with Tailscale running on the Mac and HTTPS certificates turned on in its
+admin console:
+
+```bash
+/Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg 5006
+```
+
+`Tailscale serve status` shows the address. On the phone, install Tailscale,
+sign in to the same account, open the address in Safari and choose Share, Add to
+Home Screen. The Mac has to be on and awake.
+`Tailscale serve --https=443 off` closes the address again.
 
 ## The Mac app
 

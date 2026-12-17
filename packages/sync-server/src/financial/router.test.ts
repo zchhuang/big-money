@@ -1369,7 +1369,8 @@ describe('financial API replacing a mapping', () => {
     );
     expect(looksLike).toEqual({ [before.id]: null, [after.id]: before.id });
     expect(JSON.stringify(response.body)).not.toContain('fingerprint');
-    expect(JSON.stringify(response.body)).not.toContain('1234');
+    // Neither the mask nor anything holding it; a random ID may contain 1234.
+    expect(JSON.stringify(response.body)).not.toMatch(/["|]1234"/);
   });
 
   it('replaces the old mapping in one call, and previews what it makes', async () => {

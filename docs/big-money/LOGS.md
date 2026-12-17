@@ -2,7 +2,7 @@
 
 How to answer "X isn't working" from the log. Plan:
 `plans/w8-4-diagnostics.md`. Decision:
-[ARCHITECTURE_LEDGER L053](ARCHITECTURE_LEDGER.md).
+[ARCHITECTURE_LEDGER L059](ARCHITECTURE_LEDGER.md).
 
 ## Where it is
 

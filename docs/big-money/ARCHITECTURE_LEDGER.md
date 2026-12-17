@@ -1734,7 +1734,7 @@ W3). Amends L046, which left existing payees alone.
 - **Rejected:** goal templates, which write notes and budget again each month,
   and the averages in the same menu, which count part months and one-offs.
 
-### L053 — A log line holds only fields that were listed for it
+### L059 — A log line holds only fields that were listed for it
 
 - **Decision (2026-12-16, owner asked for the track):** the sync server logs
   events, not sentences: requests, jobs, bank and AI steps, startup and errors,
