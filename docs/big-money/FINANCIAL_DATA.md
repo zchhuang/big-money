@@ -204,7 +204,8 @@ How it works:
   account or a new one for a bank account, or an earlier start date for a
   mapped one, opens the preview under the row. Nothing is saved until the
   person imports from it; a later start date only keeps rows out, so it
-  saves at once.
+  saves at once. "Add to budget" on the connection's row skips the preview,
+  as it only makes new accounts (L055).
   - It shows the rows it adds and the money in and out by month, pending
     rows, and where the rows already in the budget stay. It states the
     Starting Balance only when nothing of the user's own would stay after

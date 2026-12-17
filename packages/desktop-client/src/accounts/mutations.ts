@@ -18,6 +18,7 @@ import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { v4 as uuidv4 } from 'uuid';
 
 import { sync } from '#app/appSlice';
+import { WEALTH_KEY } from '#components/wealth/wealthKey';
 import {
   financialQueries,
   mappedAccountIds,
@@ -811,23 +812,37 @@ function handleSyncResponse(
 
 type SyncAndDownloadPayload = {
   id?: AccountEntity['id'];
+  /**
+   * What the person is told: everything, only what went wrong, or nothing,
+   * when the screen that asked says it itself. Everything by default.
+   */
+  notify?: 'all' | 'problems' | 'none';
 };
+
+/** How a refresh ended; `busy` means another one was already running. */
+export type SyncAndDownloadResult =
+  | { status: 'synced'; hasUpdated: boolean }
+  | { status: 'nothing-mapped' }
+  | { status: 'busy' }
+  | { status: 'failed' };
 
 export function useSyncAndDownloadMutation() {
   const queryClient = useQueryClient();
   const dispatch = useDispatch();
   const { t } = useTranslation();
 
-  const { data: accounts = [] } = useAccounts();
   const store = useStore();
   const navigate = useNavigate();
   const categorizeArrivals = useCategorizeArrivals();
 
   // Mapped accounts sync together: the server plans every mapped account of
   // the budget in one pass.
-  async function syncMappedAccounts(ids: Array<AccountEntity['id']>) {
+  async function syncMappedAccounts(
+    ids: Array<AccountEntity['id']>,
+    notify: NonNullable<SyncAndDownloadPayload['notify']>,
+  ): Promise<{ result: SyncAndDownloadResult; addedIds: string[] }> {
     if (store.getState().account.accountsSyncing.length > 0) {
-      return { changed: false, addedIds: [] };
+      return { result: { status: 'busy' }, addedIds: [] };
     }
     dispatch(setAccountsSyncing({ ids }));
     try {
@@ -835,12 +850,21 @@ export function useSyncAndDownloadMutation() {
       for (const notification of financialSyncNotifications(outcome, {
         openReview: () => void navigate('/review'),
       })) {
+        if (notify === 'none') break;
+        if (notify === 'problems' && notification.type === 'message') continue;
         dispatch(addNotification({ notification }));
       }
-      const changed = hasLedgerChanges(outcome);
-      if (changed) dispatch(markUpdatedAccounts({ ids }));
+      const hasUpdated = hasLedgerChanges(outcome);
+      if (hasUpdated) dispatch(markUpdatedAccounts({ ids }));
+      if ('error' in outcome && !hasUpdated) {
+        const isBusy = outcome.error === 'financial-sync-in-progress';
+        return {
+          result: { status: isBusy ? 'busy' : 'failed' },
+          addedIds: [],
+        };
+      }
       return {
-        changed,
+        result: { status: 'synced', hasUpdated },
         addedIds: 'data' in outcome ? outcome.data.ledger.addedIds : [],
       };
     } finally {
@@ -849,20 +873,24 @@ export function useSyncAndDownloadMutation() {
   }
 
   return useMutation({
-    mutationFn: async ({ id }: SyncAndDownloadPayload) => {
+    mutationFn: async ({
+      id,
+      notify = 'all',
+    }: SyncAndDownloadPayload): Promise<SyncAndDownloadResult> => {
       // It is *critical* that we sync first because of transaction
       // reconciliation. We want to get all transactions that other
       // clients have already made, so that imported transactions can be
       // reconciled against them. Otherwise, two clients will each add
       // new transactions from the bank and create duplicate ones.
       const syncState = await dispatch(sync()).unwrap();
-      if (syncState.error) {
-        return { error: syncState.error };
-      }
+      if (syncState.error) return { status: 'failed' };
 
-      const financialAccounts = await queryClient.fetchQuery(
-        financialQueries.accounts(),
-      );
+      // Read here, not from the render: an account created a moment ago
+      // counts too, above all the very first one.
+      const [accounts, financialAccounts] = await Promise.all([
+        queryClient.fetchQuery(accountQueries.list()),
+        queryClient.fetchQuery(financialQueries.accounts()),
+      ]);
       const mapped = mappedAccountsInScope(
         id,
         accounts,
@@ -870,28 +898,26 @@ export function useSyncAndDownloadMutation() {
       );
       // Only accounts connected through Plaid refresh: Actual's own
       // bank-sync providers are not offered in Big Money.
-      const { changed: hasDownloaded, addedIds } =
-        mapped.length > 0
-          ? await syncMappedAccounts(mapped)
-          : { changed: false, addedIds: [] };
+      if (mapped.length === 0) return { status: 'nothing-mapped' };
+      const { result, addedIds } = await syncMappedAccounts(mapped, notify);
 
-      if (hasDownloaded) {
+      if (result.status === 'synced' && result.hasUpdated) {
         // Sync again afterwards if new transactions were created
         const syncState = await dispatch(sync()).unwrap();
-        if (syncState.error) {
-          return { error: syncState.error };
-        }
+        // The transactions are in this budget; the app uploads them later.
+        if (syncState.error) return result;
 
         // Not waited for: an AI may take a while, and the bank's part is done.
         void categorizeArrivals(addedIds);
-
-        // `hasDownloaded` is already true, we know there has been
-        // updates
-        return true;
       }
-      return { hasUpdated: hasDownloaded };
+      return result;
     },
-    onSuccess: () => invalidateQueries(queryClient),
+    onSuccess: () => {
+      invalidateQueries(queryClient);
+      // Wealth and the accounts list hear of changes only while open, and
+      // would show figures from before this when opened next.
+      invalidateQueries(queryClient, WEALTH_KEY);
+    },
     onError: error => {
       console.error('Error syncing accounts:', error);
       dispatchErrorNotification(
