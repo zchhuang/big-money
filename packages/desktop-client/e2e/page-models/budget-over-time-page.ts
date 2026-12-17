@@ -28,6 +28,13 @@ export class BudgetOverTimePage {
     return this.page.getByRole('region', { name, exact: true });
   }
 
+  /** Unfolds a group, which hides its categories until then. */
+  async openGroup(name: string) {
+    await this.group(name)
+      .getByRole('button', { name: new RegExp(`^${name}`), expanded: false })
+      .click();
+  }
+
   budgeted(category: string) {
     return this.page.getByRole('button', { name: `Budgeted for ${category}` });
   }

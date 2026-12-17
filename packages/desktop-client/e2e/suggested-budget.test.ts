@@ -39,6 +39,8 @@ test.describe('Suggested budget', () => {
     await suggestedPage.amount('Groceries').fill('480');
     await suggestedPage.amount('Groceries').press('Enter');
     const budgetPage = await suggestedPage.apply(5);
+    await budgetPage.openGroup('Living');
+    await budgetPage.openGroup('Home');
     await expect(budgetPage.budgeted('Groceries')).toHaveText('480.00');
     await expect(budgetPage.budgeted('Rent')).toHaveText('1,450.00');
 
@@ -49,6 +51,8 @@ test.describe('Suggested budget', () => {
       .getByRole('navigation', { name: 'Up' })
       .getByRole('link', { name: 'Budget' })
       .click();
+    await budgetPage.openGroup('Living');
+    await budgetPage.openGroup('Home');
     await expect(budgetPage.budgeted('Groceries')).toHaveText('0.00');
     await expect(budgetPage.budgeted('Rent')).toHaveText('0.00');
   });
