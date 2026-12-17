@@ -11,12 +11,15 @@ import {
 } from '#connectors/refresh';
 import type { Jobs } from '#jobs/index';
 import { getServerJobs } from '#jobs/runtime';
+import { describeError, logUnexpected } from '#logging/errors';
+import { log, logIdOf, withLogContext } from '#logging/logger';
 import {
   requireProfileMiddleware,
   validateSessionMiddleware,
 } from '#util/middlewares';
 
 import { cancelBackfill, enqueueBackfill } from './backfill';
+import { logPlaidCalls } from './call-log';
 import { createPlaidClient } from './client';
 import { readPlaidConfig } from './config';
 import { connectionFreshness, plaidConnections } from './connections';
@@ -44,7 +47,7 @@ export type PlaidRuntime = NonNullable<ReturnType<typeof createPlaidRuntime>>;
 export function createPlaidRuntime(env = process.env) {
   const config = readPlaidConfig(env);
   if (!config) return null;
-  const client = createPlaidClient(config);
+  const client = logPlaidCalls(createPlaidClient(config));
   const store = createPlaidStore(
     getAccountDb().db,
     config.encryptionKey,
@@ -77,8 +80,8 @@ function plaidPayload(itemId: string) {
 function scheduleQuietly(operation: () => void) {
   try {
     operation();
-  } catch {
-    console.warn('Plaid refresh scheduling failed');
+  } catch (error) {
+    logUnexpected('plaid', error);
   }
 }
 function failure(error: unknown, res: Response) {
@@ -116,6 +119,7 @@ function failure(error: unknown, res: Response) {
   } else if (message === 'jobs-not-running') {
     res.status(503).send({ status: 'error', reason: message });
   } else {
+    logUnexpected('plaid', error);
     res.status(500).send({ status: 'error', reason: 'plaid-operation-failed' });
   }
 }
@@ -132,11 +136,13 @@ export function createPlaidWebhookRouter(
       try {
         const current = resolveRuntime();
         if (!current) {
+          log.warn('plaid.webhook', { outcome: 'off' });
           res.sendStatus(503);
           return;
         }
         const jwt = req.get('Plaid-Verification');
         if (!jwt || !Buffer.isBuffer(req.body)) {
+          log.warn('plaid.webhook', { outcome: 'refused' });
           res.sendStatus(401);
           return;
         }
@@ -145,6 +151,13 @@ export function createPlaidWebhookRouter(
           current.store,
           jwt,
           req.body,
+        );
+        withLogContext(event ? { conn: logIdOf(event.itemId) } : {}, () =>
+          log.info('plaid.webhook', {
+            outcome: !event ? 'unknown' : event.isNew ? 'new' : 'duplicate',
+            type: event?.type,
+            code: event?.code,
+          }),
         );
         // The event is stored; if queueing fails, the schedule catches up. A
         // non-200 would make Plaid redeliver an event already recorded.
@@ -157,7 +170,10 @@ export function createPlaidWebhookRouter(
           );
         }
         res.sendStatus(200);
-      } catch {
+      } catch (error) {
+        // Anyone can send one, so a bad signature is no fault of ours.
+        const { error: kind, at } = describeError(error);
+        log.warn('plaid.webhook', { outcome: 'refused', error: kind, at });
         res.sendStatus(401);
       }
     },
@@ -216,7 +232,11 @@ export function createPlaidRouter(
             .send({ status: 'error', reason: 'plaid-not-configured' });
           return;
         }
-        const data = await action(req, current.service, res.locals.profileId);
+        const itemId = path.startsWith('/items/:id') ? req.params.id : null;
+        const data = await withLogContext(
+          itemId ? { conn: logIdOf(String(itemId)) } : {},
+          async () => action(req, current.service, res.locals.profileId),
+        );
         res.send({ status: 'ok', data: data ?? null });
       } catch (error) {
         failure(error, res);
@@ -295,6 +315,9 @@ export function createPlaidRouter(
   });
   route('post', '/sessions/:id/complete', async (req, service, profileId) => {
     const result = await service.complete(profileId, String(req.params.id));
+    withLogContext({ conn: logIdOf(result.itemId) }, () =>
+      log.info('bank.linked', {}),
+    );
     const jobs = resolveJobs();
     if (jobs) {
       scheduleQuietly(() => {
@@ -383,6 +406,7 @@ export function createPlaidRouter(
       scheduleQuietly(() => cancelBackfill(jobs, profileId, itemId));
     }
     await service.remove(profileId, itemId);
+    log.info('bank.removed', {});
     if (jobs) {
       scheduleQuietly(() => stopRefreshing(jobs, profileId, payload));
       // Its alert resolves: the connection is gone.

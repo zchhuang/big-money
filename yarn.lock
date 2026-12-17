@@ -206,7 +206,6 @@ __metadata:
     debug: "npm:^4.4.3"
     express: "npm:^5.3.0"
     express-rate-limit: "npm:^8.7.1"
-    express-winston: "npm:^4.2.0"
     http-proxy-middleware: "npm:^4.2.1"
     ipaddr.js: "npm:^2.5.0"
     jws: "npm:^4.0.1"
@@ -11423,7 +11422,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"chalk@npm:^2.4.1, chalk@npm:^2.4.2":
+"chalk@npm:^2.4.1":
   version: 2.4.2
   resolution: "chalk@npm:2.4.2"
   dependencies:
@@ -15015,18 +15014,6 @@ __metadata:
   peerDependencies:
     express: ">= 4.11"
   checksum: 10/64c27b98d5ed0f3dcf6625c319c9118415d6cfd51638d7b847f6166c5ca738379fcc880bc620332624a78b31e90918304cc4f74b050fd06745c06e1a4e9bbcad
-  languageName: node
-  linkType: hard
-
-"express-winston@npm:^4.2.0":
-  version: 4.2.0
-  resolution: "express-winston@npm:4.2.0"
-  dependencies:
-    chalk: "npm:^2.4.2"
-    lodash: "npm:^4.17.21"
-  peerDependencies:
-    winston: ">=3.x <4"
-  checksum: 10/3a4fb701d81b75815ccdf19f93585adb3af7ad61b4f67e435bb324486d9e3773e85e8761fb1e4c3833b0a493f363c792e8688eba018d1920fd3ee6d2505e5b3a
   languageName: node
   linkType: hard
 

@@ -5,16 +5,11 @@ import { disableOpenID, enableOpenID, isAdmin } from './account-db';
 import { isValidRedirectUrl, loginWithOpenIdFinalize } from './accounts/openid';
 import { checkPassword } from './accounts/password';
 import * as UserService from './services/user-service';
-import {
-  errorMiddleware,
-  requestLoggerMiddleware,
-  validateSessionMiddleware,
-} from './util/middlewares';
+import { errorMiddleware, validateSessionMiddleware } from './util/middlewares';
 
 const app = express();
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-app.use(requestLoggerMiddleware);
 
 const openIdConfigRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,

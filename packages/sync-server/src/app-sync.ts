@@ -26,14 +26,11 @@ import {
   validateUploadedFile,
 } from './app-sync/validation';
 import { config } from './load-config';
+import { logUnexpected } from './logging/errors';
 import * as UserService from './services/user-service';
 import * as simpleSync from './sync-simple';
 import { atomicWriteFile } from './util/atomic-write';
-import {
-  errorMiddleware,
-  requestLoggerMiddleware,
-  validateSessionMiddleware,
-} from './util/middlewares';
+import { errorMiddleware, validateSessionMiddleware } from './util/middlewares';
 import {
   getPathForGroupFile,
   getPathForUserFile,
@@ -45,7 +42,6 @@ import type { GroupId } from './util/paths';
 const app = express();
 app.use(validateSessionMiddleware);
 app.use(errorMiddleware);
-app.use(requestLoggerMiddleware);
 app.use(
   express.raw({
     type: 'application/actual-sync',
@@ -154,7 +150,7 @@ app.post('/sync', async (req, res): Promise<void> => {
   try {
     requestPb = fromBinary(SyncRequestSchema, req.body);
   } catch (e) {
-    console.log('Error parsing sync request', e);
+    logUnexpected('sync', e);
     res.status(500);
     res.send({ status: 'error', reason: 'internal-error' });
     return;
@@ -385,7 +381,7 @@ app.post('/upload-user-file', async (req, res) => {
   try {
     await atomicWriteFile(getPathForUserFile(fileId), req.body);
   } catch (err) {
-    console.log('Error writing file', err);
+    logUnexpected('file-write', err);
     res.status(500).send({ status: 'error' });
     return;
   }

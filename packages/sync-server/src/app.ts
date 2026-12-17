@@ -3,7 +3,6 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import cors from 'cors';
-import createDebug from 'debug';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 
@@ -44,6 +43,9 @@ import {
   stopServerJobs,
 } from './jobs/runtime';
 import { config } from './load-config';
+import { logUnexpected } from './logging/errors';
+import { logRequests } from './logging/http';
+import { log } from './logging/logger';
 import { readPlaidConfig } from './plaid/config';
 import {
   handlers as plaidHandlers,
@@ -53,20 +55,20 @@ import { plaidConnectionCheck } from './plaid/store';
 import { readEncryptionKey } from './plaid/user-ownership-migration';
 import { createVault } from './plaid/vault';
 import { sealWaitingSecrets } from './profiles/secrets';
+import { errorMiddleware } from './util/middlewares';
 import { isRateLimited } from './util/rate-limit';
-
-const debugSensitive = createDebug('actual-sensitive:server');
 
 const app = express();
 
 process.on('unhandledRejection', reason => {
-  console.log('Unhandled rejection');
-  debugSensitive('Unhandled rejection: %O', reason);
+  logUnexpected('rejection', reason);
 });
 
 app.disable('x-powered-by');
 app.use(cors());
 app.set('trust proxy', config.get('trustedProxies'));
+// First, so that a request refused by anything below is logged too.
+app.use(logRequests);
 if (isRateLimited(process.env)) {
   app.use(
     rateLimit({
@@ -337,6 +339,10 @@ if (isDev) {
   );
 }
 
+// Last: without it Express writes an error's text, which can quote a request,
+// to standard error.
+app.use(errorMiddleware);
+
 // Exported for route-level tests.
 export { app };
 
@@ -367,7 +373,9 @@ function startBackgroundJobs() {
   const shutdown = (signal: NodeJS.Signals) => {
     if (stopping) return;
     stopping = true;
-    console.log(`Received ${signal}; stopping background jobs...`);
+    if (signal === 'SIGTERM' || signal === 'SIGINT') {
+      log.info('server.stop', { signal });
+    }
     void stopServerJobs(10_000).finally(() => {
       process.removeListener('SIGTERM', shutdown);
       process.removeListener('SIGINT', shutdown);
@@ -378,7 +386,7 @@ function startBackgroundJobs() {
   process.once('SIGINT', shutdown);
 }
 
-function sendServerStartedMessage() {
+function sendServerStartedMessage(port: number, start: number) {
   // Signify to any parent process that the server has started. Used in electron desktop app
   // oxlint-disable-next-line typescript/ban-ts-comment
   // @ts-ignore-error electron types
@@ -386,9 +394,28 @@ function sendServerStartedMessage() {
   console.log(
     'Listening on ' + config.get('hostname') + ':' + config.get('port') + '...',
   );
+  log.info('server.ready', {
+    port,
+    ms: Math.round(performance.now() - start),
+  });
+}
+
+function logFeatures() {
+  let plaid: 'off' | 'sandbox' | 'production' | 'invalid';
+  try {
+    plaid = readPlaidConfig()?.environment ?? 'off';
+  } catch {
+    plaid = 'invalid';
+  }
+  log.info('server.features', {
+    plaid,
+    backups: backups?.setup?.().state ?? (backups ? 'on' : 'off'),
+    offsite: backups?.offsite ? 'on' : 'off',
+  });
 }
 
 export async function run() {
+  const start = performance.now();
   const portVal = config.get('port');
   const port = typeof portVal === 'string' ? parseInt(portVal) : portVal;
   const hostname = config.get('hostname');
@@ -426,6 +453,7 @@ export async function run() {
     );
   }
 
+  logFeatures();
   startBackgroundJobs();
 
   if (config.get('https.key') && config.get('https.cert')) {
@@ -436,11 +464,14 @@ export async function run() {
       cert: parseHTTPSConfig(config.get('https.cert')),
     };
     https.createServer(httpsOptions, app).listen(port, hostname, () => {
-      sendServerStartedMessage();
+      sendServerStartedMessage(Number(port), start);
     });
   } else {
-    app.listen(port, hostname, () => {
-      sendServerStartedMessage();
+    app.listen(port, hostname, error => {
+      // Express hands over a failure here, such as a port in use. Nothing is
+      // listening then, so the server must not stay up as if it were.
+      if (error) throw error;
+      sendServerStartedMessage(Number(port), start);
     });
   }
 }

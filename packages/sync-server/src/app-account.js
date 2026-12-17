@@ -9,7 +9,7 @@ import {
 } from './account-db';
 import { createAuthRouter } from './auth/router';
 import { createReadKeysRouter } from './read-keys/router';
-import { errorMiddleware, requestLoggerMiddleware } from './util/middlewares';
+import { errorMiddleware } from './util/middlewares';
 import { areAuthAttemptsLimited } from './util/rate-limit';
 import { validateSession } from './util/validate-user';
 
@@ -17,7 +17,6 @@ const app = express();
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(errorMiddleware);
-app.use(requestLoggerMiddleware);
 
 // 5 failed attempts per 15 minutes per address. Sign-up, log-in and password
 // changes count separately, so failing one does not lock out the others.

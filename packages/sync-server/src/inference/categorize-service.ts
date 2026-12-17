@@ -2,10 +2,11 @@
 // bank transactions and its category names; which of those transactions may be
 // asked about, and what is said of them, is decided here. Nothing is stored
 // about them: a suggestion lives in the app's review feedback.
-import { businessOf, nameOf } from './merchants';
-import type { BankTransaction } from './merchants';
+import { businessOf, nameOf, whyNoName, whyNotBusiness } from './merchants';
+import type { BankTransaction, SkipReason } from './merchants';
 import type { Failure, ItemAnswer, Provenance } from './models';
 import { isRecord } from './providers/json';
+import { startRound } from './round-log';
 import type { InferenceService } from './service';
 
 export const MAX_TRANSACTIONS = 100;
@@ -18,6 +19,8 @@ export type CategorizeResult = {
   answers: Record<string, ItemAnswer<string> | { kind: 'skipped' }>;
   stopped: Failure | null;
   provenance: Provenance | null;
+  /** Names this round in the log. */
+  round: string;
 };
 
 export function createCategorizeService(
@@ -34,13 +37,27 @@ export function createCategorizeService(
       const isAnyName = tasks.refusal('categorize-names') === null;
       const task = isAnyName ? 'categorize-names' : 'categorize';
       const refused = tasks.refusal(task);
-      if (refused) return { answers: {}, stopped: refused, provenance: null };
+      const round = startRound({
+        task,
+        asked: ids.length,
+        categories: categories.length,
+      });
+      if (refused) {
+        round.refused(refused);
+        return {
+          answers: {},
+          stopped: refused,
+          provenance: null,
+          round: round.id,
+        };
+      }
 
       // A name no one vouches for may reach the owner's own model only. If the
       // provider changes before a batch leaves, `onlyFor` stops it.
       const provider = tasks.provider();
       const recognizedOnly = provider !== 'local';
       const found = new Map(transactions(ids).map(t => [t.id, t]));
+      const skipped: SkipReason[] = [];
       const asked = ids.flatMap(id => {
         const transaction = found.get(id);
         const item =
@@ -48,7 +65,18 @@ export function createCategorizeService(
           (isAnyName
             ? nameOf(transaction)
             : businessOf(transaction, { recognizedOnly }));
-        return item ? [{ id, item }] : [];
+        if (!item) {
+          skipped.push(
+            !transaction
+              ? 'not-on-record'
+              : isAnyName
+                ? whyNoName(transaction)
+                : (whyNotBusiness(transaction, { recognizedOnly }) ??
+                  'no-name'),
+          );
+          return [];
+        }
+        return [{ id, item }];
       });
       const result = await tasks.runItems(
         task,
@@ -56,6 +84,7 @@ export function createCategorizeService(
         { categories, addable },
         { onlyFor: provider },
       );
+      round.finished(result, skipped);
       const answers = new Map<string, CategorizeResult['answers'][string]>(
         ids.map(id => [id, { kind: 'skipped' }]),
       );
@@ -68,6 +97,7 @@ export function createCategorizeService(
         answers: Object.fromEntries(answers),
         stopped: result.stopped,
         provenance: result.provenance,
+        round: round.id,
       };
     },
   };

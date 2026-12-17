@@ -7,10 +7,9 @@ budgeting engine, storage, and sync, and adds bank connectors, a canonical
 financial data model, categorization review, recurring-activity discovery, and
 its own visual identity. It is a Yarn 4 monorepo.
 
-This file holds only what applies everywhere. Package-specific rules live in
-each package's own `AGENTS.md` and load when you work there. Keep this file
-under 200 lines: put new package rules in the package guide, new procedures in
-a skill, and new product or architecture detail in `docs/big-money/`.
+This file holds only what applies everywhere; keep it under 200 lines. Package
+rules go in that package's own `AGENTS.md`, which loads when you work there, new
+procedures in a skill, and product or architecture detail in `docs/big-money/`.
 
 ## Where to Look
 
@@ -22,6 +21,7 @@ a skill, and new product or architecture detail in `docs/big-money/`.
 | Plaid setup, flows, and limitations                  | [docs/big-money/PLAID.md](docs/big-money/PLAID.md)                             |
 | Canonical financial model and ledger projection      | [docs/big-money/FINANCIAL_DATA.md](docs/big-money/FINANCIAL_DATA.md)           |
 | The owner's real server: updates, undo, test server  | [docs/big-money/SERVER.md](docs/big-money/SERVER.md)                           |
+| What the server logs, and diagnosing from it         | [docs/big-money/LOGS.md](docs/big-money/LOGS.md)                               |
 | `actual categorize`; any AI model (`INFERENCE.md`)   | [docs/big-money/CATEGORIZATION.md](docs/big-money/CATEGORIZATION.md)           |
 | Any UI design, restyle, or review                    | [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md)                               |
 | Sync server, Plaid module, financial module          | [packages/sync-server/AGENTS.md](packages/sync-server/AGENTS.md)               |

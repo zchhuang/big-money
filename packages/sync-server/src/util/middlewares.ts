@@ -1,9 +1,7 @@
-import createDebug from 'debug';
 import type { NextFunction, Request, Response } from 'express';
-import * as expressWinston from 'express-winston';
-import * as winston from 'winston';
 
 import { getAccountDb, isAdmin } from '#account-db';
+import { logUnexpected } from '#logging/errors';
 import { runInProfile } from '#profiles/request-scope';
 import { createProfileService } from '#profiles/service';
 import { canAccessActiveFile } from '#services/user-service';
@@ -13,11 +11,16 @@ import { validateSession } from './validate-user';
 
 async function errorMiddleware(
   err: Error,
-  req: Request,
+  _req: Request,
   res: Response,
   next: NextFunction,
 ) {
-  debugSensitive('Error on %s %s: %O', req.method, req.baseUrl + req.path, err);
+  // A request we could not take, such as JSON that is not (4xx by the body
+  // parser's own word), is the sender's mistake, not an unexpected error.
+  const status = refusedStatus(err);
+  if (status === null || !isSendersMistake(err)) {
+    logUnexpected('request', err);
+  }
 
   if (res.headersSent) {
     // If you call next() with an error after you have started writing the response
@@ -32,15 +35,25 @@ async function errorMiddleware(
     return next(new Error('Request failed after response headers were sent'));
   }
 
-  console.log(`Error on endpoint %s`, {
-    method: req.method,
-    path: req.baseUrl + req.path,
-    statusCode: 500,
-  });
+  if (status !== null) {
+    res.status(status).send({ status: 'error', reason: 'invalid-request' });
+    return;
+  }
   res.status(500).send({ status: 'error', reason: 'internal-error' });
 }
 
-const debugSensitive = createDebug('actual-sensitive:server');
+function refusedStatus(err: unknown): number | null {
+  if (typeof err !== 'object' || err === null) return null;
+  const status: unknown = Reflect.get(err, 'status');
+  return typeof status === 'number' && status >= 400 && status < 500
+    ? status
+    : null;
+}
+
+/** Express's own errors say whether the sender may be told. */
+function isSendersMistake(err: object) {
+  return Reflect.get(err, 'expose') === true;
+}
 
 const validateSessionMiddleware = async (
   req: Request,
@@ -152,27 +165,6 @@ const requireAdminSessionMiddleware = async (
   next();
 };
 
-const requestLoggerMiddleware = expressWinston.logger({
-  transports: [new winston.transports.Console()],
-  msg: 'HTTP request',
-  requestWhitelist: ['method', 'path'],
-  responseWhitelist: ['statusCode'],
-  requestFilter: (req, key) =>
-    key === 'path' ? req.baseUrl + req.path : req.method,
-  format: winston.format.combine(
-    ...(Object.prototype.hasOwnProperty.call(process.env, 'NO_COLOR')
-      ? []
-      : [winston.format.colorize()]),
-    winston.format.timestamp(),
-    winston.format.printf(args => {
-      const { timestamp, level, meta } = args;
-      const { res, req } = meta as { res: Response; req: Request };
-
-      return `${String(timestamp)} ${String(level)}: ${req.method} ${res.statusCode} ${req.path}`;
-    }),
-  ),
-});
-
 export {
   validateSessionMiddleware,
   requireActiveFileMiddleware,
@@ -181,5 +173,4 @@ export {
   requireProfileSessionMiddleware,
   requireProfileBudgetMiddleware,
   errorMiddleware,
-  requestLoggerMiddleware,
 };

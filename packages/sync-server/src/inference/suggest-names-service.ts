@@ -2,10 +2,11 @@
 // categories, the app names bank transactions and the server decides here which
 // of them may be asked about and what is said of them. Nothing is stored but
 // the layer's own sealed cache: accepting a name is up to the app.
-import { businessOf, nameOf } from './merchants';
-import type { BankTransaction } from './merchants';
+import { businessOf, nameOf, whyNoName, whyNotBusiness } from './merchants';
+import type { BankTransaction, SkipReason } from './merchants';
 import type { Failure, ItemAnswer, Provenance } from './models';
 import { isRecord } from './providers/json';
+import { startRound } from './round-log';
 import type { InferenceService } from './service';
 
 export const MAX_NAME_TRANSACTIONS = 100;
@@ -15,6 +16,8 @@ export type SuggestNamesResult = {
   answers: Record<string, ItemAnswer<string> | { kind: 'skipped' }>;
   stopped: Failure | null;
   provenance: Provenance | null;
+  /** Names this round in the log. */
+  round: string;
 };
 
 export function createSuggestNamesService(
@@ -30,13 +33,26 @@ export function createSuggestNamesService(
       const isAnyName = tasks.refusal('suggest-any-names') === null;
       const task = isAnyName ? 'suggest-any-names' : 'suggest-names';
       const refused = tasks.refusal(task);
-      if (refused) return { answers: {}, stopped: refused, provenance: null };
+      const round = startRound({
+        task,
+        asked: ids.length,
+      });
+      if (refused) {
+        round.refused(refused);
+        return {
+          answers: {},
+          stopped: refused,
+          provenance: null,
+          round: round.id,
+        };
+      }
 
       // As for categories: a name no one vouches for may reach the owner's own
       // model only, and `onlyFor` stops a round whose provider changed.
       const provider = tasks.provider();
       const recognizedOnly = provider !== 'local';
       const found = new Map(transactions(ids).map(t => [t.id, t]));
+      const skipped: SkipReason[] = [];
       const asked = ids.flatMap(id => {
         const transaction = found.get(id);
         const item =
@@ -44,7 +60,18 @@ export function createSuggestNamesService(
           (isAnyName
             ? nameOf(transaction)
             : businessOf(transaction, { recognizedOnly }));
-        return item ? [{ id, name: item.business }] : [];
+        if (!item) {
+          skipped.push(
+            !transaction
+              ? 'not-on-record'
+              : isAnyName
+                ? whyNoName(transaction)
+                : (whyNotBusiness(transaction, { recognizedOnly }) ??
+                  'no-name'),
+          );
+          return [];
+        }
+        return [{ id, name: item.business }];
       });
       const result = await tasks.runItems(
         task,
@@ -52,6 +79,7 @@ export function createSuggestNamesService(
         null,
         { onlyFor: provider },
       );
+      round.finished(result, skipped);
       const answers = new Map<string, SuggestNamesResult['answers'][string]>(
         ids.map(id => [id, { kind: 'skipped' }]),
       );
@@ -64,6 +92,7 @@ export function createSuggestNamesService(
         answers: Object.fromEntries(answers),
         stopped: result.stopped,
         provenance: result.provenance,
+        round: round.id,
       };
     },
   };

@@ -1004,6 +1004,11 @@ observability, and personal-data handling.
   separately protected keys; credential revocation/rotation, data export/deletion,
   retention, and upgrade/rollback procedures. Use separate test and personal data.
 
+- **W8.4 — Diagnostics:** "X isn't working" is answered from a log that holds
+  nothing private. Plan: `plans/w8-4-diagnostics.md`. Milestone 1, the server's
+  log ([LOGS.md](LOGS.md)), is implemented; the log filter and rotation, the
+  app's own errors and a Diagnostics section in Settings are not.
+
 **Done when:** a fresh local setup and restore exercise work, jobs recover after
 restart, duplicate workers do not duplicate imports, and deleting/disconnecting
 an integration accounts for both local records and provider access/billing.

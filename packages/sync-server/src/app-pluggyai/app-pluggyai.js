@@ -3,7 +3,6 @@ import express from 'express';
 import { handleError } from '#app-gocardless/util/handle-error';
 import { SecretName, secretsService } from '#services/secrets-service';
 import {
-  requestLoggerMiddleware,
   requireProfileMiddleware,
   validateSessionMiddleware,
 } from '#util/middlewares';
@@ -12,7 +11,6 @@ import { pluggyaiService } from './pluggyai-service';
 
 const app = express();
 export { app as handlers };
-app.use(requestLoggerMiddleware);
 app.use(express.json());
 app.use(validateSessionMiddleware);
 // Secrets belong to the request's financial profile (PROFILES.md).

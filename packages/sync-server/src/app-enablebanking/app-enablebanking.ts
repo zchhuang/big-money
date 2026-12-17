@@ -7,10 +7,7 @@ import { handleError } from '#app-gocardless/util/handle-error';
 import { readEncryptionKey } from '#plaid/user-ownership-migration';
 import { runInProfile } from '#profiles/request-scope';
 import { SecretName, secretsService } from '#services/secrets-service';
-import {
-  requestLoggerMiddleware,
-  requireProfileSessionMiddleware,
-} from '#util/middlewares';
+import { requireProfileSessionMiddleware } from '#util/middlewares';
 import { isBlockedIp } from '#util/ssrf';
 
 import type {
@@ -32,7 +29,6 @@ const debug = createDebug('actual:enable-banking:app');
 
 const app = express();
 export { app as handlers };
-app.use(requestLoggerMiddleware);
 app.use(express.json());
 
 // --- Shared helpers ---

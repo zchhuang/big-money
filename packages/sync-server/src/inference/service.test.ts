@@ -489,6 +489,8 @@ describe('asking about many things', () => {
     expect(result).toEqual({
       answers: [null],
       stopped: { reason: 'not-allowed', problem: null },
+      sent: 0,
+      remembered: 0,
       provenance: null,
     });
     expect(provider.received).toEqual([]);

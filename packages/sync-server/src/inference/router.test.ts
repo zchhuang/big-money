@@ -8,6 +8,7 @@ import { onTestFinished } from 'vitest';
 import { getAccountDb } from '#account-db';
 import type { Observation } from '#financial/models';
 import { createFinancialStore } from '#financial/store';
+import { captureLog } from '#logging/testing';
 import { readEncryptionKey } from '#plaid/user-ownership-migration';
 import { createVault } from '#plaid/vault';
 import { profileOf, withConnectorSecretsKey } from '#profiles/secrets-testing';
@@ -277,6 +278,7 @@ describe('/inference/categorize', () => {
   }
 
   it('sends only business names, the direction of money and category names', async () => {
+    const logged = captureLog();
     const ids = ingest('genericAdmin', {
       market: merchant('Fixture Market #4417 12/09'),
       refund: {
@@ -301,8 +303,14 @@ describe('/inference/categorize', () => {
       answers: {},
       stopped: { reason: 'not-allowed', problem: 'consent-needed' },
       provenance: null,
+      round: expect.any(String),
     });
     expect(provider.received).toEqual([]);
+    expect(logged.of('ai.round')).toEqual([
+      expect.stringMatching(
+        /warn ai\.round task=categorize asked=6 categories=2 stopped=not-allowed problem=consent-needed round=/,
+      ),
+    ]);
 
     await change(OWNER, { freeMerchantConsent: true });
     provider.answerJson(
@@ -330,8 +338,19 @@ describe('/inference/categorize', () => {
           task: 'categorize',
           version: 2,
         },
+        round: expect.any(String),
       },
     });
+
+    // The log says what was decided, without saying about what.
+    const [, round] = logged.of('ai.round');
+    expect(round).toContain(
+      ' info ai.round task=categorize version=1 provider=gemini model=gemini-3.1-flash-lite asked=6 skipped=4 skipped_why=person:1,no-merchant:1,transfer:1,names-anyone:1 answered=1 abstained=1 invalid=0 left=0 sent=2 remembered=0 categories=2 round=',
+    );
+    expect(logged.of('ai.call')[0]).toContain('outcome=ok items=2');
+    for (const secret of ['ixture', 'rivate', 'PRIVATE', 'Groceries', KEY]) {
+      expect(logged.text()).not.toContain(secret);
+    }
 
     // The whole of what left, word for word.
     expect(provider.received).toHaveLength(1);
@@ -606,5 +625,42 @@ describe('/inference/suggest-names', () => {
     const refused = await post(OWNER, { transactions: 'all' });
     expect(refused.status).toBe(400);
     expect(refused.body.reason).toBe('invalid-suggest-names-request');
+  });
+});
+
+describe('/inference/app-report', () => {
+  const post = (body: object) =>
+    request(app).post('/app-report').set('x-actual-token', OWNER).send(body);
+
+  it('logs the counts the app sends, tied to its round', async () => {
+    const logged = captureLog();
+    const response = await post({
+      step: 'applied',
+      trigger: 'arrivals',
+      applied: 3,
+      failed: 1,
+      left: 2,
+      round: '0a1b2c3d',
+    });
+    expect(response.status).toBe(200);
+    expect(logged.lines).toEqual([
+      expect.stringMatching(
+        /warn ai\.app step=applied trigger=arrivals applied=3 failed=1 left=2 round=0a1b2c3d$/,
+      ),
+    ]);
+  });
+
+  it.each<object>([
+    {},
+    { step: 'applied' },
+    { step: 'applied', trigger: 'Joe Private' },
+    { step: 'applied', trigger: 'review', applied: 'Joe Private' },
+    { step: 'applied', trigger: 'review', stopped: 'Joe Private' },
+    { step: 'applied', trigger: 'review', payee: 'Joe Private' },
+    { step: 'applied', trigger: 'review', constructor: 1 },
+  ])('refuses %j', async body => {
+    const logged = captureLog();
+    expect((await post(body)).status).toBe(400);
+    expect(logged.lines).toEqual([]);
   });
 });

@@ -4,7 +4,6 @@ import rateLimit from 'express-rate-limit';
 import { fetch } from 'undici';
 
 import { config } from './load-config';
-import { requestLoggerMiddleware } from './util/middlewares';
 import { isBlockedIp } from './util/ssrf';
 import { validateSession } from './util/validate-user';
 
@@ -13,7 +12,6 @@ const debugSensitive = createDebug('actual-sensitive:cors-proxy');
 const app = express();
 
 app.use(express.json());
-app.use(requestLoggerMiddleware);
 app.use(
   rateLimit({
     windowMs: 60 * 1000,
