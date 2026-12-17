@@ -13,6 +13,8 @@ export type StatCell = {
   label: string;
   /** The figure, already formatted. */
   value: string;
+  /** Chalk when left out. */
+  valueColor?: string;
   /** One line of context below the figure. */
   context?: ReactNode;
   /** Its color in the chart the strip sits over. */
@@ -95,7 +97,9 @@ export function StatStrip({
               fontSize: isRows ? 15 : 22,
               fontWeight: 500,
               lineHeight: '28px',
-              color: cell.isNetWorth ? theme.brand : theme.pageText,
+              color: cell.isNetWorth
+                ? theme.brand
+                : (cell.valueColor ?? theme.pageText),
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',

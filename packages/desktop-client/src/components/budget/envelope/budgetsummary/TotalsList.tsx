@@ -13,6 +13,7 @@ import { CellValueText } from '#components/spreadsheet/CellValue';
 import { useFormat } from '#hooks/useFormat';
 import type { FormatType } from '#hooks/useFormat';
 import { envelopeBudget } from '#spreadsheet/bindings';
+import { balanceColor } from '#util/moneyColor';
 
 /**
  * Creates a formatter that displays values with explicit +/- signs.
@@ -108,7 +109,7 @@ export function TotalsList({ prevMonthName, style }: TotalsListProps) {
           {props => (
             <CellValueText
               {...props}
-              style={{ fontWeight: 600 }}
+              style={{ fontWeight: 600, color: balanceColor(props.value) }}
               formatter={signedFormatter}
             />
           )}

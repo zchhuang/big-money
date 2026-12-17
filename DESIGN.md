@@ -233,6 +233,14 @@ decorates, and it is never used for money in.
 context as well as color. Inflow and Outflow are reinforcement, never the only
 signal.
 
+**The Red Below Zero Rule.** A minus sign is never the only sign of a negative
+amount (asked for by the owner on 2026-12-17). `#util/moneyColor` decides: a
+balance is Outflow below zero and otherwise keeps the text color around it
+(`balanceColor`); money that moved is Inflow or Outflow by its direction
+(`changeColor`). Zero is neutral. These stay uncolored: transfers, starting
+balances and value changes; chart axes; net worth in Bullion; text on a Bullion
+fill; and the budget's spent and budgeted columns, where Outflow means over.
+
 **The Same-Meaning Rule.** Late changes how colors look, never what they mean.
 Any new role must be defined for both modes at once.
 
@@ -415,7 +423,7 @@ home.
   still to be added, with a dotted rule on the day each one was. The arrow keys
   step through its days.
 - **Balance sheet:** Assets and Liabilities side by side (see Wide Windows), each class in Chalk
-  600 over its accounts in Chalk Dim. On phone the classes open to their
+  600 over its accounts in Chalk Dim, and a debt in Outflow. On phone the classes open to their
   accounts. A connected account shows its age, or its failure in Outflow; one
   kept by hand says so, and that label chooses its class. Until then a name such
   as 401k, IRA or brokerage puts it under Investments, unless it also says
@@ -484,11 +492,11 @@ Layout B, decided by the owner on 2026-12-15 (W9.1).
   loaded, and come from the database. Transfers between the owner's own
   accounts, starting balances and value changes are in neither out nor in; each
   has its own figure, shown only when there is one, so the line adds up to the
-  change in balance. Only in is green. A split is one transaction and counts
+  change in balance. Out is Outflow and in is Inflow; the others are Chalk. A split is one transaction and counts
   by its parts.
 - **Table:** 44px rows on the panel under a heading for each day, which stands
-  on the page color: "Today, Tue Dec 15" and what the day moved, in Chalk Dim
-  under the amounts. The day's figures cover everything the filters match and
+  on the page color: "Today, Tue Dec 15" and what the day moved, out in Outflow
+  and in in Inflow, over the amounts. The day's figures cover everything the filters match and
   leave out transfers. There is no row of column names, except over the form
   for a new transaction. Sorting by anything but the date puts the date in the
   row instead of the headings.

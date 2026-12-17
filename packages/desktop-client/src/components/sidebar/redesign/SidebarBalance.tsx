@@ -2,6 +2,7 @@ import type { CSSProperties } from '@actual-app/components/styles';
 
 import { CellValue, CellValueText } from '#components/spreadsheet/CellValue';
 import type { Binding, SheetFields } from '#spreadsheet';
+import { balanceColor } from '#util/moneyColor';
 
 type SidebarBalanceProps<FieldName extends SheetFields<'account'>> = {
   binding: Binding<'account', FieldName>;
@@ -20,7 +21,11 @@ export function SidebarBalance<FieldName extends SheetFields<'account'>>({
         <CellValueText<'account', FieldName>
           {...props}
           data-testid={testId ?? props.name}
-          style={{ textAlign: 'right', ...style }}
+          style={{
+            textAlign: 'right',
+            ...style,
+            color: balanceColor(Number(props.value)) ?? style?.color,
+          }}
         />
       )}
     </CellValue>

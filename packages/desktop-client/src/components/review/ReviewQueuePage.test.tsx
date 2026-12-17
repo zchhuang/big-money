@@ -828,6 +828,9 @@ describe('categories an AI would add', () => {
     );
     await userEvent.keyboard('Wellness{Escape}');
     expect(
+      screen.getByRole('button', { name: 'Change the name Health' }),
+    ).toHaveFocus();
+    expect(
       screen.getByRole('button', { name: 'Add Health' }),
     ).toBeInTheDocument();
 

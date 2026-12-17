@@ -24,6 +24,7 @@ import { useFormat } from '#hooks/useFormat';
 import { useSelectedItems } from '#hooks/useSelected';
 import { useSheetValue } from '#hooks/useSheetValue';
 import type { Binding } from '#spreadsheet';
+import { balanceColor } from '#util/moneyColor';
 
 import { accountsInView, totalOf } from './list/accountListModel';
 import { useAccountsWealth } from './list/accountsWealth';
@@ -51,7 +52,9 @@ function DetailedBalance({
     >
       {name}{' '}
       <PrivacyFilter>
-        <FinancialText style={{ fontWeight: 600 }}>
+        <FinancialText
+          style={{ fontWeight: 600, color: balanceColor(balance) }}
+        >
           {!isExactBalance && '~ '}
           {format(balance, 'financial')}
         </FinancialText>

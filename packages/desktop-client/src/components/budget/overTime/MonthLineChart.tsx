@@ -28,6 +28,7 @@ import type { ExpectedRow } from '#components/schedules/expectedRows';
 import { getStateColor } from '#components/schedules/scheduleColors';
 import { useScheduleText } from '#components/schedules/useScheduleText';
 import { useLocale } from '#hooks/useLocale';
+import { changeColor } from '#util/moneyColor';
 
 import { Amount } from './Amount';
 import { spreadLabels } from './spreadLabels';
@@ -248,7 +249,13 @@ export function MonthLineChart({ line, due, height }: MonthLineChartProps) {
                     {dots.get(day)?.map(row => (
                       <span key={row.key}>
                         {text.name(row)}{' '}
-                        <Amount value={row.occurrences[0].amount ?? 0} />
+                        <span
+                          style={{
+                            color: changeColor(row.occurrences[0].amount),
+                          }}
+                        >
+                          <Amount value={row.occurrences[0].amount ?? 0} />
+                        </span>
                       </span>
                     ))}
                   </View>

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
@@ -34,9 +34,17 @@ export function NewCategoryRow({
   const [draft, setDraft] = useState(group.name);
   const [isEditing, setIsEditing] = useState(false);
   const editButton = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
   const size = isNarrow ? 'large' : 'small';
   // Nothing typed means the name it came with.
   const name = cleanCategoryName(draft) || group.name;
+
+  // The field goes away; the keyboard stays on this row. At once, so that it
+  // is not taken back from what is pressed next.
+  useLayoutEffect(() => {
+    if (wasEditing.current && !isEditing) editButton.current?.focus();
+    wasEditing.current = isEditing;
+  }, [isEditing]);
 
   function payees() {
     const all = [
@@ -56,8 +64,6 @@ export function NewCategoryRow({
   function finish(text: string) {
     setDraft(text);
     setIsEditing(false);
-    // The field goes away; the keyboard stays on this row.
-    requestAnimationFrame(() => editButton.current?.focus());
   }
 
   return (

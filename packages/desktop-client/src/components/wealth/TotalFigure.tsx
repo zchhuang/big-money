@@ -5,6 +5,7 @@ import type { Total } from '@actual-app/core/shared/wealth/wealthModel';
 import { FinancialText } from '#components/FinancialText';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { useFormat } from '#hooks/useFormat';
+import { balanceColor } from '#util/moneyColor';
 
 import { UnknownCount } from './UnknownCount';
 import { withMinus } from './wealthLabels';
@@ -19,7 +20,7 @@ export function TotalFigure({ total }: { total: Total }) {
         t('unknown')
       ) : (
         <PrivacyFilter>
-          <FinancialText>
+          <FinancialText style={{ color: balanceColor(total.value) }}>
             {withMinus(format(total.value, 'financial'))}
           </FinancialText>
         </PrivacyFilter>

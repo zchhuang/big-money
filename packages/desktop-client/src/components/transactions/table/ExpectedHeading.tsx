@@ -10,6 +10,7 @@ import { View } from '@actual-app/components/view';
 import { FinancialText } from '#components/FinancialText';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { formatSignedAmount } from '#util/formatSignedAmount';
+import { changeColor } from '#util/moneyColor';
 
 import type { expectedSummary } from './expectedSummary';
 
@@ -73,7 +74,9 @@ export function ExpectedHeading({
           {isOpen ? t('Hide') : t('Show')}
         </span>
         <PrivacyFilter>
-          <FinancialText style={{ marginLeft: 'auto' }}>
+          <FinancialText
+            style={{ marginLeft: 'auto', color: changeColor(total) }}
+          >
             {formatSignedAmount(total)}
           </FinancialText>
         </PrivacyFilter>

@@ -4,6 +4,7 @@ import { FinancialText } from '#components/FinancialText';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { withMinus } from '#components/wealth/wealthLabels';
 import { useFormat } from '#hooks/useFormat';
+import { balanceColor } from '#util/moneyColor';
 
 type FigureProps = {
   label: string;
@@ -17,8 +18,8 @@ type FigureProps = {
 export function Figure({
   label,
   value,
-  color = theme.pageText,
   isBalance = false,
+  color = (isBalance ? balanceColor(value) : undefined) ?? theme.pageText,
 }: FigureProps) {
   const format = useFormat();
   return (
