@@ -6,6 +6,8 @@ import userEvent from '@testing-library/user-event';
 
 import { accountQueries } from '#accounts';
 import { setAccountsSyncing } from '#accounts/accountsSlice';
+import { Notifications } from '#components/Notifications';
+import { ServerProvider } from '#components/ServerContext';
 import { wealthQueries } from '#components/wealth/queries';
 import { financialQueries } from '#financial/queries';
 import {
@@ -14,7 +16,10 @@ import {
   TestProviders,
 } from '#mocks';
 import { installFakeBackend } from '#mocks/fakeBackend';
+import { mergeLocalPrefs } from '#prefs/prefsSlice';
+import { loadUserData } from '#users/usersSlice';
 
+import { AddToBudgetProvider } from './AddToBudgetProvider';
 import { BankConnections } from './BankConnections';
 import { defaultStartDate } from './defaultStartDate';
 import { BUSY_RETRY_MS, LATER_ROWS_MS } from './useAddToBudget';
@@ -39,6 +44,12 @@ type Setup = {
   /** The transactions the bank has sent so far, by bank account. */
   rows?: Record<string, number>;
   connectionIds?: string[];
+  /** Signed in on a server, so accounts are added by themselves. */
+  online?: boolean;
+  /** What each budget account holds, in cents. */
+  balances?: Record<string, number>;
+  /** The budget could not be synced. */
+  syncFails?: boolean;
 };
 
 /**
@@ -51,6 +62,9 @@ function setUp({
   refused = {},
   rows = {},
   connectionIds = ['conn-a'],
+  online = false,
+  balances = {},
+  syncFails = false,
 }: Setup) {
   const accounts = bank.map(account => ({
     type: 'bank' as const,
@@ -62,6 +76,8 @@ function setUp({
     collections: [],
     looksLike: null,
     holdings: null,
+    leftOut: false,
+    undecided: false,
     ...account,
   }));
   const budgetAccounts = budget.map(account => ({
@@ -71,12 +87,15 @@ function setUp({
     ...account,
   }));
   const written = new Map<string, number>();
+  const events: string[] = [];
   const mapNew = vi.fn((args: unknown) => {
     const { id, name, importStartDate } = args as Record<string, string>;
+    events.push(`map ${id}`);
     if (refused[id]) return { error: refused[id] };
     const account = accounts.find(a => a.id === id);
     if (!account) return { error: 'financial-account-not-found' };
     account.actualAccountId = `new-${id}`;
+    account.undecided = false;
     account.importStartDate = importStartDate;
     budgetAccounts.push({
       id: `new-${id}`,
@@ -134,6 +153,39 @@ function setUp({
     'bank-connection-link-scope': () => ({ error: 'unauthorized' }),
     'financial-accounts-get': () => ({ data: accounts.map(a => ({ ...a })) }),
     'financial-account-map-new': mapNew,
+    'financial-account-unmap': args => {
+      const { id } = args as { id: string };
+      events.push(`unmap ${id}`);
+      const account = accounts.find(a => a.id === id);
+      if (account) {
+        Object.assign(account, {
+          actualAccountId: null,
+          leftOut: true,
+          undecided: false,
+        });
+      }
+      return { data: { ...account } };
+    },
+    'account-close': args => {
+      const { id, forced } = args as { id: string; forced: boolean };
+      events.push(`${forced ? 'delete' : 'close'} ${id}`);
+      budgetAccounts.splice(
+        budgetAccounts.findIndex(a => a.id === id),
+        1,
+      );
+    },
+    'account-balance': args => balances[(args as { id: string }).id] ?? 0,
+    sync: () => {
+      events.push('sync');
+      return syncFails ? { error: { reason: 'network' } } : {};
+    },
+    'load-prefs': () => ({ id: 'fixture-budget' }),
+    'preferences/get': () => ({}),
+    'load-global-prefs': () => ({}),
+    'get-server-url': () => 'https://bigmoney.test',
+    'get-server-version': () => ({ version: '1.0.0' }),
+    'subscribe-get-login-methods': () => ({ methods: [] }),
+    'subscribe-needs-bootstrap': () => ({ error: 'network-failure' }),
     'financial-sync': financialSync,
     'accounts-get': () => budgetAccounts.map(a => ({ ...a })),
     query: () => ({
@@ -152,14 +204,37 @@ function setUp({
     accounts.map(a => ({ ...a })),
   );
   const store = configureTestAppStore({ queryClient });
+  if (online) {
+    store.dispatch(
+      loadUserData({
+        data: {
+          offline: false,
+          userName: 'owner',
+          userId: 'owner',
+          displayName: 'Owner',
+          permission: 'ADMIN',
+          loginMethod: 'password',
+          tokenExpired: false,
+          serverPrefs: {},
+        },
+      }),
+    );
+    store.dispatch(mergeLocalPrefs({ id: 'fixture-budget' }));
+  }
+  const page = (
+    <AddToBudgetProvider>
+      <Notifications />
+      <BankConnections />
+    </AddToBudgetProvider>
+  );
   render(
     <MemoryRouter>
       <TestProviders store={store} queryClient={queryClient}>
-        <BankConnections />
+        {online ? <ServerProvider>{page}</ServerProvider> : page}
       </TestProviders>
     </MemoryRouter>,
   );
-  return { mapNew, financialSync, store, rows, queryClient };
+  return { mapNew, financialSync, store, rows, queryClient, accounts, events };
 }
 
 async function pressAdd() {
@@ -383,5 +458,168 @@ describe('Add to budget', () => {
     // Both are Normal, so they look the same; the first one does not.
     await waitFor(() => expect(second.className).not.toBe(first.className));
     expect(connect.className).toBe(second.className);
+  });
+});
+
+describe('an account nobody decided about', () => {
+  const card = {
+    id: 'card',
+    name: 'Fixture card',
+    type: 'credit_card' as const,
+    undecided: true,
+  };
+
+  it('is added by itself after the budget synced, and says so', async () => {
+    const { mapNew, events } = setUp({
+      online: true,
+      bank: [card],
+      rows: { card: 12 },
+    });
+    expect(
+      await screen.findByText(
+        /^Added to this budget, with the last 90 days: Fixture card/,
+      ),
+    ).toBeVisible();
+    expect(mapNew).toHaveBeenCalledExactlyOnceWith({
+      id: 'card',
+      name: 'Fixture card',
+      importStartDate: defaultStartDate(),
+      onlyUndecided: true,
+    });
+    expect(events.indexOf('sync')).toBeGreaterThanOrEqual(0);
+    expect(events.indexOf('sync')).toBeLessThan(events.indexOf('map card'));
+    expect(
+      await screen.findByText(
+        'Added Fixture card with 12 transactions from the last 90 days.',
+      ),
+    ).toBeVisible();
+  });
+
+  it('brings in transactions that arrive later, without a press', async () => {
+    const { rows } = setUp({ online: true, bank: [card] });
+    expect(
+      await screen.findByText(/The bank has not sent its transactions yet/),
+    ).toBeVisible();
+    rows.card = 30;
+    await act(() => vi.advanceTimersByTimeAsync(LATER_ROWS_MS[0]));
+    expect(
+      await screen.findByText(/Added Fixture card with 30 transactions/),
+    ).toBeVisible();
+  });
+
+  it('can be taken back, and then stays out', async () => {
+    const { mapNew, events, queryClient } = setUp({
+      online: true,
+      bank: [card],
+      rows: { card: 2 },
+    });
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Take it back' }),
+    );
+    await waitFor(() =>
+      expect(events.filter(event => event !== 'sync')).toEqual([
+        'map card',
+        'unmap card',
+        'delete new-card',
+      ]),
+    );
+    expect(
+      await screen.findByRole('button', { name: /0 of 1 in this budget/ }),
+    ).toBeVisible();
+    await act(async () => {
+      await queryClient.invalidateQueries();
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      await queryClient.invalidateQueries();
+    });
+    expect(mapNew).toHaveBeenCalledTimes(1);
+    // Nor is it offered again: the choice is made.
+    expect(screen.queryByRole('button', { name: /^Add to budget/ })).toBeNull();
+  });
+
+  it('is added when its connection brings it while the app is open', async () => {
+    const { accounts, mapNew, queryClient } = setUp({
+      online: true,
+      bank: [{ ...card, undecided: false, leftOut: true }],
+    });
+    await screen.findByRole('button', { name: /0 of 1 in this budget/ });
+    Object.assign(accounts[0], { undecided: true, leftOut: false });
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => expect(mapNew).toHaveBeenCalledTimes(1));
+  });
+
+  it.each<[string, Partial<Setup>]>([
+    [
+      'it looks like one linked before',
+      { bank: [{ ...card, looksLike: 'x' }] },
+    ],
+    ['a choice was made', { bank: [{ ...card, undecided: false }] }],
+    ['the budget could not sync', { syncFails: true }],
+    [
+      'a budget account no bank fills may be it',
+      { budget: [{ id: 'mine', name: 'My card' }], balances: { mine: -5000 } },
+    ],
+    [
+      'it is a bank account and any unfilled one is there',
+      {
+        bank: [{ ...card, type: 'bank' }],
+        budget: [{ id: 'mine', name: 'My money' }],
+        balances: { mine: 5000 },
+      },
+    ],
+    [
+      'the server has no undecided accounts yet',
+      { bank: [{ ...card, undecided: undefined }] },
+    ],
+  ])('is not added when %s', async (_, setup) => {
+    const { mapNew } = setUp({ online: true, bank: [card], ...setup });
+    await screen.findByRole('button', { name: /0 of 1 in this budget/ });
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(mapNew).not.toHaveBeenCalled();
+    expect(screen.queryByText(/^Added to this budget/)).toBeNull();
+  });
+
+  it('adds a card beside accounts that hold money: it is none of them', async () => {
+    const { mapNew } = setUp({
+      online: true,
+      bank: [card],
+      budget: [{ id: 'cash', name: 'Cash' }],
+      balances: { cash: 5000 },
+    });
+    await waitFor(() => expect(mapNew).toHaveBeenCalledTimes(1));
+  });
+
+  it('says nothing when another device was first', async () => {
+    const { mapNew } = setUp({
+      online: true,
+      bank: [card],
+      refused: { card: 'financial-account-decided' },
+    });
+    await waitFor(() => expect(mapNew).toHaveBeenCalledTimes(1));
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(mapNew).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/was not added/)).toBeNull();
+    expect(screen.queryByText(/^Added/)).toBeNull();
+  });
+
+  it('is left out for good by "Don\'t import"', async () => {
+    const { events } = setUp({ bank: [card] });
+    await userEvent.click(
+      await screen.findByRole('button', { name: /0 of 1 in this budget/ }),
+    );
+    const row = screen.getByRole('listitem', { name: 'Fixture card' });
+    await userEvent.click(
+      within(row).getByRole('button', { name: "Don't import" }),
+    );
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: "Don't import",
+      }),
+    );
+    await waitFor(() => expect(events).toContain('unmap card'));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: /^Add to budget/ }),
+      ).toBeNull(),
+    );
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import { send } from '@actual-app/core/platform/client/connection';
 import type {
@@ -91,11 +91,13 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
     }
     setAvailable(true);
     setAccounts(result.data);
+    // What reads them app-wide hears of a new account at once: it is added
+    // to the budget by itself (useAutomaticAdd).
+    queryClient.setQueryData(financialQueries.accounts().queryKey, result.data);
   }
 
-  useEffect(() => {
-    void load();
-  }, [reloadKey]);
+  const reload = useEffectEvent(() => void load());
+  useEffect(() => reload(), [reloadKey]);
 
   /** The bank accounts that came from one connection. */
   function forConnection(provider: string, connectionId: string) {
@@ -141,32 +143,6 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
     // A second choice while one is saving would start from a mapping that
     // is about to change.
     if (inFlight.current.has(account.id)) return null;
-    const result = await save(account, choice, importStartDate, confirmed);
-    return 'error' in result ? result.error : null;
-  }
-
-  /**
-   * Sends an account not in the budget to a new budget account, without the
-   * preview: a new account holds nothing its rows could overlap (L055).
-   * Returns the budget account it made, or why it made none.
-   */
-  async function addNew(
-    account: FinancialAccountEntity,
-    importStartDate: string,
-  ): Promise<{ actualAccountId: string } | { error: string }> {
-    if (inFlight.current.has(account.id)) return { error: 'request-failed' };
-    const result = await save(account, { kind: 'new' }, importStartDate);
-    if ('error' in result) return result;
-    const actualAccountId = result.data?.actualAccountId;
-    return actualAccountId ? { actualAccountId } : { error: 'request-failed' };
-  }
-
-  async function save(
-    account: FinancialAccountEntity,
-    choice: MappingChoice,
-    importStartDate: string | null,
-    confirmed?: ConfirmedPreview,
-  ): Promise<SaveResult> {
     inFlight.current.add(account.id);
     setSaving(previous => [...previous, account.id]);
     setErrors(previous =>
@@ -192,7 +168,7 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
     });
     void queryClient.invalidateQueries({ queryKey: WEALTH_KEY });
     await load();
-    return result;
+    return 'error' in result ? result.error : null;
   }
 
   // The change itself: the account after it, or why it failed. A move is
@@ -206,7 +182,8 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
   ): Promise<SaveResult> {
     const current = account.actualAccountId;
     if (choice.kind === 'none') {
-      if (!current) return { data: null };
+      // Sent also when it goes nowhere already: the server records the
+      // choice, so the account is not added by itself.
       return settled(send('financial-account-unmap', { id: account.id }));
     }
     const keeps = choice.kind === 'account' && choice.accountId === current;
@@ -255,7 +232,6 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
     forConnection,
     preview,
     choose,
-    addNew,
     load,
   };
 }

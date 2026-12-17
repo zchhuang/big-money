@@ -661,6 +661,10 @@ yet, and "Connect an account" is Normal meanwhile; on any other row it is
 Normal. Its question ("already in this budget?") and its result replace the
 line in place, in Chalk; a refused account is in Outflow with the reason.
 
+An account the app adds by itself is announced in a notification that stays
+until closed, with "Take it back" and a link to Connections. No question comes
+first, and an account kept out on purpose is not named on the row again.
+
 ### Signature Component: The Review Queue
 
 The core surface of the app. Rows on 1px Line rules: date in Chalk Dim,

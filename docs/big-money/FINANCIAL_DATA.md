@@ -39,12 +39,12 @@ a session (`X-ACTUAL-TOKEN`), a financial profile the person is a member of
 they can access that belongs to that profile; the store is opened only after
 these checks pass (see [PROFILES.md](PROFILES.md)). Responses are `no-store`.
 
-| Route                                  | Body                                                                                                                                                                    | Returns                                |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `POST /financial/accounts`             | `{}`                                                                                                                                                                    | The profile's accounts                 |
-| `POST /financial/accounts/:id/preview` | `{actualAccountId, importStartDate, budgetCurrency}`, optionally `replaces` and `confirmDistinct`                                                                       | What the mapping would plan; no change |
-| `POST /financial/accounts/:id/map`     | `{actualAccountId, importStartDate}`, optionally `{previewRevision, budgetCurrency}`, `moveFrom` or `replaces` (with `adopt` and `adoptOpening`), and `confirmDistinct` | The account after mapping              |
-| `POST /financial/accounts/:id/unmap`   | `{}`                                                                                                                                                                    | The account after unmapping            |
+| Route                                  | Body                                                                                                                                                                                    | Returns                                |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `POST /financial/accounts`             | `{}`                                                                                                                                                                                    | The profile's accounts                 |
+| `POST /financial/accounts/:id/preview` | `{actualAccountId, importStartDate, budgetCurrency}`, optionally `replaces` and `confirmDistinct`                                                                                       | What the mapping would plan; no change |
+| `POST /financial/accounts/:id/map`     | `{actualAccountId, importStartDate}`, optionally `{previewRevision, budgetCurrency}`, `moveFrom` or `replaces` (with `adopt` and `adoptOpening`), `confirmDistinct` and `onlyUndecided` | The account after mapping              |
+| `POST /financial/accounts/:id/unmap`   | `{}`                                                                                                                                                                                    | The account after unmapping            |
 
 `importStartDate` is a calendar day (`YYYY-MM-DD`) or `null` for all history.
 Mapping again to the same Actual account changes only the start date; a
@@ -248,9 +248,33 @@ returned (since 2026-12-09).
 link for the account and its transaction links in this budget. Other budgets
 and other accounts sharing the Actual account keep theirs. Rows already in the
 budget stay as ordinary rows that no longer follow the bank while the account
-is unmapped: bank changes and removals do not reach them. An account not
-mapped in this budget answers 404 `financial-account-not-mapped`; another
-profile's account 404.
+is unmapped: bank changes and removals do not reach them. The account is
+recorded as left out of this budget, also when it was not mapped there ("Don't
+import", since 2026-12-17); another profile's account answers 404.
+
+**Adding an account by itself** (since 2026-12-17, L055). The app makes a budget
+account for a bank account nobody decided about, 90 days back, without asking.
+
+- **What is stored.** `financial_accounts_left_out` holds the accounts a person
+  keeps out of a budget: unmapped there, or "Don't import" chosen. Mapping one
+  removes its row. The account list sends it as `leftOut`.
+- **`undecided`** in the same list is true when no budget of the profile that is
+  not deleted maps the account or leaves it out, a live connection still
+  reports it, and no such choice exists for a bank account it took over from
+  or may be (`supersededBy`, `maybeSameAs`).
+- **Two devices.** `/map` with `onlyUndecided` is refused with 409
+  `financial-account-decided` once any choice exists, checked in the same
+  transaction. So a second device, or one that is late, makes nothing.
+- **The app** (`useAutomaticAdd`) syncs the budget first, and stops if that
+  fails. It leaves to the button an account with `looksLike`, and one an open
+  budget account without a bank may already be. For a card or a loan, which is
+  money owed, a budget account holding money does not count as one.
+- **Choices from before it was stored.** "Don't import" was never sent to the
+  server, and it was also the default, so those accounts count as undecided
+  and are added. An unmapped account is known by its rows: if any row in the
+  budget, deleted or not, has one of its import IDs, it is recorded as left out
+  instead. An account unmapped before it imported anything cannot be told
+  apart, and is added.
 
 **Mapping again** (to the same or another Actual account) does not duplicate
 those rows. Rows from the new start date on are taken back under the bank
@@ -314,7 +338,8 @@ and creates the account under that ID only once the server agreed (off
 budget for investment and loan accounts, on budget otherwise; the local
 writes run in their own short mutation, not across the server call),
 so a refused request leaves no empty account. If creating it fails, the
-handler unmaps again (best effort); if the map's response is lost, the screen
+handler unmaps again (best effort). If the map's response is lost, it reads the
+mapping back and goes on if the server made it; if that fails too, the screen
 shows a mapping to a missing account until the person chooses again. The new account starts at 0,
 and the next sync adds its Starting Balance row (since 2026-12-11; see
 [Bank balances and opening rows](#bank-balances-and-opening-rows)). It is not undoable, since undo

@@ -195,6 +195,23 @@ describe('WealthPage', () => {
     }
   });
 
+  it('asks nothing about an account kept out on purpose, and still says it is not counted', async () => {
+    replies['financial-accounts-get'] = {
+      data: [
+        bankAccount('checking', 'bank'),
+        { ...bankAccount(null, 'credit_card'), leftOut: true },
+      ],
+    };
+    renderPage();
+    const panel = await screen.findByRole('region', {
+      name: 'Needs attention',
+    });
+    expect(panel).not.toHaveTextContent('not in this budget');
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'Not counting 1 connected account that is not in this budget.',
+    );
+  });
+
   it('lists what needs the person, with the sign-in as the one primary step', async () => {
     renderPage();
     const panel = await screen.findByRole('region', {

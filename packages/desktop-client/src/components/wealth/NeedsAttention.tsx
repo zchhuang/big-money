@@ -5,7 +5,7 @@ import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import * as monthUtils from '@actual-app/core/shared/months';
-import { countUnmapped } from '@actual-app/core/shared/wealth/buildAccounts';
+import { countWaiting } from '@actual-app/core/shared/wealth/buildAccounts';
 import type { WealthAccount } from '@actual-app/core/shared/wealth/wealthModel';
 import type { WealthSources } from '@actual-app/core/shared/wealth/wealthSources';
 import { useQuery } from '@tanstack/react-query';
@@ -152,7 +152,8 @@ export function NeedsAttention({
     }
   }
 
-  const unmapped = countUnmapped(sources);
+  // One the person keeps out needs nothing; the total still says it is out.
+  const unmapped = countWaiting(sources);
   if (unmapped > 0) {
     rows.push({
       key: 'unmapped',

@@ -2,13 +2,14 @@ import { send } from '@actual-app/core/platform/client/connection';
 import type {
   AccountEntity,
   FinancialAccountEntity,
+  FinancialAccountListEntity,
 } from '@actual-app/core/types/models';
 import { queryOptions } from '@tanstack/react-query';
 
 export const financialQueries = {
   all: () => ['financial'],
   accounts: () =>
-    queryOptions<FinancialAccountEntity[]>({
+    queryOptions<FinancialAccountListEntity[]>({
       queryKey: [...financialQueries.all(), 'accounts'],
       queryFn: async () => {
         const result = await send('financial-accounts-get');

@@ -201,6 +201,8 @@ describe('financial API accounts', () => {
         connections: [source],
         holdings: null,
         looksLike: null,
+        leftOut: false,
+        undecided: true,
         supersededBy: null,
         maybeSameAs: [],
         collections: [{ ...source, seenAt: null, missing: false }],
@@ -693,14 +695,32 @@ describe('financial API unmapping', () => {
     expect(before?.transaction.imported_id).toBe(`big-money:${fromFirst}`);
   });
 
-  it('answers 404 for an account not mapped in this budget, and changes nothing', async () => {
+  it('records an account not mapped in this budget as left out, and changes no other budget', async () => {
     const account = store().registerAccount(bank, 'account-1', definition);
     store().mapAccount(account.id, otherFileId, 'actual-other', null);
-    const response = await send(`/accounts/${account.id}/unmap`).expect(404);
-    expect(response.body.reason).toBe('financial-account-not-mapped');
+    await send(`/accounts/${account.id}/unmap`).expect(200);
+    const listed = await send('/accounts').expect(200);
+    expect(listed.body.data).toEqual([
+      expect.objectContaining({ leftOut: true, undecided: false }),
+    ]);
     expect(store().account(account.id, otherFileId).actualAccountId).toBe(
       'actual-other',
     );
+  });
+
+  it('refuses to add by itself an account someone decided about', async () => {
+    const account = store().registerAccount(bank, 'account-1', definition);
+    const add = (body: object) =>
+      send(`/accounts/${account.id}/map`, {
+        actualAccountId: 'actual-new',
+        importStartDate: null,
+        ...body,
+      });
+    await add({ onlyUndecided: 'yes' }).expect(400);
+    await send(`/accounts/${account.id}/unmap`).expect(200);
+    const refused = await add({ onlyUndecided: true }).expect(409);
+    expect(refused.body.reason).toBe('financial-account-decided');
+    await add({}).expect(200);
   });
 
   it("answers 404 for another profile's account, and changes nothing", async () => {

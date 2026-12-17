@@ -18,11 +18,11 @@ import { accountQueries } from '#accounts';
 
 import { accountsToAdd, possibleMatches } from './accountsToAdd';
 import { AddToBudgetNotice } from './AddToBudgetNotice';
+import { useAddToBudgetRuns } from './AddToBudgetProvider';
 import { BankAccountMappings } from './BankAccountMappings';
 import { BankConnectionRow } from './BankConnectionRow';
 import { describeError } from './connectionStatus';
 import { ConnectionsUnavailable } from './ConnectionsUnavailable';
-import { useAddToBudget } from './useAddToBudget';
 import { reopenSignIn, useBankConnections } from './useBankConnections';
 import { useFinancialAccounts } from './useFinancialAccounts';
 
@@ -67,6 +67,7 @@ export function BankConnections({
   // Reloaded when a connection completes or refreshes: accounts arrive
   // with its first refresh, and a bank may add more later. Adding
   // investments brings holdings, so that reloads them too.
+  const { runs, add, isAddingByItself } = useAddToBudgetRuns();
   const financial = useFinancialAccounts(
     [
       justConnected,
@@ -74,12 +75,15 @@ export function BankConnections({
         connection =>
           `${connection.connectionId}:${connection.health.lastSuccessAt}:${connection.investments}`,
       ),
+      // An account was added, or taken back.
+      ...Object.entries(runs).map(
+        ([id, run]) => `${id}:${run.added.length}:${run.phase === 'adding'}`,
+      ),
     ].join('|'),
   );
   const { data: budgetAccounts = [], isPlaceholderData } = useQuery(
     accountQueries.listActive(),
   );
-  const { runs, add } = useAddToBudget(financial.addNew);
   const { isNarrowWidth } = useResponsive();
   const size = isNarrowWidth ? 'extra-large' : undefined;
   const [now, setNow] = useState(() => Date.now());
@@ -158,6 +162,7 @@ export function BankConnections({
                 // may be this account.
                 isDisabled={
                   isPlaceholderData ||
+                  isAddingByItself ||
                   waiting.some(account => financial.saving.includes(account.id))
                 }
                 run={run}
