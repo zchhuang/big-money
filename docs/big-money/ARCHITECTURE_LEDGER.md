@@ -1688,6 +1688,24 @@ Names suggested by AI are on `claude/suggest-payee-names`.
 - **Not decided here:** schedules store no category. Showing one per bill needs
   it derived from the schedule's rule, or from its last payment.
 
+### L057 — A suggested budget is calculated, and writes nothing until confirmed
+
+- **Decision (2026-12-17, owner chose the amount and the one month):** a usual
+  month without one-offs, plus 10%, rounded up to the next 5. What is the same
+  every month, and bills, get no room. With fewer than three full months there is
+  no "usual": amounts are what was spent, and only scheduled payments are ticked.
+- **Contract:** `shared/suggested-budget/` in loot-core is pure and is handed its
+  rows; `queries.ts` beside it says which rows count. Full months only. A month
+  an account starts in, and the running one, never count. Nothing is sent to an
+  AI or stored.
+- **Writing:** `budget/set-amounts` takes each amount with what the category had
+  when it was shown (`was`). If any differs, or a category is gone, it writes
+  nothing and says so. Otherwise all of it is one change to undo.
+- **A schedule's category** is the one its rule sets, else its last payment's,
+  else its payee's last. Without any, it is listed, never guessed.
+- **Rejected:** goal templates, which write notes and budget again each month,
+  and the averages in the same menu, which count part months and one-offs.
+
 ### L053 — A log line holds only fields that were listed for it
 
 - **Decision (2026-12-16, owner asked for the track):** the sync server logs

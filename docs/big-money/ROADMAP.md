@@ -1036,6 +1036,14 @@ an integration accounts for both local records and provider access/billing.
   and `/reports` still opens. `areReportsShown.ts` brings it back.
 - **W9.2 — Planning:** savings goals, debt-paydown scenarios, expected income,
   reimbursement follow-up, and an actionable review inbox.
+- **W9.3 — Budget from past spending:** one suggested amount per category from
+  the person's own months, each with its reason, put in the budget only once
+  confirmed (`plans/w9-3-suggested-budget.md`).
+  **Progress (2026-12-17):** `/budget/suggest`, opened from "Fill the month",
+  suggests, explains in a line, and applies as one change. Not built: opening a
+  category to its months and the purchases that put one out of line, with a
+  choice to count them. Figures of other households are left out by the owner's
+  decision.
 
 **Done when:** reports reconcile to underlying transactions/holdings without
 counting wallet transfers or brokerage cash twice, and distinguish historical

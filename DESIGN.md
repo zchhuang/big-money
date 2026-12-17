@@ -550,6 +550,25 @@ before: the owner was asked and chose only the direction.
   categories, with what is scheduled drawn hollow), twelve months in place of
   seven, and each category's own history. Plan: `plans/budget-month-line.md`.
 
+### Suggested Budget
+
+`/budget/suggest` (`components/budget/suggest/`), opened from "Fill the month".
+
+- **The answer first:** "A usual month costs you about X", then what it rests on,
+  what the budget comes to, and what that leaves of the usual income. With too
+  little history the sentence says that instead.
+- **Months:** one column each in `chartSeries1`. A month not covered from its
+  first day is hatched, the running one a dashed outline. What was left out, or
+  spread over months, stands hollow on top. A dashed line is the budget.
+- **What this is based on** lists what was left out and what is missing. Only
+  what the person can act on is in the warning color, with its link.
+- **Rows:** a tick, the category with its reason in one line, and the amount as a
+  field. Ticks are in the text color here, so the one gold thing is the button
+  that applies. Typing an amount ticks its row. A category that has a budget
+  starts unticked and says what it has.
+- **The bar at the foot** stays in view with the total and "Budget N categories".
+  On a phone it stands where the tabs are elsewhere.
+
 ### Budget Over Time
 
 Under the line, seven months. The owner's pick of 2026-12-15: every group on
