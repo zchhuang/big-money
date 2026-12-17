@@ -248,6 +248,10 @@ describe('Link lifecycle and persistence', () => {
     // Nothing beyond Transactions is initialized, so nothing else is billed.
     expect(calls[0].body).not.toHaveProperty('optional_products');
     expect(calls[0].body).not.toHaveProperty('account_filters');
+    // Plaid keeps the person on its own page after a bank's OAuth sign-in: it
+    // is given no address of ours to send them to.
+    expect(calls[0].body).not.toHaveProperty('redirect_uri');
+    expect(calls[0].body.hosted_link).toEqual({});
     expect(await api.complete(profileId, link.sessionId)).toMatchObject({
       itemId,
     });
