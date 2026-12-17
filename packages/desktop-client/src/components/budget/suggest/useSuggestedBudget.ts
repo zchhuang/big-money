@@ -29,7 +29,6 @@ import { useQuery } from '#hooks/useQuery';
 import { useSyncedPref } from '#hooks/useSyncedPref';
 
 const SHEET = ['suggested-budget', 'sheet'] as const;
-const NONE_COUNTED: ReadonlySet<string> = new Set();
 
 export type SuggestedBudgetState =
   | { kind: 'loading' }
@@ -47,6 +46,8 @@ export type SuggestedBudgetState =
 export function useSuggestedBudget(
   wanted: string,
   today: string,
+  /** Purchases out of line that the person calls usual. */
+  countedOneOffs: ReadonlySet<string>,
 ): SuggestedBudgetState {
   const queryClient = useQueryClient();
   const format = useFormat();
@@ -176,7 +177,7 @@ export function useSuggestedBudget(
             (cells[`sum-amount-${id}`] ?? 0),
         ]),
       ),
-      countedOneOffs: NONE_COUNTED,
+      countedOneOffs,
     }),
   };
 }

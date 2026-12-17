@@ -30,6 +30,13 @@ test.describe('Mobile Suggested budget', () => {
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBe(375);
     await expect(page).toMatchThemeScreenshots();
+    await suggestedPage.openCategory('Car');
+    await expect(page.getByText('Sample Garage')).toBeVisible();
+    await page.setViewportSize({ width: 375, height: 2100 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(375);
+    await expect(page).toMatchThemeScreenshots();
     await page.setViewportSize({ width: 375, height: 667 });
     await suggestedPage.apply(6);
   });

@@ -1,7 +1,7 @@
 import type { CategoryGroupEntity } from '#types/models';
 
 import type { HistoryTransaction, ScheduledPayment } from './models';
-import { suggestBudget } from './suggestBudget';
+import { getSteadiness, suggestBudget } from './suggestBudget';
 import type { SuggestBudgetInput } from './suggestBudget';
 
 // Every name and figure is invented. Amounts here are whole units; the model
@@ -145,6 +145,17 @@ describe('the amount', () => {
   it('leaves out the running month', () => {
     const { of } = suggest([...history, tx('2026-12-02', 'food', 5_000)]);
     expect(of('food').amount).toBe(49_500);
+  });
+});
+
+describe('how steady a category is', () => {
+  it.each([
+    ['steady', [100, 110, 95, 105, 100, 108]],
+    ['varies', [100, 150, 80, 110, 95, 120]],
+    ['comesAndGoes', [0, 60, 0, 55, 0, 60]],
+  ])('%s', (expected, months) => {
+    const { of } = suggest([...history, ...monthly('gifts', months)]);
+    expect(getSteadiness(of('gifts'))).toBe(expected);
   });
 });
 

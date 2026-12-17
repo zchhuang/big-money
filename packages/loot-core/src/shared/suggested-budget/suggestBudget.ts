@@ -233,6 +233,15 @@ export function getMonthlyShare({ amount, everyMonths }: LongBill) {
   return Math.round(amount / everyMonths);
 }
 
+/** How much a category's full months differ, for the size it usually has. */
+export function getSteadiness({
+  usual,
+}: Pick<CategorySuggestion, 'usual'>): 'steady' | 'varies' | 'comesAndGoes' {
+  if (usual == null || usual.average <= 0) return 'comesAndGoes';
+  const spread = (usual.high - usual.low) / usual.average;
+  return spread < 0.35 ? 'steady' : spread < 0.9 ? 'varies' : 'comesAndGoes';
+}
+
 function suggestCategory({
   category: { id, name },
   full,

@@ -53,6 +53,20 @@ test.describe('Suggested budget', () => {
     await expect(budgetPage.budgeted('Rent')).toHaveText('0.00');
   });
 
+  test('shows what was out of line, and counts it when asked', async () => {
+    const about = page.getByRole('region', { name: 'About Car' });
+    await expect(about).toContainText('Sample Garage');
+    await about.getByRole('button', { name: 'Count it' }).click();
+    // (6 × 60 + 840) / 6 = 200, and 10% more.
+    await expect(suggestedPage.amount('Car')).toHaveValue('220.00');
+    await expect(suggestedPage.headline).toContainText('2,538');
+    await suggestedPage.openCategory('Groceries');
+    await expect(
+      page.getByRole('region', { name: 'About Groceries' }),
+    ).toContainText('It is steady, between 412 and 478.');
+    await expect(page).toMatchThemeScreenshots();
+  });
+
   test('is centered on a window wider than it needs', async () => {
     await page.setViewportSize({ width: 3440, height: 1100 });
     await expect(async () => {

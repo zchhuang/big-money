@@ -1,6 +1,6 @@
 ---
 slug: w9-3-suggested-budget
-status: in-progress
+status: done
 created: 2026-12-17
 ---
 
@@ -74,7 +74,7 @@ changes what they like, and only then puts it in the budget.
 ## Progress
 
 - [x] Milestone 1 (2026-12-17)
-- [ ] Milestone 2
+- [x] Milestone 2 (2026-12-17)
 
 ## Surprises
 

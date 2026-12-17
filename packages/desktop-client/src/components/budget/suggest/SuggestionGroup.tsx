@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { SuggestedGroup } from '@actual-app/core/shared/suggested-budget/models';
@@ -11,12 +13,19 @@ type SuggestionGroupProps = {
   group: SuggestedGroup;
   draft: Draft;
   onEdit: (id: string, edit: Draft[string]) => void;
+  openId: string | null;
+  onOpen: (id: string) => void;
+  /** Details to put under the open row. */
+  details?: ReactNode;
 };
 
 export function SuggestionGroup({
   group: { name, categories },
   draft,
   onEdit,
+  openId,
+  onOpen,
+  details,
 }: SuggestionGroupProps) {
   return (
     <View
@@ -53,12 +62,16 @@ export function SuggestionGroup({
             category={category}
             amount={amountOf(category, draft)}
             isIncluded={isIncluded(category, draft)}
+            isOpen={category.id === openId}
+            onOpen={() => onOpen(category.id)}
             onInclude={value => onEdit(category.id, { isIncluded: value })}
             // Typing an amount is choosing it.
             onChange={amount =>
               onEdit(category.id, { amount, isIncluded: true })
             }
-          />
+          >
+            {category.id === openId && details}
+          </SuggestionRow>
         ))}
       </ul>
     </View>

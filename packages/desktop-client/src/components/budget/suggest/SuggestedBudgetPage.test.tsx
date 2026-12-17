@@ -202,6 +202,63 @@ describe('SuggestedBudgetPage', () => {
     ).toBeInTheDocument();
   });
 
+  it('counts an unusual purchase when asked, and budgets for it', async () => {
+    transactions.push({
+      ...spend('2016-10-15', 'rent', 840),
+      payeeName: 'Fixture Boiler',
+    });
+    renderPage();
+    // Beside the list, what has something out of line is open from the start.
+    const about = await screen.findByRole('region', { name: 'About Rent' });
+    expect(about).toHaveTextContent(
+      'A usual month is 1,200, the same every time.',
+    );
+    const october = within(about).getByRole('region', {
+      name: 'October was out of line',
+    });
+    expect(october).toHaveTextContent(
+      'It came to 2,040. The other months average 1,200.',
+    );
+    expect(october).toHaveTextContent('Fixture Boiler Oct 15−840');
+    await userEvent.click(
+      within(october).getByRole('button', { name: 'Count it' }),
+    );
+    // (4 × 1,200 + 840) / 4 = 1,410, and 10% more, up to the next 5.
+    expect(await amount('Rent')).toHaveValue('1,555.00');
+    expect(about).toHaveTextContent('Counted, it adds 210 to a usual month.');
+    await userEvent.click(await applyButton(3));
+    expect(applied).toEqual([
+      expect.objectContaining({
+        amounts: expect.arrayContaining([
+          { category: 'rent', amount: 155_500, was: 0 },
+        ]),
+      }),
+    ]);
+  });
+
+  it('keeps a typed amount when a purchase is counted', async () => {
+    transactions.push(spend('2016-10-15', 'rent', 840));
+    renderPage();
+    await userEvent.clear(await amount('Rent'));
+    await userEvent.type(await amount('Rent'), '1300{Enter}');
+    await userEvent.click(screen.getByRole('button', { name: 'Count it' }));
+    expect(await amount('Rent')).toHaveValue('1,300.00');
+  });
+
+  it('opens a category under its row on a phone, and closes it', async () => {
+    window.innerWidth = 375;
+    renderPage();
+    const food = await screen.findByRole('button', { name: /^Food/ });
+    const row = food.closest('li')!;
+    expect(row).not.toHaveTextContent('A usual month is');
+    await userEvent.click(food);
+    expect(row).toHaveTextContent(
+      'A usual month is 250. It is steady, between 240 and 260.',
+    );
+    await userEvent.click(food);
+    expect(row).not.toHaveTextContent('A usual month is');
+  });
+
   it('stays, and says so, when the budget changed in the meantime', async () => {
     answer = { error: 'changed' };
     renderPage();

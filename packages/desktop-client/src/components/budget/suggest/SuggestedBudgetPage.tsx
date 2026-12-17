@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
@@ -25,10 +26,12 @@ export function SuggestedBudgetPage() {
   const navigate = useNavigate();
   // Both budget views keep their month here, so this is for the one shown.
   const [startMonth, setStartMonth] = useLocalPref('budget.startMonth');
+  const [counted, setCounted] = useState<ReadonlySet<string>>(new Set());
   const today = monthUtils.currentDay();
   const state = useSuggestedBudget(
     startMonth || monthUtils.currentMonth(),
     today,
+    counted,
   );
   const title = t('Suggested budget');
 
@@ -98,6 +101,14 @@ export function SuggestedBudgetPage() {
               // What was changed for one month is not for the next.
               key={state.suggestion.month}
               {...state}
+              onCount={(id, isCounted) =>
+                setCounted(current => {
+                  const next = new Set(current);
+                  if (isCounted) next.add(id);
+                  else next.delete(id);
+                  return next;
+                })
+              }
             />
           </>
         )}

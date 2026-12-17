@@ -15,6 +15,7 @@ import { useUndo } from '#hooks/useUndo';
 
 import { ApplyBar } from './ApplyBar';
 import { BasisList } from './BasisList';
+import { CategoryDetails } from './CategoryDetails';
 import { amountOf, isIncluded, plannedFor } from './draft';
 import type { Draft } from './draft';
 import { HistoryChart } from './HistoryChart';
@@ -25,13 +26,14 @@ import type { SuggestedBudgetState } from './useSuggestedBudget';
 type SuggestedBudgetContentProps = Extract<
   SuggestedBudgetState,
   { kind: 'ready' }
->;
+> & { onCount: (oneOffId: string, isCounted: boolean) => void };
 
 /** The proposal to look over. Only the button at its foot writes anything. */
 export function SuggestedBudgetContent({
   suggestion,
   accountNames,
   isWithoutBills,
+  onCount,
 }: SuggestedBudgetContentProps) {
   const { t } = useTranslation();
   const { isNarrowWidth, atLeastMediumWidth } = useResponsive();
@@ -39,10 +41,22 @@ export function SuggestedBudgetContent({
   const navigate = useNavigate();
   const { showUndoNotification } = useUndo();
   const [draft, setDraft] = useState<Draft>({});
+  const [openId, setOpenId] = useState<string | null>(null);
   const { month, groups, months } = suggestion;
 
   const monthName = monthUtils.format(month, 'MMMM', locale);
   const categories = groups.flatMap(group => group.categories);
+  // Wide enough, the details stand beside the list, starting with a category
+  // that has something to look at.
+  const isBeside = atLeastMediumWidth;
+  const open =
+    categories.find(({ id }) => id === openId) ??
+    (isBeside
+      ? (categories.find(({ oneOffs }) => oneOffs.length > 0) ?? categories[0])
+      : undefined);
+  const details = open && (
+    <CategoryDetails category={open} month={month} onCount={onCount} />
+  );
   const included = categories.filter(category => isIncluded(category, draft));
   const planned = categories.reduce(
     (total, category) => total + plannedFor(category, draft),
@@ -120,26 +134,63 @@ export function SuggestedBudgetContent({
           <View
             style={{
               display: 'grid',
-              gridTemplateColumns: isNarrowWidth
-                ? 'minmax(0, 1fr)'
-                : 'repeat(auto-fit, minmax(440px, 1fr))',
+              gridTemplateColumns: isBeside
+                ? 'minmax(0, 1fr) 400px'
+                : 'minmax(0, 1fr)',
               alignItems: 'start',
-              gap: isNarrowWidth ? 10 : 16,
+              gap: 16,
             }}
           >
-            {groups.map(group => (
-              <SuggestionGroup
-                key={group.id}
-                group={group}
-                draft={draft}
-                onEdit={(id, edit) =>
-                  setDraft(current => ({
-                    ...current,
-                    [id]: { ...current[id], ...edit },
-                  }))
-                }
-              />
-            ))}
+            <View
+              style={{
+                display: 'grid',
+                gridTemplateColumns: isNarrowWidth
+                  ? 'minmax(0, 1fr)'
+                  : 'repeat(auto-fit, minmax(440px, 1fr))',
+                alignItems: 'start',
+                gap: isNarrowWidth ? 10 : 16,
+              }}
+            >
+              {groups.map(group => (
+                <SuggestionGroup
+                  key={group.id}
+                  group={group}
+                  draft={draft}
+                  onEdit={(id, edit) =>
+                    setDraft(current => ({
+                      ...current,
+                      [id]: { ...current[id], ...edit },
+                    }))
+                  }
+                  openId={open?.id ?? null}
+                  onOpen={id =>
+                    // Beside the list one is always open.
+                    setOpenId(!isBeside && id === openId ? null : id)
+                  }
+                  details={isBeside ? undefined : details}
+                />
+              ))}
+            </View>
+            {isBeside && open && (
+              <View
+                role="region"
+                aria-label={t('About {{category}}', { category: open.name })}
+                style={{
+                  position: 'sticky',
+                  top: 0,
+                  gap: 10,
+                  padding: 16,
+                  border: `1px solid ${theme.tableBorder}`,
+                  borderRadius: 6,
+                  backgroundColor: theme.tableBackground,
+                }}
+              >
+                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>
+                  {open.name}
+                </h3>
+                {details}
+              </View>
+            )}
           </View>
           <ApplyBar
             month={month}

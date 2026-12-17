@@ -566,6 +566,11 @@ before: the owner was asked and chose only the direction.
   field. Ticks are in the text color here, so the one gold thing is the button
   that applies. Typing an amount ticks its row. A category that has a budget
   starts unticked and says what it has.
+- **A category's details** stand beside the list, or under the row on a phone:
+  what a usual month is in a sentence, its months over a quiet band for the usual
+  range, then each month that was out of line with the purchases behind it and
+  "Leave it out / Count it". Beside the list, the first category with something
+  out of line is open from the start.
 - **The bar at the foot** stays in view with the total and "Budget N categories".
   On a phone it stands where the tabs are elsewhere.
 

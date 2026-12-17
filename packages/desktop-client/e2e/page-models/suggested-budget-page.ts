@@ -37,6 +37,13 @@ export class SuggestedBudgetPage {
     });
   }
 
+  /** Shows what a category usually costs and what was out of line. */
+  async openCategory(category: string) {
+    await this.root
+      .getByRole('button', { name: new RegExp(`^${category}`) })
+      .click();
+  }
+
   async apply(count: number) {
     await this.root
       .getByRole('button', { name: `Budget ${count} categories`, exact: true })
