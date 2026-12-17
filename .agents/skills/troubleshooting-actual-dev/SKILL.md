@@ -37,6 +37,11 @@ yarn build:server    # sync server (builds the browser first)
 
 ## When something fails
 
+**Something in the running app (bank sync, AI suggestions, backups, a 500)**
+
+Read the server's log first: `docs/big-money/LOGS.md`. A development server
+prints the same lines in its terminal.
+
 **Tests behave unexpectedly**
 
 1. Clear the lage cache: `rm -rf .lage`.

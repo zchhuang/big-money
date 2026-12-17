@@ -17,6 +17,7 @@ description: Root-cause debugging for bugs, failing or flaky tests, and behavior
 Find where the bug is before deciding what it is.
 
 - Read the whole error again: exception type, message, line, full stack.
+- For a problem in the running Big Money app, read the server's log first. `docs/big-money/LOGS.md` says where it is, what each line means, and what you may read.
 - Reproduce it on demand. Then shrink the reproduction: one record, one request, one step.
 - List what changed, widely: your diff, dependencies and lockfile, config and flags, environment, data shape, upstream services, caches. Use `git bisect` when a known-good commit exists.
 - Narrate the data flow one step at a time. The step you cannot narrate is where to look.

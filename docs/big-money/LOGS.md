@@ -14,6 +14,23 @@ How to answer "X isn't working" from the log. Plan:
 `~/BigMoney/big-money logs` shows the last 60 lines. At 20 MB the file is
 renamed to `server.log.old`, the next time `big-money` starts the server.
 
+## For agents
+
+When the owner says something in the app is not working, read the log before
+asking for database rows or guessing from the code.
+
+1. Read `~/BigMoney/server.log` with `grep` and `tail`. The owner allows this
+   (2026-12-17). It covers the log, and `server.log.old`, only: the rest of
+   `~/BigMoney` stays off limits, as do requests to the real server.
+2. Find the lines about it with the tables below, then follow one `req`, `job`,
+   `conn` or `round` through the file.
+3. Say what the lines show and what they cannot. If a kind of line is missing
+   altogether, the server may be running a version from before it was added
+   (most were added on 2026-12-16).
+4. Keep real lines out of PRs, commits and docs: they say when the owner did
+   what. Show lines from a demo run instead.
+5. If the log could not answer, say which line was missing and propose it.
+
 ## A line
 
 ```text
