@@ -69,6 +69,7 @@ export function validateReviewState(
           entry.dismissed.every(id => typeof id === 'string')
         )) ||
       !optionalString(entry.askedWith) ||
+      !optionalString(entry.newCategory) ||
       (entry.suggestion !== undefined && !isSuggestion(entry.suggestion))
     ) {
       throw new Error('Invalid categorization review entry');
@@ -97,6 +98,15 @@ export function validateReviewState(
     ) {
       throw new Error('Invalid categorization decision');
     }
+  }
+  if (
+    value.declinedCategories !== undefined &&
+    !(
+      Array.isArray(value.declinedCategories) &&
+      value.declinedCategories.every(key => typeof key === 'string')
+    )
+  ) {
+    throw new Error('Invalid declined categories');
   }
   if (value.savedRules === undefined) return;
   if (

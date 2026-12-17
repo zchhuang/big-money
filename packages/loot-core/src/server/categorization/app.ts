@@ -10,7 +10,7 @@ import { undoable } from '#server/undo';
 import { listAutomatic, undoAutomatic } from './automatic';
 import { createReviewService } from './service';
 import type { ReviewApproval, ReviewShown, ReviewSplitLine } from './service';
-import { applyStandardSet } from './standard-set';
+import { addStandardCategory, applyStandardSet } from './standard-set';
 import { reviewScope } from './storage';
 
 export type { AutomaticBatch, AutomaticItem } from './automatic';
@@ -77,6 +77,13 @@ function split({ id, lines }: { id: string; lines: ReviewSplitLine[] }) {
   return service.split(id, lines);
 }
 
+function addCategory({ key }: { key: string }) {
+  return addStandardCategory(key);
+}
+function declineCategory({ key }: { key: string }) {
+  return service.declineCategory(key);
+}
+
 function askAi({ only }: { only?: string[] } = {}) {
   return service.askAi(only);
 }
@@ -93,6 +100,8 @@ export type CategorizationHandlers = {
   'categorization-automatic': typeof getAutomatic;
   'categorization-automatic-undo': typeof undoAutomatic;
   'categorization-apply-standard-set': typeof applyStandardSet;
+  'categorization-add-category': typeof addCategory;
+  'categorization-decline-category': typeof declineCategory;
 };
 
 // Not `undoable`: these changes have their own journaled undo, which checks
@@ -103,6 +112,7 @@ app.method('categorization-approve', mutator(approve));
 app.method('categorization-reject', mutator(reject));
 app.method('categorization-undo', mutator(undo));
 app.method('categorization-split', mutator(split));
+app.method('categorization-decline-category', declineCategory);
 // Not a mutator: it changes no transaction, and a mutator would hold up every
 // change in the app while a model thinks.
 app.method('categorization-ask-ai', askAi);
@@ -123,3 +133,4 @@ app.method(
   'categorization-apply-standard-set',
   mutator(undoable(applyStandardSet)),
 );
+app.method('categorization-add-category', mutator(undoable(addCategory)));

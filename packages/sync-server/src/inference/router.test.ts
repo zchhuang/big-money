@@ -328,7 +328,7 @@ describe('/inference/categorize', () => {
           provider: 'gemini',
           model: 'gemini-3.1-flash-lite',
           task: 'categorize',
-          version: 1,
+          version: 2,
         },
       },
     });
@@ -338,6 +338,7 @@ describe('/inference/categorize', () => {
     const sent = provider.received[0].body as { input: string };
     expect(JSON.parse(sent.input)).toEqual({
       categories,
+      addable: [],
       items: [
         { item: 1, business: 'Fixture Market', money: 'out' },
         { item: 2, business: 'Fixture Cafe', money: 'in' },
@@ -420,7 +421,7 @@ describe('/inference/categorize', () => {
         [ids.shop]: { kind: 'answer', value: 'Groceries' },
         [ids.zelle]: { kind: 'abstained' },
       },
-      provenance: { task: 'categorize-names', version: 1 },
+      provenance: { task: 'categorize-names', version: 2 },
     });
     const sent = provider.received[0].body as { input: string };
     expect(JSON.parse(sent.input).items).toEqual([
@@ -446,6 +447,29 @@ describe('/inference/categorize', () => {
     });
     expect(other.body.data.sendAllNames).toBe(false);
     const both = await change(OWNER, { geminiKey: KEY, sendAllNames: true });
+    expect(both.status).toBe(400);
+  });
+
+  it('can answer with a category the budget could add, and with no other', async () => {
+    const ids = ingest('genericAdmin', {
+      gym: merchant('Fixture Gym'),
+      market: merchant('Fixture Market'),
+    });
+    await change(OWNER, { enabled: true, geminiKey: KEY, geminiTier: 'paid' });
+    provider.answerJson(
+      200,
+      geminiReply(
+        '{"answers":[{"item":1,"category":"Health"},{"item":2,"category":"Invented"}]}',
+      ),
+    );
+    const body = { transactions: [ids.gym, ids.market], categories };
+    const response = await categorize(OWNER, { ...body, addable: ['Health'] });
+    expect(response.body.data.answers).toEqual({
+      [ids.gym]: { kind: 'answer', value: 'Health' },
+      [ids.market]: { kind: 'invalid' },
+    });
+    // One name in both lists could not be told apart.
+    const both = await categorize(OWNER, { ...body, addable: [categories[0]] });
     expect(both.status).toBe(400);
   });
 

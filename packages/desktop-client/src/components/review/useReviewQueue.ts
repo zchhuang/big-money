@@ -10,8 +10,12 @@ import type {
   ReviewShown,
   ReviewSplitLine,
 } from '@actual-app/core/server/categorization/app';
+import { useQueryClient } from '@tanstack/react-query';
+
+import { categoryQueries } from '#budget';
 
 import { hasSuggestion } from './reviewQueueModel';
+import type { NewCategoryGroup } from './reviewQueueModel';
 
 export type ReviewOutcome =
   | {
@@ -21,6 +25,9 @@ export type ReviewOutcome =
     }
   /** After Categorize: how many it categorized, and how many it could not. */
   | { kind: 'auto'; count: number; left: number; isAiStopped: boolean }
+  /** A category was added, and these went in it. */
+  | { kind: 'added'; name: string; count: number }
+  | { kind: 'declined'; name: string }
   | { kind: 'dismissed'; count: number }
   | { kind: 'split' }
   | { kind: 'undone'; count: number };
@@ -39,6 +46,7 @@ export type ReviewRowOutcome = { id: string; stopped: ReviewAiPass['stopped'] };
  * shown is what the engine decided.
  */
 export function useReviewQueue() {
+  const queryClient = useQueryClient();
   const [queue, setQueue] = useState<ReviewQueue | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [problem, setProblem] = useState<ReviewProblem | null>(null);
@@ -243,6 +251,38 @@ export function useReviewQueue() {
         isAuto.current = false;
         setAutoTarget(null);
       }
+    },
+    /**
+     * Adds a standard category and puts in it what was shown for it. Undo
+     * takes the transactions out again; the category stays.
+     */
+    addCategory({ key, name, items }: NewCategoryGroup) {
+      return run(async () => {
+        const added = await send('categorization-add-category', { key });
+        if ('error' in added) {
+          return { outcome: null, failed: [{ error: 'unknown' }] };
+        }
+        await queryClient.invalidateQueries({
+          queryKey: categoryQueries.lists(),
+        });
+        const result = await send('categorization-approve', {
+          items: items.map(({ id }) => ({ id, category: added.id })),
+        });
+        if (result.applied.length > 0) {
+          setMadeBatches(batches => [...batches, result.batch]);
+        }
+        return {
+          outcome: { kind: 'added', name, count: result.applied.length },
+          failed: result.failed,
+        };
+        // The new category can be the answer for others that are left.
+      }).then(askAi);
+    },
+    declineCategory({ key, name }: NewCategoryGroup) {
+      return run(async () => {
+        await send('categorization-decline-category', { key });
+        return { outcome: { kind: 'declined', name }, failed: [] };
+      });
     },
     dismiss(items: ReviewShown[]) {
       return run(async () => {

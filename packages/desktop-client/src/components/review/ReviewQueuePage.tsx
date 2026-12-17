@@ -23,7 +23,9 @@ import { pushModal } from '#modals/modalsSlice';
 import { useDispatch } from '#redux';
 
 import { AutomaticReviewSection } from './AutomaticReviewSection';
+import { FewCategoriesNotice } from './FewCategoriesNotice';
 import { HeldReviewSection } from './HeldReviewSection';
+import { NewCategorySuggestions } from './NewCategorySuggestions';
 import { PaysBackPicker } from './PaysBackPicker';
 import { isBankRow } from './refundReviewModel';
 import { RefundReviewSection } from './RefundReviewSection';
@@ -34,7 +36,9 @@ import {
   actionTargets,
   focusAfterRemoval,
   hasSuggestion,
+  hasTooFewCategories,
   moveFocus,
+  newCategoryGroups,
 } from './reviewQueueModel';
 import { ReviewQueueRow } from './ReviewQueueRow';
 import { ReviewRowResult } from './ReviewRowResult';
@@ -64,7 +68,8 @@ export function ReviewQueuePage() {
   const { isNarrowWidth } = useResponsive();
   const format = useFormat();
   const dateFormat = useDateFormat() || 'MM/dd/yyyy';
-  const { data: categories } = useCategories();
+  const { data: categories, isPlaceholderData: isLoadingCategories } =
+    useCategories();
   const { data: accounts = [] } = useAccounts();
   const review = useReviewQueue();
   const refunds = useRefundReview();
@@ -469,6 +474,18 @@ export function ReviewQueuePage() {
             hasAsked={review.hasAskedForAi}
           />
         )}
+        {categories &&
+          !isLoadingCategories &&
+          hasTooFewCategories(items, categories.list) && (
+            <FewCategoriesNotice />
+          )}
+        <NewCategorySuggestions
+          suggested={newCategoryGroups(items)}
+          isBusy={review.isBusy}
+          isNarrow={isNarrowWidth}
+          onAdd={group => void review.addCategory(group)}
+          onDecline={group => void review.declineCategory(group)}
+        />
 
         {review.queue && items.length === 0 ? (
           <View

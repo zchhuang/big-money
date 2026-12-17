@@ -475,14 +475,14 @@ describe('asking about many things', () => {
     items: ReturnType<typeof out>[],
     layer = inference(),
     from = categories,
-  ) => layer.runItems('categorize', items, { categories: from });
+  ) => layer.runItems('categorize', items, { categories: from, addable: [] });
 
   it('stops when the provider is no longer the one the items were chosen for', async () => {
     paid();
     const result = await inference().runItems(
       'categorize',
       [{ business: 'Jane Doe', money: 'out' }],
-      { categories },
+      { categories, addable: [] },
       // Chosen while a local model was set, which may be told more.
       { onlyFor: 'local' },
     );
@@ -514,7 +514,7 @@ describe('asking about many things', () => {
     await inference().runItems(
       'categorize',
       [{ business: 'Fixture Shop 0', money: 'in' }],
-      { categories },
+      { categories, addable: [] },
     );
     await ask(shops(1), inference(), [...categories, 'Gifts']);
     inference().settings.change({ geminiModel: 'gemini-fixture' });

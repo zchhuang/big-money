@@ -266,6 +266,44 @@ export function suggestChoice(
   };
 }
 
+/**
+ * The standard categories the budget could still add: no category of its own,
+ * hidden ones included, has the name or one that means the same, and it was
+ * not left out on purpose.
+ */
+export function addableCategories(
+  groups: readonly CategoryGroupEntity[],
+): StandardCategory[] {
+  const own = new Set(movableCategories(groups).map(c => plain(c.name)));
+  const { included, moves } = suggestChoice(groups);
+  const taken = new Set(Object.values(moves));
+  return STANDARD_SET.flatMap(group => group.categories).filter(
+    c =>
+      included.includes(c.key) && !taken.has(c.key) && !own.has(plain(c.name)),
+  );
+}
+
+export function standardCategory(key: string): StandardCategory | undefined {
+  return STANDARD_SET.flatMap(group => group.categories).find(
+    c => c.key === key,
+  );
+}
+
+/** The budget's own category of a standard one's name, if it has it. */
+export function ownStandardCategory(
+  groups: readonly CategoryGroupEntity[],
+  key: string,
+): OwnCategory | undefined {
+  const group = STANDARD_SET.find(g => g.categories.some(c => c.key === key));
+  const name = standardCategory(key)?.name;
+  return movableCategories(groups).find(
+    c =>
+      name !== undefined &&
+      c.isIncome === group?.isIncome &&
+      plain(c.name) === plain(name),
+  );
+}
+
 /** Throws `StandardSetError` for a choice that cannot be carried out. */
 export function planStandardSet(
   groups: readonly CategoryGroupEntity[],

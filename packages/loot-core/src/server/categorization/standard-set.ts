@@ -6,12 +6,37 @@ import * as db from '#server/db';
 import { SORT_INCREMENT } from '#server/db/sort';
 import { batchMessages } from '#server/sync';
 import {
+  addableCategories,
+  ownStandardCategory,
   planStandardSet,
   StandardSetError,
 } from '#shared/categorization/standard-set';
-import type { StandardChoice } from '#shared/categorization/standard-set';
+import type {
+  StandardCategory,
+  StandardChoice,
+} from '#shared/categorization/standard-set';
 import { q } from '#shared/query';
 import type { CategoryGroupEntity } from '#types/models';
+
+async function categoryGroups(): Promise<CategoryGroupEntity[]> {
+  const { data } = await aqlQuery(q('category_groups').select('*'));
+  return data;
+}
+
+/** What an AI may suggest adding. */
+export async function readAddableCategories(): Promise<StandardCategory[]> {
+  return addableCategories(await categoryGroups());
+}
+
+/** Adds one standard category, in its own group, and returns its ID. */
+export async function addStandardCategory(
+  key: string,
+): Promise<{ id: string } | { error: string }> {
+  const result = await applyStandardSet({ included: [key], moves: {} });
+  if ('error' in result) return result;
+  const added = ownStandardCategory(await categoryGroups(), key);
+  return added && !added.isHidden ? { id: added.id } : { error: 'changed' };
+}
 
 export type StandardSetResult = { ok: true } | { error: string };
 
@@ -26,9 +51,7 @@ export type StandardSetResult = { ok: true } | { error: string };
 export async function applyStandardSet(
   choice: StandardChoice,
 ): Promise<StandardSetResult> {
-  const { data: groups }: { data: CategoryGroupEntity[] } = await aqlQuery(
-    q('category_groups').select('*'),
-  );
+  const groups = await categoryGroups();
   let plan;
   try {
     plan = planStandardSet(groups, choice);

@@ -75,7 +75,7 @@ export async function evaluate(
       asked.flatMap(({ business, money }) =>
         business === null ? [] : [{ business, money }],
       ),
-      { categories: [...CATEGORIES] },
+      { categories: [...CATEGORIES], addable: [] },
     );
     // A name with no word left is never sent, which is an abstention.
     let next = 0;

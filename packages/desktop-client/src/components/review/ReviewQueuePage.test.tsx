@@ -753,6 +753,118 @@ describe('ReviewQueuePage', () => {
   });
 });
 
+describe('categories an AI would add', () => {
+  const market = item('t-a', 'Fixture Market', {
+    state: 'abstained',
+    newCategory: 'groceries',
+  });
+  const bakery = item('t-b', 'Fixture Bakery', {
+    state: 'abstained',
+    newCategory: 'groceries',
+  });
+  const gym = item('t-c', 'Fixture Gym', {
+    state: 'abstained',
+    newCategory: 'health',
+  });
+
+  it('adds one when asked, with the transactions shown for it and no others', async () => {
+    const queue: ReviewQueue = { items: [market, bakery, gym], undo: null };
+    const calls = serve(queue, {
+      'categorization-add-category': async () => ({ id: 'new-groceries' }),
+      'categorization-approve': async () => {
+        queue.items = [gym];
+        return {
+          batch: 'b',
+          applied: ['t-a', 't-b'],
+          failed: [],
+          saved: [],
+        };
+      },
+    });
+    renderPage();
+    const region = await screen.findByRole('region', {
+      name: 'New categories suggested by AI',
+    });
+    expect(region).toHaveTextContent(
+      /Groceries2 transactions · Fixture Market, Fixture Bakery/,
+    );
+    expect(calls.map(c => c.name)).not.toContain('categorization-add-category');
+
+    await userEvent.click(
+      within(region).getByRole('button', { name: 'Add Groceries' }),
+    );
+    expect(
+      await screen.findByText('Added Groceries and put 2 transactions in it.'),
+    ).toBeInTheDocument();
+    expect(calls).toContainEqual({
+      name: 'categorization-add-category',
+      args: { key: 'groceries' },
+    });
+    expect(calls).toContainEqual({
+      name: 'categorization-approve',
+      args: {
+        items: [
+          { id: 't-a', category: 'new-groceries' },
+          { id: 't-b', category: 'new-groceries' },
+        ],
+      },
+    });
+    expect(
+      screen.queryByRole('button', { name: 'Add Groceries' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Add Health' }),
+    ).toBeInTheDocument();
+  });
+
+  it('categorizes nothing when the category could not be added', async () => {
+    const calls = serve(
+      { items: [market], undo: null },
+      { 'categorization-add-category': async () => ({ error: 'changed' }) },
+    );
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Add Groceries' }),
+    );
+    expect(await screen.findByText(/That did not work/)).toBeInTheDocument();
+    expect(calls.map(c => c.name)).not.toContain('categorization-approve');
+  });
+
+  it('links to the standard set when an AI passed with little to choose from', async () => {
+    serve({ items: [item('t-d', 'Odd', { state: 'abstained' })], undo: null });
+    renderPage();
+    expect(
+      await screen.findByRole('link', { name: 'See the standard categories' }),
+    ).toHaveAttribute('href', '/settings/categories');
+  });
+
+  it.each([
+    ['no AI has passed on anything', 2, 'pending' as const],
+    ['there are enough categories', 8, 'abstained' as const],
+  ])('does not mention few categories when %s', async (_, count, state) => {
+    serve(
+      { items: [item('t-d', 'Odd', { state })], undo: null },
+      {
+        'get-categories': async () => ({
+          grouped: [],
+          list: Array.from({ length: count }, (__, i) => ({
+            id: `c${i}`,
+            name: `Category ${i}`,
+            group: 'g',
+          })),
+        }),
+      },
+    );
+    renderPage();
+    expect(await screen.findByText('1 needs a category')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('link', { name: 'See the standard categories' }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+});
+
 describe('what was categorized automatically', () => {
   const batches = [
     {

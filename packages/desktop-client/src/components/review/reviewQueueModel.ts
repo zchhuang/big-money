@@ -1,4 +1,6 @@
 import type { ReviewQueueItem } from '@actual-app/core/server/categorization/app';
+import { standardCategory } from '@actual-app/core/shared/categorization/standard-set';
+import type { CategoryEntity } from '@actual-app/core/types/models';
 
 /** An amount for a list: always signed, with a real minus (DESIGN.md). */
 export function signedAmount(
@@ -117,4 +119,45 @@ export function planSplit(
       ) &&
       lines.every(line => line.category !== null),
   };
+}
+
+/** A standard category the person does not have, and what would go in it. */
+export type NewCategoryGroup = {
+  key: string;
+  name: string;
+  items: ReviewQueueItem[];
+};
+
+/** What an AI would add, the one with the most transactions first. */
+export function newCategoryGroups(
+  items: readonly ReviewQueueItem[],
+): NewCategoryGroup[] {
+  const groups = new Map<string, NewCategoryGroup>();
+  for (const item of items) {
+    const category =
+      item.newCategory && !hasSuggestion(item)
+        ? standardCategory(item.newCategory)
+        : undefined;
+    if (!category) continue;
+    const { key, name } = category;
+    const group = groups.get(key) ?? { key, name, items: [] };
+    group.items.push(item);
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort((a, b) => b.items.length - a.items.length);
+}
+
+/** With fewer than this to choose from, an AI often finds nothing that fits. */
+const FEW_CATEGORIES = 8;
+
+/** Whether an AI passed on something, with little to choose from. */
+export function hasTooFewCategories(
+  items: readonly ReviewQueueItem[],
+  categories: readonly CategoryEntity[],
+) {
+  const spending = categories.filter(c => !c.is_income && !c.hidden);
+  return (
+    spending.length < FEW_CATEGORIES &&
+    items.some(item => item.state === 'abstained')
+  );
 }

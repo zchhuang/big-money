@@ -1652,6 +1652,18 @@ Names suggested by AI are on `claude/suggest-payee-names`.
 - **Out of reach:** bank sign-ins and records, AI, alerts, backups, settings,
   and the account's email.
 
+### L053 — AI may suggest a new category, only from the standard set
+
+- **Decision (2026-12-16, owner asked for it):** when none of the owner's
+  categories fits, a model may name one of the standard set that the budget
+  lacks. It cannot make up a name.
+- **Why:** the owner wants one short, stable list. Free names would give a new
+  near-duplicate with every model and every run.
+- **Contract:** the app sends the names (`addable`), the server accepts no other,
+  and the category is created only when the person presses Add. Automatic
+  categorizing never creates one. A declined one is kept in this device's
+  review feedback.
+
 ### L052 — A figure the app shows is worked out where a reader can reach it
 
 - **Decision (2026-12-16):** net worth, its movement and make-up, and the budget
