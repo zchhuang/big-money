@@ -375,6 +375,9 @@ export default defineConfig(async ({ mode, command }) => {
         ? undefined
         : VitePWA({
             registerType: 'prompt',
+            // public/site.webmanifest is the app's; a second one, named after
+            // this package, is what a phone's Home Screen would suggest.
+            manifest: false,
             // TODO:  The plugin worker build is currently disabled due to issues with offline support. Fix this
             // strategies: 'injectManifest',
             // srcDir: 'service-worker',

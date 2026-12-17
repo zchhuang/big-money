@@ -8,15 +8,21 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import { collectionThrough } from '@actual-app/core/shared/account-collections';
-import type { BankConnectionEntity } from '@actual-app/core/types/models';
+import type {
+  BankConnectionEntity,
+  FinancialAccountListEntity,
+} from '@actual-app/core/types/models';
 import { useQuery } from '@tanstack/react-query';
 
 import { accountQueries } from '#accounts';
 
+import { accountsToAdd, possibleMatches } from './accountsToAdd';
+import { AddToBudgetNotice } from './AddToBudgetNotice';
 import { BankAccountMappings } from './BankAccountMappings';
 import { BankConnectionRow } from './BankConnectionRow';
 import { describeError } from './connectionStatus';
 import { ConnectionsUnavailable } from './ConnectionsUnavailable';
+import { useAddToBudget } from './useAddToBudget';
 import { reopenSignIn, useBankConnections } from './useBankConnections';
 import { useFinancialAccounts } from './useFinancialAccounts';
 
@@ -70,7 +76,10 @@ export function BankConnections({
       ),
     ].join('|'),
   );
-  const { data: budgetAccounts = [] } = useQuery(accountQueries.listActive());
+  const { data: budgetAccounts = [], isPlaceholderData } = useQuery(
+    accountQueries.listActive(),
+  );
+  const { runs, add } = useAddToBudget(financial.addNew);
   const { isNarrowWidth } = useResponsive();
   const size = isNarrowWidth ? 'extra-large' : undefined;
   const [now, setNow] = useState(() => Date.now());
@@ -81,6 +90,28 @@ export function BankConnections({
 
   if (loading) return null;
 
+  function isInBudget(account: FinancialAccountListEntity) {
+    // Only open budget accounts count: one mapped to an account closed or
+    // deleted since imports nothing.
+    return budgetAccounts.some(
+      budgetAccount => budgetAccount.id === account.actualAccountId,
+    );
+  }
+
+  // A connection that brings nothing to this budget yet takes the page's one
+  // primary button, so connecting a bank leads on to seeing it. Where some
+  // of its accounts are in, the rest may be left out on purpose.
+  const firstUnused = !financial.available
+    ? undefined
+    : connections.find(({ provider, connectionId }) => {
+        const accounts = financial.forConnection(provider, connectionId);
+        return (
+          !accounts.some(isInBudget) &&
+          accountsToAdd(accounts, provider, connectionId).length > 0
+        );
+      });
+  const addIsPrimary = firstUnused !== undefined && link.status !== 'waiting';
+
   // Where its bank accounts go, when the budget can map them at all.
   function accountsOf(connection: BankConnectionEntity) {
     if (!financial.available) return {};
@@ -88,17 +119,17 @@ export function BankConnections({
       connection.provider,
       connection.connectionId,
     );
+    const waiting = accountsToAdd(
+      accounts,
+      connection.provider,
+      connection.connectionId,
+    );
+    const run = runs[connection.connectionId] ?? null;
     const name = connection.institution.name ?? t('this bank');
     return {
       accountSummary: {
         total: accounts.length,
-        // Only open budget accounts count: one mapped to an account closed
-        // or deleted since imports nothing.
-        inBudget: accounts.filter(account =>
-          budgetAccounts.some(
-            budgetAccount => budgetAccount.id === account.actualAccountId,
-          ),
-        ).length,
+        inBudget: accounts.filter(isInBudget).length,
         missing: accounts.filter(
           account =>
             collectionThrough(
@@ -108,6 +139,33 @@ export function BankConnections({
             )?.missing === true,
         ).length,
       },
+      addToBudget:
+        waiting.length > 0 || run
+          ? (openAccounts: () => void) => (
+              <AddToBudgetNotice
+                connectionName={name}
+                waiting={waiting.map(account => account.name)}
+                possibleMatches={possibleMatches(
+                  waiting,
+                  financial.accounts,
+                  budgetAccounts,
+                ).map(account => account.name)}
+                isPrimary={
+                  addIsPrimary &&
+                  connection.connectionId === firstUnused?.connectionId
+                }
+                // Not before the budget's accounts are known: one of them
+                // may be this account.
+                isDisabled={
+                  isPlaceholderData ||
+                  waiting.some(account => financial.saving.includes(account.id))
+                }
+                run={run}
+                onAdd={() => void add(connection.connectionId, waiting)}
+                onChooseExisting={openAccounts}
+              />
+            )
+          : undefined,
       accountsPanel: (
         <BankAccountMappings
           connectionName={name}
@@ -166,7 +224,7 @@ export function BankConnections({
         {available && (
           <Button
             size={size}
-            variant="primary"
+            variant={addIsPrimary ? 'normal' : 'primary'}
             isDisabled={isLinking}
             onPress={() => connect()}
           >

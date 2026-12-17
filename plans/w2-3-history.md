@@ -76,6 +76,8 @@ the user may revisit.
    so it needs no preview.
    Trade-off: one more step on every new mapping. Rejected: an optional
    preview, which the user would skip exactly when it matters.
+   Changed 2026-12-17 (L055): "Add to budget" on a connection's row makes a
+   new, empty budget account without the preview, as nothing can overlap there.
 3. **Where the held list lives** (slice 2)
    Decision: in Review, as a section beside Transfers and Refunds.
    Trade-off: held rows are not shown on the account page. The balance

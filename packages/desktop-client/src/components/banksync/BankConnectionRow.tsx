@@ -41,6 +41,11 @@ type BankConnectionRowProps = {
   onDisconnect: () => void;
   /** How many of its bank accounts go to this budget; absent: none shown. */
   accountSummary?: { total: number; inBudget: number; missing: number };
+  /**
+   * The accounts not in this budget yet and the button that adds them. Given
+   * a way to open the accounts, where an existing one is chosen.
+   */
+  addToBudget?: (openAccounts: () => void) => ReactNode;
   /** Where its bank accounts go, shown under the row when opened. */
   accountsPanel?: ReactNode;
   /** Open the accounts at once, as after connecting a new bank. */
@@ -63,6 +68,7 @@ export function BankConnectionRow({
   isAddingInvestments = false,
   onDisconnect,
   accountSummary,
+  addToBudget,
   accountsPanel,
   showAccounts = false,
   isTarget = false,
@@ -78,6 +84,11 @@ export function BankConnectionRow({
   useEffect(() => {
     if (showAccounts) setAccountsOpen(true);
   }, [showAccounts]);
+  const accountsButton = useRef<HTMLButtonElement>(null);
+  function openAccounts() {
+    setAccountsOpen(true);
+    accountsButton.current?.focus();
+  }
   // Touch-primary on phone: DESIGN.md asks for 40px targets there.
   const { isNarrowWidth } = useResponsive();
   const size = isNarrowWidth ? 'extra-large' : undefined;
@@ -141,6 +152,7 @@ export function BankConnectionRow({
         )}
         {accountSummary && (
           <Button
+            ref={accountsButton}
             variant="bare"
             size={size}
             aria-expanded={accountsOpen}
@@ -296,6 +308,7 @@ export function BankConnectionRow({
           </>
         )}
       </View>
+      {addToBudget?.(openAccounts)}
       {accountsOpen && accountsPanel}
     </View>
   );

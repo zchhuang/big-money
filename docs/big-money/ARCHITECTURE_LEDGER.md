@@ -1771,3 +1771,18 @@ Names suggested by AI are on `claude/suggest-payee-names`.
 - **Contract:** only an unreachable server is retried. An answer that refuses
   (signed out, reset, wrong key) is never retried, as trying again cannot help.
   An edit's own sync takes the place of a waiting retry.
+
+### L055 — "Add to budget" maps new accounts without a preview
+
+- **Decision (2026-12-17, owner approved the design):** one press on a
+  connection's row makes a budget account for each of its bank accounts that
+  go nowhere, and brings 90 days of transactions in at once.
+- **Changes W2.3 decision 2** ([plan](../../plans/w2-3-history.md)), which put a
+  preview before every first mapping. The preview guards rows already in the
+  budget account, and an account made by the press has none. Choosing in the
+  Accounts list, an existing account or a new one, still previews.
+- **Contract:** the press asks first whenever the budget may already hold the
+  account, and never adds one the server says was linked again. It only ever
+  makes new accounts, from a start date, never all history.
+- **Consequence:** a bank sync reads which accounts exist and are mapped when it
+  runs, not from the screen, so an account made a moment ago is included.

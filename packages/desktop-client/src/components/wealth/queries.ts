@@ -17,6 +17,8 @@ import { queryOptions } from '@tanstack/react-query';
 
 import { aqlQuery } from '#queries/aqlQuery';
 
+import { WEALTH_KEY } from './wealthKey';
+
 /**
  * One of the server's answers: what it said, `none` when nothing serves it,
  * or why it failed, with the last answer this session had, if any.
@@ -54,7 +56,7 @@ const reader: LedgerReader = {
 };
 
 export const wealthQueries = {
-  all: () => ['wealth'],
+  all: () => WEALTH_KEY,
   ledgers: () => [...wealthQueries.all(), 'ledger'],
   ledger: (accountIds: ReadonlyArray<AccountEntity['id']>) =>
     queryOptions<WealthLedger>({

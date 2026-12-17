@@ -534,8 +534,8 @@ L009) that the `connectors.refresh` background job runs.
 Settings → Connections (`/connections`, `/settings/connections`, and the
 phone Connections page) is the only place accounts are connected: Plaid is the
 only provider (decision of 2026-12-14). It shows DESIGN.md's Source Health
-component with one primary "Connect an account" button, which opens Plaid
-Link. Old `/bank-sync` and `/settings/bank-sync` addresses redirect there,
+component with a "Connect an account" button, which opens Plaid Link and is the
+primary one unless a connection waits to be added (below). Old `/bank-sync` and `/settings/bank-sync` addresses redirect there,
 keeping their query.
 
 - **No Plaid keys:** when the server answers `plaid-not-configured`, the page
@@ -611,6 +611,26 @@ keeping their query.
   bank again there, and removals made while it was unmapped never delete
   them (see FINANCIAL_DATA.md, mapping again). Only transactions not imported
   before go to the new account. If the second step fails, the previous mapping is restored.
+- **Add to budget** (L055): while a connection has bank accounts that go
+  nowhere in this budget, its row names them and offers one press that adds
+  them all.
+  - It makes a budget account for each, as "New account" does, from 90 days
+    back, and runs `financial-sync` at once. One refused account does not stop
+    the others: the row lists what was added, with how many transactions, and
+    what was not, with the reason.
+  - It leaves out a bank account linked again (`looksLike`), whose note is in
+    the Accounts list, and one the last refresh left out.
+  - It asks first when the budget has an open account that no bank account
+    fills, or one whose bank account this may be linked again from
+    (`maybeSameAs`): choose the account in the Accounts list, or add it as new.
+  - While another bank sync runs it waits, for up to two minutes, and then says
+    the transactions come with the next refresh.
+  - A bank just connected may send its transactions seconds later, so the app
+    looks again after 15, 45 and 120 seconds, also when the page is left, and
+    stops when the budget is closed.
+  - It is the page's primary button, in place of "Connect an account", on the
+    first connection with nothing in this budget. Elsewhere it is Normal, since
+    an account left out beside others may be left out on purpose.
 - **The wait:** the app asks the server to complete the session every 3
   seconds until the session's expiration, through `plaid-link-pending`. A
   failed request or a Plaid failure doubles the wait (up to a minute) and

@@ -637,6 +637,13 @@ covers and how it is collected, and a 12px status at the right. Healthy is
 last-success time and a Normal "Reconnect" button on the row itself. On phone, a
 failing source becomes a bordered alert above the review queue.
 
+A bank connection with accounts not in the budget names them under its row,
+with "Add to budget" right after the words, not at the far edge. The button is
+the view's Primary on the first connection that brings nothing to the budget
+yet, and "Connect an account" is Normal meanwhile; on any other row it is
+Normal. Its question ("already in this budget?") and its result replace the
+line in place, in Chalk; a refused account is in Outflow with the reason.
+
 ### Signature Component: The Review Queue
 
 The core surface of the app. Rows on 1px Line rules: date in Chalk Dim,
