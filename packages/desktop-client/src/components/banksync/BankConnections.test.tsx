@@ -1,3 +1,5 @@
+import { MemoryRouter } from 'react-router';
+
 import { send } from '@actual-app/core/platform/client/connection';
 import type {
   BankConnectionEntity,
@@ -97,9 +99,11 @@ function renderSection(store = createTestAppStore()) {
   const queryClient = createTestQueryClient();
   queryClient.setQueryData(accountQueries.lists(), budgetAccounts);
   return render(
-    <TestProviders store={store} queryClient={queryClient}>
-      <BankConnections />
-    </TestProviders>,
+    <MemoryRouter>
+      <TestProviders store={store} queryClient={queryClient}>
+        <BankConnections />
+      </TestProviders>
+    </MemoryRouter>,
   );
 }
 // The tab opened inside the click; its address is set once Link starts.
@@ -605,9 +609,11 @@ describe('BankConnections', () => {
     const queryClient = createTestQueryClient();
     queryClient.setQueryData(accountQueries.lists(), budgetAccounts);
     render(
-      <TestProviders queryClient={queryClient}>
-        <BankConnections focusConnection="conn-b" />
-      </TestProviders>,
+      <MemoryRouter>
+        <TestProviders queryClient={queryClient}>
+          <BankConnections focusConnection="conn-b" />
+        </TestProviders>
+      </MemoryRouter>,
     );
     await screen.findByText('Fixture Card Co');
     const target = screen
@@ -649,10 +655,12 @@ describe('BankConnections', () => {
     const queryClient = createTestQueryClient();
     queryClient.setQueryData(accountQueries.lists(), budgetAccounts);
     render(
-      <TestProviders queryClient={queryClient}>
-        <UnreadCount />
-        <BankConnections />
-      </TestProviders>,
+      <MemoryRouter>
+        <TestProviders queryClient={queryClient}>
+          <UnreadCount />
+          <BankConnections />
+        </TestProviders>
+      </MemoryRouter>,
     );
     await screen.findByText('Fixture Credit Union');
     expect(screen.queryByText(/unread/)).not.toBeInTheDocument();

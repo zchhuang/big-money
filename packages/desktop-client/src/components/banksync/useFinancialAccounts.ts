@@ -12,6 +12,8 @@ import type {
 import { useQueryClient } from '@tanstack/react-query';
 
 import { accountQueries } from '#accounts';
+import { WEALTH_KEY } from '#components/wealth/wealthKey';
+import { financialQueries } from '#financial/queries';
 
 // Where a bank account's rows go in this budget.
 export type MappingChoice =
@@ -24,6 +26,8 @@ export type ConfirmedPreview = {
   previewRevision: string;
   adopt: Adoption[];
 };
+
+type SaveResult = { data: FinancialAccountEntity | null } | { error: string };
 
 // A request that throws (the app's server failed, say) answers like one that
 // was refused.
@@ -137,6 +141,32 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
     // A second choice while one is saving would start from a mapping that
     // is about to change.
     if (inFlight.current.has(account.id)) return null;
+    const result = await save(account, choice, importStartDate, confirmed);
+    return 'error' in result ? result.error : null;
+  }
+
+  /**
+   * Sends an account not in the budget to a new budget account, without the
+   * preview: a new account holds nothing its rows could overlap (L055).
+   * Returns the budget account it made, or why it made none.
+   */
+  async function addNew(
+    account: FinancialAccountEntity,
+    importStartDate: string,
+  ): Promise<{ actualAccountId: string } | { error: string }> {
+    if (inFlight.current.has(account.id)) return { error: 'request-failed' };
+    const result = await save(account, { kind: 'new' }, importStartDate);
+    if ('error' in result) return result;
+    const actualAccountId = result.data?.actualAccountId;
+    return actualAccountId ? { actualAccountId } : { error: 'request-failed' };
+  }
+
+  async function save(
+    account: FinancialAccountEntity,
+    choice: MappingChoice,
+    importStartDate: string | null,
+    confirmed?: ConfirmedPreview,
+  ): Promise<SaveResult> {
     inFlight.current.add(account.id);
     setSaving(previous => [...previous, account.id]);
     setErrors(previous =>
@@ -144,22 +174,28 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
         Object.entries(previous).filter(([id]) => id !== account.id),
       ),
     );
-    let error: string | null = null;
+    let result: SaveResult;
     try {
-      error = await apply(account, choice, importStartDate, confirmed);
-      if (error) {
-        const failed = error;
+      result = await apply(account, choice, importStartDate, confirmed);
+      if ('error' in result) {
+        const failed = result.error;
         setErrors(previous => ({ ...previous, [account.id]: failed }));
       }
     } finally {
       inFlight.current.delete(account.id);
       setSaving(previous => previous.filter(id => id !== account.id));
     }
+    // Bank sync and the automatic updates read which accounts are mapped
+    // from here, and would keep an answer from before the change.
+    void queryClient.invalidateQueries({
+      queryKey: financialQueries.accounts().queryKey,
+    });
+    void queryClient.invalidateQueries({ queryKey: WEALTH_KEY });
     await load();
-    return error;
+    return result;
   }
 
-  // The change itself; returns the reason it failed, if it did. A move is
+  // The change itself: the account after it, or why it failed. A move is
   // one request (`moveFrom`), which the server makes atomically, so a
   // refused move leaves the account importing where it was.
   async function apply(
@@ -167,14 +203,11 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
     choice: MappingChoice,
     importStartDate: string | null,
     confirmed?: ConfirmedPreview,
-  ): Promise<string | null> {
+  ): Promise<SaveResult> {
     const current = account.actualAccountId;
     if (choice.kind === 'none') {
-      if (!current) return null;
-      const result = await settled(
-        send('financial-account-unmap', { id: account.id }),
-      );
-      return 'error' in result ? result.error : null;
+      if (!current) return { data: null };
+      return settled(send('financial-account-unmap', { id: account.id }));
     }
     const keeps = choice.kind === 'account' && choice.accountId === current;
     const move = current && !keeps ? { moveFrom: current } : {};
@@ -203,13 +236,13 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
             ...distinctFlag(account),
           }),
     );
-    if ('error' in result) return result.error;
+    if ('error' in result) return result;
     if (choice.kind === 'new') {
       await queryClient.invalidateQueries({
         queryKey: accountQueries.lists(),
       });
     }
-    return null;
+    return result;
   }
 
   return {
@@ -222,6 +255,7 @@ export function useFinancialAccounts(reloadKey: unknown = null) {
     forConnection,
     preview,
     choose,
+    addNew,
     load,
   };
 }

@@ -11,7 +11,6 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { HistoryPreview } from '@actual-app/core/server/financial-sync/history-preview';
-import * as monthUtils from '@actual-app/core/shared/months';
 import type {
   AccountEntity,
   FinancialAccountEntity,
@@ -20,6 +19,7 @@ import type {
 import { Checkbox } from '#components/forms';
 
 import { describeError } from './connectionStatus';
+import { defaultStartDate } from './defaultStartDate';
 import { MappingPreviewPanel } from './MappingPreviewPanel';
 import type { ConfirmedPreview, MappingChoice } from './useFinancialAccounts';
 
@@ -63,12 +63,6 @@ type BankAccountMappingRowProps = {
 
 const NONE = 'none';
 const CALENDAR_DAY = /^\d{4}-\d{2}-\d{2}$/;
-// How far back a new mapping starts unless the person chooses (PLAID.md).
-const DEFAULT_START_DAYS = 90;
-
-function defaultStartDate() {
-  return monthUtils.subDays(monthUtils.currentDay(), DEFAULT_START_DAYS);
-}
 const NEW = 'new';
 
 function choiceValue(account: FinancialAccountEntity) {
