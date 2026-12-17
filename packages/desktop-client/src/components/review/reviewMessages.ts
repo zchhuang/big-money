@@ -1,6 +1,8 @@
 import type { ReviewQueueItem } from '@actual-app/core/server/categorization/app';
 import type { TFunction } from 'i18next';
 
+import { whyLeft } from './reviewQueueModel';
+import type { LeftReason } from './reviewQueueModel';
 import type { ReviewOutcome, ReviewProblem } from './useReviewQueue';
 
 /** What went wrong, and what to do about it, in the person's language. */
@@ -137,63 +139,92 @@ function describeAuto(
       : count === 1
         ? t('Categorized 1 transaction.')
         : t('Categorized {{count}} transactions.', { count });
-  if (left === 0) return done;
-  // When the AI stopped, the line about that gives the reason.
-  const rest = isAiStopped
-    ? left === 1
+  if (left.length === 0) return done;
+  const rest =
+    left.length === 1
       ? t('1 still needs a category.')
-      : t('{{count}} still need a category.', { count: left })
-    : left === 1
-      ? t(
-          '1 has no suggestion, so choose its category yourself. AI leaves out what Settings does not let it see and anything it is unsure about.',
-        )
-      : t(
-          '{{count}} have no suggestion, so choose those yourself. AI leaves out what Settings does not let it see and anything it is unsure about.',
-          { count: left },
-        );
-  return done ? `${done} ${rest}` : rest;
+      : t('{{count}} still need a category.', { count: left.length });
+  // When the AI stopped, the line about that gives the reason.
+  const why = isAiStopped ? '' : describeLeft(t, left);
+  return [done, rest, why].filter(Boolean).join(' ');
 }
 
-/** A derived row (an opening, a fee) has a second colon: AI never sees it. */
-const LINKED_BANK_ROW = /^big-money:[^:]+$/;
+/** What each left row waits for, the ones a person can settle fastest first. */
+function describeLeft(t: TFunction, left: LeftReason[]): string {
+  const of = (reason: LeftReason) => left.filter(r => r === reason).length;
+  const say: [number, (count: number) => string][] = [
+    [
+      of('new-category'),
+      count =>
+        t('None of your categories fits, so add one in Review: {{count}}.', {
+          count,
+        }),
+    ],
+    [of('unsure'), count => t('AI was not sure: {{count}}.', { count })],
+    [
+      of('no-answer'),
+      count =>
+        t('AI gave no usable answer, so try again later: {{count}}.', {
+          count,
+        }),
+    ],
+    [
+      of('not-asked'),
+      count =>
+        t(
+          'AI was not asked, as Settings or the bank record rules it out: {{count}}.',
+          { count },
+        ),
+    ],
+    [
+      of('not-bank'),
+      count =>
+        t('Not from a linked bank, so AI does not see them: {{count}}.', {
+          count,
+        }),
+    ],
+    [
+      of('dismissed'),
+      count => t('You dismissed the suggestion: {{count}}.', { count }),
+    ],
+  ];
+  return say
+    .filter(([count]) => count > 0)
+    .map(([count, text]) => text(count))
+    .join(' ');
+}
 
 /** Whether the server kept the AI from being asked, which Settings can change. */
 export function isWithheldFromAi({
   importedId,
   state,
 }: Pick<ReviewQueueItem, 'importedId' | 'state'>) {
-  return LINKED_BANK_ROW.test(importedId ?? '') && state === 'pending';
+  return whyLeft({ importedId, state }) === 'not-asked';
 }
 
 /** Why Categorize left this row as it was, when the AI itself was working. */
 export function describeNoSuggestion(
   t: TFunction,
-  {
-    importedId,
-    state,
-    newCategory,
-  }: Pick<ReviewQueueItem, 'importedId' | 'state' | 'newCategory'>,
+  item: Parameters<typeof whyLeft>[0],
 ): string {
-  if (newCategory) {
-    return t(
-      'Not categorized: none of your categories fits. AI suggests adding one, above the list.',
-    );
-  }
-  if (!LINKED_BANK_ROW.test(importedId ?? '')) {
-    return t(
-      'Not categorized: AI only looks at transactions from a linked bank. Choose a category yourself.',
-    );
-  }
-  switch (state) {
-    case 'abstained':
+  switch (whyLeft(item)) {
+    case 'new-category':
+      return t(
+        'Not categorized: none of your categories fits. AI suggests adding one, above the list.',
+      );
+    case 'not-bank':
+      return t(
+        'Not categorized: AI only looks at transactions from a linked bank. Choose a category yourself.',
+      );
+    case 'unsure':
       return t(
         'Not categorized: AI was not sure about this one. Choose a category yourself.',
       );
-    case 'rejected':
+    case 'dismissed':
       return t(
         'Not categorized: you dismissed the suggestion for this one. Choose a category yourself.',
       );
-    case 'retry':
+    case 'no-answer':
       return t(
         'Not categorized: AI gave no usable answer. Try again later, or choose a category yourself.',
       );

@@ -35,8 +35,8 @@ header's primary button) go one step further: they ask the AI about the rows
 that have no suggestion, then apply every suggestion at once, without showing
 it first (L040). What they change is one batch, so one Undo takes it back.
 Only rows on screen at the press are touched, the queue works meanwhile, and a
-choice made by hand meanwhile stands. The message says how many are left and
-why, and after Categorize the row itself says why it was left. With AI off, only suggestions from corrections are applied. Leaving Review
+choice made by hand meanwhile stands. The message counts what is left
+by reason (no category fits, the AI was not sure, not asked, and so on), and after Categorize the row itself says why it was left. With AI off, only suggestions from corrections are applied. Leaving Review
 before the answer comes changes nothing.
 
 - **Suggestions** are the CLI's correction suggestions: two consistent

@@ -17,7 +17,12 @@ vi.mock('@actual-app/core/platform/client/connection', async () => ({
 
 let store: AppStore;
 const calls: { name: string; args: unknown }[] = [];
-let queue: { id: string; parentId: string | null }[];
+let queue: {
+  id: string;
+  parentId: string | null;
+  importedId?: string;
+  state?: string;
+}[];
 let passes: { changed: number; hasMore: boolean; stopped: unknown }[];
 let applied: { count: number; left: number };
 
@@ -81,6 +86,23 @@ describe('useCategorizeTransactions', () => {
     );
     expect(named('categorization-ask-ai')).toEqual([]);
     expect(notes()[0].message).toMatch(/^Nothing to categorize/);
+  });
+
+  it('says why each one it could not categorize was left', async () => {
+    const importedId = 'big-money:x';
+    queue = [
+      { id: 'a', parentId: null, importedId, state: 'abstained' },
+      { id: 'b', parentId: null, importedId, state: 'pending' },
+      { id: 'other', parentId: null, importedId, state: 'retry' },
+    ];
+    applied = { count: 0, left: 2 };
+    const { result } = render();
+    await act(() =>
+      result.current.categorize({ ids: ['a', 'b'], onSuccess: vi.fn() }),
+    );
+    expect(notes()[0].message).toBe(
+      '2 still need a category. AI was not sure: 1. AI was not asked, as Settings or the bank record rules it out: 1.',
+    );
   });
 
   it('points to Settings when AI is off', async () => {
