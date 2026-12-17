@@ -117,6 +117,15 @@ export function useSearchDestinations(): SearchDestinations {
       Icon: details.budget.Icon,
     },
     {
+      id: 'suggested-budget',
+      name: t('Suggested budget'),
+      keywords: words(
+        t('budget from spending, generate a budget, baseline, starter budget'),
+      ),
+      path: '/budget/suggest',
+      Icon: details.budget.Icon,
+    },
+    {
       id: 'uncategorized',
       name: t('Uncategorized transactions'),
       keywords: words(t('no category, missing category')),

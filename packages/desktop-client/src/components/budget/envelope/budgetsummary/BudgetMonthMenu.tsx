@@ -8,6 +8,8 @@ import type { MenuItemObject } from '@actual-app/components/menu';
 import { useFeatureFlag } from '#hooks/useFeatureFlag';
 
 export type BudgetMonthMenuActions = {
+  /** Opens the suggestions; left out where they cannot be shown. */
+  onSuggestFromSpending?: () => void;
   onCopyLastMonthBudget: () => void;
   onSetBudgetsToZero: () => void;
   onSetMonthsAverage: (numberOfMonths: number) => void;
@@ -18,6 +20,7 @@ export type BudgetMonthMenuActions = {
 };
 
 export function useBudgetMonthMenu({
+  onSuggestFromSpending,
   onCopyLastMonthBudget,
   onSetBudgetsToZero,
   onSetMonthsAverage,
@@ -31,6 +34,9 @@ export function useBudgetMonthMenu({
 
   const onMenuSelect = (name: string) => {
     switch (name) {
+      case 'suggest':
+        onSuggestFromSpending?.();
+        break;
       case 'copy-last':
         onCopyLastMonthBudget();
         break;
@@ -64,6 +70,9 @@ export function useBudgetMonthMenu({
   };
 
   const items: MenuItemObject<string>[] = [
+    ...(onSuggestFromSpending
+      ? [{ name: 'suggest', text: t('Suggest from my spending') }]
+      : []),
     { name: 'copy-last', text: t("Copy last month's budget") },
     { name: 'set-zero', text: t('Set budgets to zero') },
     {
@@ -110,6 +119,7 @@ type BudgetMonthMenuProps = Omit<
   BudgetMonthMenuActions;
 
 export function BudgetMonthMenu({
+  onSuggestFromSpending,
   onCopyLastMonthBudget,
   onSetBudgetsToZero,
   onSetMonthsAverage,
@@ -120,6 +130,7 @@ export function BudgetMonthMenu({
   ...props
 }: BudgetMonthMenuProps) {
   const { items, onMenuSelect } = useBudgetMonthMenu({
+    onSuggestFromSpending,
     onCopyLastMonthBudget,
     onSetBudgetsToZero,
     onSetMonthsAverage,

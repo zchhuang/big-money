@@ -11,6 +11,7 @@ import type { BudgetType } from '@actual-app/core/shared/budget-over-time';
 import { BudgetMonthMenu as EnvelopeMonthMenu } from '#components/budget/envelope/budgetsummary/BudgetMonthMenu';
 import { BudgetMonthMenu as TrackingMonthMenu } from '#components/budget/tracking/budgetsummary/BudgetMonthMenu';
 import { useMonthActions } from '#components/budget/useMonthActions';
+import { useNavigate } from '#hooks/useNavigate';
 
 type FillMonthButtonProps = {
   budgetType: BudgetType;
@@ -18,7 +19,7 @@ type FillMonthButtonProps = {
   onBudgetAction: (month: string, action: string, arg?: unknown) => void;
 };
 
-/** Budget the whole month at once: copy, averages, templates, or zero. */
+/** Budget the whole month at once: suggestions, copy, averages or zero. */
 export function FillMonthButton({
   budgetType,
   month,
@@ -27,11 +28,16 @@ export function FillMonthButton({
   const { isNarrowWidth } = useResponsive();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [isOpen, setIsOpen] = useState(false);
-  const { onEndOfMonthCleanup, ...actions } = useMonthActions({
+  const navigate = useNavigate();
+  const { onEndOfMonthCleanup, ...fillActions } = useMonthActions({
     month,
     onBudgetAction,
     onClose: () => setIsOpen(false),
   });
+  const actions = {
+    ...fillActions,
+    onSuggestFromSpending: () => void navigate('/budget/suggest'),
+  };
   return (
     <>
       <Button

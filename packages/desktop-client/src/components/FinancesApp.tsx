@@ -36,6 +36,7 @@ import { AddToBudgetProvider } from './banksync/AddToBudgetProvider';
 import { ConnectionsRedirect } from './banksync/ConnectionsRedirect';
 import { BankSyncStatus } from './BankSyncStatus';
 import { BudgetOverTimePage } from './budget/overTime/BudgetOverTimePage';
+import { SuggestedBudgetPage } from './budget/suggest/SuggestedBudgetPage';
 import { CommandBar } from './CommandBar';
 import { ContextMenu } from './ContextMenu';
 import { EnableBankingCallback } from './EnableBankingCallback';
@@ -352,6 +353,18 @@ export function FinancesApp() {
                               resetKeys={[location.pathname]}
                             >
                               <BudgetOverTimePage />
+                            </ErrorBoundary>
+                          }
+                        />
+
+                        <Route
+                          path="/budget/suggest"
+                          element={
+                            <ErrorBoundary
+                              FallbackComponent={FeatureErrorFallback}
+                              resetKeys={[location.pathname]}
+                            >
+                              <SuggestedBudgetPage />
                             </ErrorBoundary>
                           }
                         />

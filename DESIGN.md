@@ -569,6 +569,30 @@ Under the line, beside the months. It took the place of the group panels and the
   is named under the list.
 - **Hidden groups** have a row of their own, so the rows add up to the total.
 
+### Suggested Budget
+
+`/budget/suggest` (`components/budget/suggest/`), opened from "Fill the month".
+
+- **The answer first:** "A usual month costs you about X", then what it rests on,
+  what the budget comes to, and what that leaves of the usual income. With too
+  little history the sentence says that instead.
+- **Months:** one column each in `chartSeries1`. A month not covered from its
+  first day is hatched, the running one a dashed outline. What was left out, or
+  spread over months, stands hollow on top. A dashed line is the budget.
+- **What this is based on** lists what was left out and what is missing. Only
+  what the person can act on is in the warning color, with its link.
+- **Rows:** a tick, the category with its reason in one line, and the amount as a
+  field. Ticks are in the text color here, so the one gold thing is the button
+  that applies. Typing an amount ticks its row. A category that has a budget
+  starts unticked and says what it has.
+- **A category's details** stand beside the list, or under the row on a phone:
+  what a usual month is in a sentence, its months over a quiet band for the usual
+  range, then each month that was out of line with the purchases behind it and
+  "Leave it out / Count it". Beside the list, the first category with something
+  out of line is open from the start.
+- **The bar at the foot** stays in view with the total and "Budget N categories".
+  On a phone it stands where the tabs are elsewhere.
+
 ### Budget Over Time
 
 Beside "Where it went", seven months of all spending.
