@@ -1,4 +1,4 @@
-import React, { useEffect, useEffectEvent, useRef } from 'react';
+import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useTranslation } from 'react-i18next';
@@ -20,6 +20,7 @@ import { useMetaThemeColor } from '#hooks/useMetaThemeColor';
 import { useNavigate } from '#hooks/useNavigate';
 import { useNewsNotification } from '#hooks/useNewsNotification';
 import { ScrollProvider } from '#hooks/useScrollListener';
+import { useTidyPayeeNames } from '#hooks/useTidyPayeeNames';
 import { addNotification } from '#notifications/notificationsSlice';
 import { useDispatch, useSelector } from '#redux';
 
@@ -137,11 +138,15 @@ export function FinancesApp() {
   useAutomaticBankSync();
   useNewsNotification();
 
+  const [hasSynced, setHasSynced] = useState(false);
+  useTidyPayeeNames({ isUpToDate: hasSynced });
+
   const init = useEffectEvent(() => {
     // Wait a little bit to make sure the sync button will get the
     // sync start event. This can be improved later.
     setTimeout(async () => {
-      await dispatch(sync());
+      const { error } = await dispatch(sync()).unwrap();
+      if (!error) setHasSynced(true);
     }, 100);
 
     async function run() {

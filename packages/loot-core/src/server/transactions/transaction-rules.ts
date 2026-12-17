@@ -943,6 +943,19 @@ export function getRenameRuleNames(): Array<{ name: string; payeeId: string }> {
   );
 }
 
+/** Payees that any rule gives to transactions, however it finds them. */
+export function getPayeesSetByRules(): Set<string> {
+  return new Set(
+    getRules().flatMap(rule =>
+      rule.actions.flatMap(action =>
+        action.op === 'set' && action.field === 'payee' && action.value
+          ? [String(action.value)]
+          : [],
+      ),
+    ),
+  );
+}
+
 /**
  * After payees merged, keeps one automatic "payee is X, set the category" rule
  * for the one that is left: its own, else the first of the others. Rules with

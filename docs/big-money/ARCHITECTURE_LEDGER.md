@@ -1612,7 +1612,8 @@ Names suggested by AI are on `claude/suggest-payee-names`.
   and phone numbers, and order codes. Cities stay, and so does any name where
   the number may be all that tells two payees apart: checks, transfers,
   accounts, loans and payment apps.
-- **Existing payees keep their names.** `imported_payee` keeps the bank's.
+- **Existing payees** are tidied too since L056. `imported_payee` keeps the
+  bank's name.
 - **Names the rules cannot work out** (2026-12-16, owner) are suggested by AI
   when asked, and applied as L045 renames once accepted
   ([INFERENCE.md](INFERENCE.md#what-suggest-names-sends)).
@@ -1625,6 +1626,29 @@ Names suggested by AI are on `claude/suggest-payee-names`.
   API are not tidied, but do find a renamed payee.
 - **Category rules:** after a merge one automatic "payee is X, set the category"
   rule is left: that of the payee merged into, else the first of the others.
+
+### L056 — Payees that were there already are tidied too
+
+**Status:** implemented on `claude/payee-names-rename-all-fb2c69` (2026-12-17,
+W3). Amends L046, which left existing payees alone.
+
+- **Why:** the owner expected names to be tidied without asking. L046 covered
+  only payees made after it, and Suggest names asks nothing until pressed.
+- **When** (`server/payees/automatic-names.ts`): once the budget has synced on
+  opening, and when the setting is turned on. After the sync, or an old name
+  here would replace one given on another device. A read-only key does nothing.
+- **Never renamed unasked:** a payee whose name is not what the bank sent, one
+  that a rule sets, one dismissed, and one whose tidy name another payee has or
+  would get. The last would join two payees, so it takes a press of Rename all.
+- **No rename rule is made.** Imports find a tidied payee as they do a new one,
+  and a rule would say that the owner named it, so AI would never be asked.
+- **Undo:** each run is a synced preference (`tidied-payees:<run>`). The Payees
+  page takes back, for 30 days, what still has the tidy name. A payee in any run
+  is not tidied again, so what was undone stays so.
+- **Rename all** asks AI, uses every name, tidies the rest if the setting is on,
+  and joins payees that share a name, in one Undo.
+- **Not chosen:** asking AI in the background. It would send names without a
+  press; that is the owner's to decide.
 
 ### L051 — An assistant reads with a key the server holds to reading
 

@@ -68,27 +68,27 @@ test.describe('Payees', () => {
     ).toBeVisible();
   });
 
-  test('gives every store one tidy payee, found by the bank name after a rename', async () => {
-    // Each row gets its own amount, or an import would match an earlier one.
-    let imported = 0;
-    async function importPayees(...names: string[]) {
-      const fileChooserPromise = page.waitForEvent('filechooser');
-      await page.getByRole('button', { name: 'Import', exact: true }).click();
-      const lines = names.map(name => `2016-12-05,${name},-${++imported}.00`);
-      await (
-        await fileChooserPromise
-      ).setFiles({
-        name: 'card.csv',
-        mimeType: 'text/csv',
-        buffer: Buffer.from(['Date,Payee,Amount', ...lines, ''].join('\n')),
-      });
-      const importButton = page.getByRole('button', {
-        name: /Import \d+ transactions?/,
-      });
-      await importButton.click();
-      await expect(importButton).not.toBeVisible();
-    }
+  // Each row gets its own amount, or an import would match an earlier one.
+  let imported = 0;
+  async function importPayees(...names: string[]) {
+    const fileChooserPromise = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Import', exact: true }).click();
+    const lines = names.map(name => `2016-12-05,${name},-${++imported}.00`);
+    await (
+      await fileChooserPromise
+    ).setFiles({
+      name: 'card.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(['Date,Payee,Amount', ...lines, ''].join('\n')),
+    });
+    const importButton = page.getByRole('button', {
+      name: /Import \d+ transactions?/,
+    });
+    await importButton.click();
+    await expect(importButton).not.toBeVisible();
+  }
 
+  test('gives every store one tidy payee, found by the bank name after a rename', async () => {
     const accountPage = await navigation.createAccount({
       name: 'Card',
       offBudget: false,
@@ -115,6 +115,38 @@ test.describe('Payees', () => {
     await page.getByPlaceholder('Search').fill('btl 0777');
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText('Blue Bottle');
+  });
+
+  test('tidies payees that were there before, and takes it back', async () => {
+    const tidy = page.getByLabel('Tidy names from your bank');
+    const row = (name: string) =>
+      page.getByTestId('table').getByText(name, { exact: true });
+    // Saved before it shows, so not `uncheck()`.
+    await tidy.click();
+    await expect(tidy).not.toBeChecked();
+    const accountPage = await navigation.createAccount({
+      name: 'Card',
+      offBudget: false,
+      balance: 0,
+    });
+    await accountPage.waitFor();
+    await importPayees('SQ *BLUE BTL 0423', 'DEPOT #0001', 'DEPOT #0002');
+
+    await navigation.goToPayeesPage();
+    await expect(row('Sq *Blue Btl 0423')).toBeVisible();
+    await tidy.click();
+    await expect(row('Blue Btl')).toBeVisible();
+    // Two payees would share this name, so that takes a press.
+    await expect(row('Depot #0001')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Rename all' }).click();
+    await expect(page.getByText(/^Renamed 2 payees\..*joined/)).toBeVisible();
+    await expect(row('Depot')).toHaveCount(1);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(row('Depot #0002')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Undo the tidied names' }).click();
+    await expect(row('Sq *Blue Btl 0423')).toBeVisible();
   });
 
   test('a right-click acts on the payee under it, not on ticked ones elsewhere', async () => {

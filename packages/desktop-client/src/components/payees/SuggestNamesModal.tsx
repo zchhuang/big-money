@@ -28,16 +28,7 @@ import { describeNamesStopped } from './describeNamesStopped';
 import { SuggestedNameRow } from './SuggestedNameRow';
 import type { NameChoice } from './SuggestedNameRow';
 import { WhatNamesAreSent } from './WhatNamesAreSent';
-
-/** What stands in the way of asking, as the server would say it. */
-function whyNotAsk(settings: AiSettings): AiFailure | null {
-  if (!settings.enabled) return { reason: 'off', problem: null };
-  return settings.provider === 'gemini' &&
-    settings.geminiTier === 'free' &&
-    !settings.freeMerchantConsent
-    ? { reason: 'not-allowed', problem: 'consent-needed' }
-    : null;
-}
+import { whyNotAsk } from './whyNotAsk';
 
 /** Names the AI suggests for payees that still go by the bank's wording. */
 export function SuggestNamesModal() {
@@ -146,6 +137,8 @@ export function SuggestNamesModal() {
     }
   }
 
+  const unsure = result?.left.filter(l => l.why === 'unsure').length ?? 0;
+  const withheld = result?.left.filter(l => l.why === 'withheld').length ?? 0;
   const failure = result?.stopped ?? blocked;
   const stopped = failure && describeNamesStopped(t, failure);
   const canAsk = settings !== null && !blocked && !result;
@@ -223,24 +216,24 @@ export function SuggestNamesModal() {
             {stopped && (
               <Text style={{ color: theme.pageText }}>{stopped.text}</Text>
             )}
-            {result && result.unsure > 0 && (
+            {unsure > 0 && (
               <Text>
-                {result.unsure === 1
+                {unsure === 1
                   ? t('AI did not know 1 payee. Name it yourself.')
                   : t('AI did not know {{count}} payees. Name them yourself.', {
-                      count: result.unsure,
+                      count: unsure,
                     })}
               </Text>
             )}
-            {result && result.withheld > 0 && (
+            {withheld > 0 && (
               <Text>
-                {result.withheld === 1
+                {withheld === 1
                   ? t(
                       '1 payee was not sent to AI, as it can be a person or a business your bank connection does not recognize. Settings has a switch to send every name.',
                     )
                   : t(
                       '{{count}} payees were not sent to AI, as they can be people or businesses your bank connection does not recognize. Settings has a switch to send every name.',
-                      { count: result.withheld },
+                      { count: withheld },
                     )}
               </Text>
             )}
@@ -251,7 +244,7 @@ export function SuggestNamesModal() {
             )}
           </View>
           <ModalButtons style={{ marginTop: spacing.lg, gap: spacing.sm }}>
-            {(stopped?.isFixedInSettings || (result?.withheld ?? 0) > 0) && (
+            {(stopped?.isFixedInSettings || withheld > 0) && (
               <Button
                 onPress={() => {
                   state.close();

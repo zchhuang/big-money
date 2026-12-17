@@ -75,8 +75,8 @@ describe('suggestPayeeNames', () => {
       bankId: 'blue',
     });
     const second = await bankPayee('BLUEBOTTLE OAK');
-    await bankPayee('PNFIFF');
-    await bankPayee('JANE FIXTURE');
+    const unknown = await bankPayee('PNFIFF');
+    const person = await bankPayee('JANE FIXTURE');
     await bankPayee('Kroger');
     const { ask } = server({
       blue: says('Blue Bottle Coffee'),
@@ -87,7 +87,15 @@ describe('suggestPayeeNames', () => {
     });
 
     const result = await suggestPayeeNames(ask);
-    expect(result).toMatchObject({ unsure: 1, withheld: 1, stopped: null });
+    // Not Kroger: the AI says it is called right already.
+    expect(result.left).toHaveLength(2);
+    expect(result).toMatchObject({
+      left: expect.arrayContaining([
+        { id: unknown, why: 'unsure' },
+        { id: person, why: 'withheld' },
+      ]),
+      stopped: null,
+    });
     expect(result.suggestions).toHaveLength(1);
     expect(result.suggestions[0].name).toBe('Blue Bottle Coffee');
     expect(result.suggestions[0].payees).toHaveLength(2);
@@ -116,6 +124,41 @@ describe('suggestPayeeNames', () => {
     const { ask, asked } = server({});
     await suggestPayeeNames(ask);
     expect(asked).toEqual([['new']]);
+  });
+
+  it('leaves who can be anyone out of names no one looks at, and says why', async () => {
+    const check = await bankPayee('CHECK 1023', { bankId: 'check' });
+    const person = await bankPayee('Zelle Jane Fixture', { bankId: 'zelle' });
+    const shop = await bankPayee('SHOP', { bankId: 'shop' });
+    const file = await bankPayee('FROM A FILE');
+    db.runQuery(
+      'UPDATE transactions SET financial_id = ? WHERE financial_id = ?',
+      ['file-1', 'big-money:FROM A FILE'],
+    );
+    const dismissed = await bankPayee('KEEP ME');
+    await db.insert('preferences', {
+      id: `dismissed-payee-name:${dismissed}`,
+      value: 'true',
+    });
+
+    const stopped = { reason: 'rate-limited', problem: 'daily-cap' };
+    const { ask, asked } = server({}, stopped);
+    const { left } = await suggestPayeeNames(ask, { isUnseen: true });
+    expect(asked).toEqual([['shop']]);
+    expect(new Map(left.map(({ id, why }) => [id, why]))).toEqual(
+      new Map([
+        [check, 'names-anyone'],
+        [person, 'names-anyone'],
+        [shop, 'stopped'],
+        [file, 'not-bank'],
+        [dismissed, 'dismissed'],
+      ]),
+    );
+
+    // On screen first, they can be given a name.
+    const seen = server({});
+    await suggestPayeeNames(seen.ask);
+    expect(seen.asked[0].sort()).toEqual(['check', 'shop', 'zelle']);
   });
 
   it('stops where the server stopped, and keeps what it has', async () => {
@@ -161,7 +204,7 @@ describe('payees-apply-names', () => {
         { name: ' Blue Bottle Coffee ', payeeIds: [first, second] },
         { name: 'Whole Foods Market', payeeIds: [market] },
       ]),
-    ).toEqual({ named: 3 });
+    ).toMatchObject({ named: 3, joined: 1 });
     expect(await liveNames()).toEqual([
       'Blue Bottle Coffee',
       'Whole Foods Market',
@@ -196,7 +239,9 @@ describe('payees-apply-names', () => {
     await app.handlers['payees-batch-change']({
       updated: [{ id: payee, name: 'My Cafe' }],
     });
-    expect(await apply([{ name: 'Blue Bottle', payeeIds: [payee] }])).toEqual({
+    expect(
+      await apply([{ name: 'Blue Bottle', payeeIds: [payee] }]),
+    ).toMatchObject({
       named: 0,
     });
     expect(await liveNames()).toEqual(['My Cafe']);

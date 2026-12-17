@@ -79,8 +79,10 @@ export type SyncedPrefs = Partial<
     | `flip-amount-${string}-${'csv' | 'qif'}`
     | `flags.${FeatureFlag}`
     | `learn-categories`
-    // Big Money: 'false' keeps a new payee's name as the bank wrote it.
+    // Big Money: 'false' keeps payees' names as the bank wrote them.
     | 'tidy-bank-names'
+    // Big Money: what was tidied in one go, as JSON (TidiedRun).
+    | `tidied-payees:${string}`
     // Big Money: 'true' categorizes what bank sync brings in, unasked.
     | 'auto-categorize'
     // Big Money: what one such run categorized, as JSON (AutomaticRun).
