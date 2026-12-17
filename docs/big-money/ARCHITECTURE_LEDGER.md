@@ -1663,6 +1663,20 @@ Names suggested by AI are on `claude/suggest-payee-names`.
   in `shared/wealth/readLedger.ts`, which is handed a way to ask the open
   budget. Labels, colors and caching stay in the app.
 
+### L053 — A log line holds only fields that were listed for it
+
+- **Decision (2026-12-16, owner asked for the track):** the sync server logs
+  events, not sentences: requests, jobs, bank and AI steps, startup and errors,
+  in one line each. [LOGS.md](LOGS.md) explains them.
+- **Contract:** `logging/events.ts` lists every event and field. Each field
+  accepts a closed set or a narrow shape, and anything else is written as `?`.
+  An unexpected error is told by its class, code and place, never its message.
+  Routes are logged as written in the code, never as asked for. Nothing is sent
+  anywhere.
+- **The app's part:** `POST /inference/app-report` takes counts and codes about
+  a round, checked the same way, and only logs them.
+- **Rejected:** removing private text from free-form lines, which fails open.
+
 ### L047 — A link from outside the app only shows something
 
 - **Decision (2026-12-16, owner chose links):** `bigmoney://` links open the Mac

@@ -7,6 +7,7 @@ import type {
 import type { Request, Response } from 'express';
 import express from 'express';
 
+import { logUnexpected } from '#logging/errors';
 import {
   requireActiveFileMiddleware,
   requireProfileBudgetMiddleware,
@@ -63,7 +64,8 @@ function open(openStore: OpenFinancialStore, profileId: string, res: Response) {
   let store;
   try {
     store = openStore(profileId);
-  } catch {
+  } catch (error) {
+    logUnexpected('financial', error);
     res
       .status(503)
       .send({ status: 'error', reason: 'financial-invalid-configuration' });
@@ -327,6 +329,7 @@ function failure(error: unknown, res: Response) {
   } else if (statusByReason[reason]) {
     res.status(statusByReason[reason]).send({ status: 'error', reason });
   } else {
+    logUnexpected('financial', error);
     res
       .status(500)
       .send({ status: 'error', reason: 'financial-operation-failed' });

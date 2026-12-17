@@ -3,70 +3,14 @@ import { format } from 'node:util';
 import createDebug from 'debug';
 import express from 'express';
 import request from 'supertest';
-import * as winston from 'winston';
 
 import { getAccountDb } from '#account-db';
 
 import {
   errorMiddleware,
-  requestLoggerMiddleware,
   requireActiveFileMiddleware,
   validateSessionMiddleware,
 } from './middlewares';
-
-it.each(['/openid/callback', '/enablebanking/auth_callback'])(
-  'excludes secrets from serialized request and error logs for %s',
-  async path => {
-    const records: string[] = [];
-    const transport = vi
-      .spyOn(winston.transports.Console.prototype, 'log')
-      .mockImplementation((info, callback) => {
-        records.push(JSON.stringify(info));
-        if (typeof info === 'object' && info !== null) {
-          records.push(String(Reflect.get(info, Symbol.for('message'))));
-        }
-        if (typeof callback === 'function') callback();
-      });
-    const consoleLog = vi
-      .spyOn(console, 'log')
-      .mockImplementation((...args) => {
-        records.push(JSON.stringify(args));
-      });
-    const secrets = {
-      code: 'secret-authorization-code',
-      state: 'secret-client-state',
-      token: 'secret-session-token',
-      verifier: 'secret-exchange-verifier',
-    };
-    const app = express();
-    app.use(requestLoggerMiddleware);
-    app.get(path, (req, res) => {
-      if (req.query.fail) {
-        throw new Error(JSON.stringify(secrets));
-      }
-      res.status(200).send(secrets);
-    });
-    app.use(errorMiddleware);
-    try {
-      await request(app).get(path).query(secrets).expect(200);
-      await request(app)
-        .get(path)
-        .query({ ...secrets, fail: 'yes' })
-        .expect(500);
-      const logged = records.join('\n');
-      for (const secret of Object.values(secrets)) {
-        expect(logged).not.toContain(secret);
-      }
-      expect(logged).toContain(path);
-      expect(logged).toContain('GET');
-      expect(logged).toContain('200');
-      expect(logged).toContain('500');
-    } finally {
-      transport.mockRestore();
-      consoleLog.mockRestore();
-    }
-  },
-);
 
 it.each(['', 'actual:*', 'actual-sensitive:server'])(
   'retains full server errors only with sensitive debugging (%s)',

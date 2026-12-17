@@ -1,3 +1,5 @@
+import { logUnexpected } from '#logging/errors';
+
 import type { SourceAdapter, SourceIngestionResult } from './models';
 import { isFinancialDataError } from './service';
 import type { createFinancialService } from './service';
@@ -5,9 +7,9 @@ import type { createFinancialService } from './service';
 type FinancialService = ReturnType<typeof createFinancialService>;
 
 function failureReason(error: unknown) {
-  return isFinancialDataError(error)
-    ? error.message
-    : 'financial-ingestion-failed';
+  if (isFinancialDataError(error)) return error.message;
+  logUnexpected('financial', error);
+  return 'financial-ingestion-failed';
 }
 
 // Runs every batch an adapter reads, each in its own transaction, so one

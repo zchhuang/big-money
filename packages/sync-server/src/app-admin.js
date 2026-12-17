@@ -3,17 +3,12 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { isAdmin } from './account-db';
 import * as UserService from './services/user-service';
-import {
-  errorMiddleware,
-  requestLoggerMiddleware,
-  validateSessionMiddleware,
-} from './util/middlewares';
+import { errorMiddleware, validateSessionMiddleware } from './util/middlewares';
 import { validateSession } from './util/validate-user';
 
 const app = express();
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-app.use(requestLoggerMiddleware);
 
 export { app as handlers };
 

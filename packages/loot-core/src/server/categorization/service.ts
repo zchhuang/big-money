@@ -14,6 +14,7 @@ import type {
 import { q } from '#shared/query';
 import { ungroupTransactions, updateTransaction } from '#shared/transactions';
 import type {
+  AiAppReport,
   AiCategories,
   AiFailure,
   AiSettings,
@@ -84,6 +85,22 @@ function bankTransactionId(importedId?: string): string | null {
   return importedId?.match(BANK_ROW)?.[1] ?? null;
 }
 
+/** A stop as the server's log takes it; its own codes pass, others do not. */
+function stopCode(stopped: AiFailure | null): AiAppReport['stopped'] {
+  if (!stopped) return null;
+  if (stopped.problem === 'too-many-categories') return stopped.problem;
+  switch (stopped.reason) {
+    case 'off':
+    case 'not-allowed':
+    case 'rate-limited':
+    case 'invalid-output':
+    case 'no-server':
+      return stopped.reason;
+    default:
+      return 'unavailable';
+  }
+}
+
 export function reviewErrorCode(error: unknown): ReviewErrorCode {
   const message = error instanceof Error ? error.message : '';
   if (message.includes('changed since')) return 'changed';
@@ -108,6 +125,8 @@ type ReviewServiceDeps = {
       transactions: string[];
       categories: string[];
     }) => Promise<{ data: AiCategories } | { error: string }>;
+    /** Counts for the server's log. Must not throw or be waited for. */
+    report?: (report: AiAppReport) => void;
   };
 };
 
@@ -125,6 +144,19 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
   const skippedByServer = new Set<string>();
   const skipKey = (settings: AiSettings, fingerprint: string) =>
     `${settings.provider} ${settings.sendAllNames ? 'all' : 'some'} ${fingerprint}`;
+  // Review asks again after every change in the budget: what came to nothing
+  // twice in a row is told once.
+  let lastIdleReport = '';
+  function reportAsked(report: Omit<AiAppReport, 'step'>) {
+    if (report.waiting === 0 || report.stopped === 'off') {
+      const text = JSON.stringify(report);
+      if (report.trigger === 'review' && text === lastIdleReport) return;
+      lastIdleReport = text;
+    } else {
+      lastIdleReport = '';
+    }
+    ai?.report?.({ step: 'asked', ...report });
+  }
   let tail: Promise<unknown> = Promise.resolve();
   function serialize<R>(work: () => Promise<R>): Promise<R> {
     const run = tail.then(work, work);
@@ -317,12 +349,18 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
      * trouble leaves the queue as it was. With `only`, no other transaction is
      * asked about.
      */
-    async askAi(only?: readonly string[]): Promise<ReviewAiPass> {
-      const none = (stopped: AiFailure | null, changed = 0): ReviewAiPass => ({
-        changed,
-        hasMore: false,
-        stopped,
-      });
+    async askAi(
+      only?: readonly string[],
+      trigger: AiAppReport['trigger'] = only ? 'chosen' : 'review',
+    ): Promise<ReviewAiPass> {
+      function none(
+        stopped: AiFailure | null,
+        changed = 0,
+        waiting = 0,
+      ): ReviewAiPass {
+        reportAsked({ trigger, waiting, stopped: stopCode(stopped) });
+        return { changed, hasMore: false, stopped };
+      }
       const off = { reason: 'off', problem: null };
       if (!ai) return none(off);
       const settings = await ai.settings();
@@ -352,6 +390,7 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
         return none(
           { reason: 'not-allowed', problem: 'too-many-categories' },
           before,
+          rows.length,
         );
       }
       const result = await ai.categories({
@@ -359,7 +398,11 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
         categories: [...names.keys()],
       });
       if ('error' in result) {
-        return none({ reason: 'no-server', problem: result.error }, before);
+        return none(
+          { reason: 'no-server', problem: result.error },
+          before,
+          rows.length,
+        );
       }
       const { answers, stopped, provenance } = result.data;
 
@@ -394,6 +437,14 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
           });
         }
         return engine.recordAi(toRecord, askedWith);
+      });
+      reportAsked({
+        trigger,
+        waiting: rows.length,
+        by_rule: before,
+        suggested: made,
+        stopped: stopCode(stopped),
+        round: result.data.round ?? null,
       });
       return {
         changed: before + made,
@@ -499,7 +550,14 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
           });
           count++;
         }
-        return { count, left: waiting.length - count };
+        const left = waiting.length - count;
+        ai?.report?.({
+          step: 'applied',
+          trigger: 'chosen',
+          applied: count,
+          left,
+        });
+        return { count, left };
       });
     },
 
@@ -515,9 +573,18 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
       if (ids.length === 0) return { count: 0 };
       let pass: ReviewAiPass;
       do {
-        pass = await service.askAi(ids);
+        pass = await service.askAi(ids, 'arrivals');
       } while (pass.hasMore);
       if (pass.stopped?.reason === 'off') return { count: 0 };
+      function reportArrivals(applied: number, failed: number) {
+        ai?.report?.({
+          step: 'applied',
+          trigger: 'arrivals',
+          applied,
+          failed,
+          left: ids.length - applied,
+        });
+      }
 
       // The mutation first, then the queue's turn, as in every handler here:
       // the other way round, two of them could wait for each other.
@@ -536,7 +603,10 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
                 ? [{ id, category: suggestion.category }]
                 : [],
           );
-          if (planned.length === 0) return { count: 0 };
+          if (planned.length === 0) {
+            reportArrivals(0, 0);
+            return { count: 0 };
+          }
           // Recorded first: a record of what was not applied lists nothing,
           // but nothing may be applied without one.
           const batch = uuidv4();
@@ -553,6 +623,7 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
               logger.error('Could not categorize a new transaction', error);
             }
           }
+          reportArrivals(count, planned.length - count);
           return { count };
         }),
       );

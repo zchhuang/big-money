@@ -5,6 +5,8 @@ import createDebug from 'debug';
 
 import { PermanentJobError, RetryableJobError } from '#jobs/index';
 import type { EnqueueResult, JobDefinition, Jobs } from '#jobs/index';
+import { describeError } from '#logging/errors';
+import { log, logIdOf, withLogContext } from '#logging/logger';
 
 import { COLLECTION_CONFLICT, INGESTION_FAILED } from './models';
 import type {
@@ -137,6 +139,7 @@ export function connectorRefreshJob(
           message: actionMessages.configuration,
         });
       }
+      const conn = logIdOf(payload.connectionId);
       const connector = resolve(owner.id, payload.provider);
       if (!connector) {
         throw new PermanentJobError({
@@ -145,15 +148,44 @@ export function connectorRefreshJob(
           message: actionMessages.configuration,
         });
       }
+      const start = performance.now();
+      const ms = () => Math.round(performance.now() - start);
       try {
-        await connector.collect(payload.connectionId, signal);
+        await withLogContext({ conn }, async () => {
+          const outcome = await connector.collect(payload.connectionId, signal);
+          log.info('bank.refresh', {
+            outcome: 'collected',
+            collected: Object.fromEntries(
+              outcome.collected.map(one => [one.product, one.updated]),
+            ),
+            skipped: Object.fromEntries(
+              outcome.skipped.map(one => [one.product, one.reason]),
+            ),
+            ms: ms(),
+          });
+        });
       } catch (error) {
         // After an abort (timeout, cancel, takeover, shutdown) the framework
         // records the outcome from the abort reason, whatever is thrown here.
         // The job stores only the classified code, so keep the original
         // where a developer can find it.
         debugSensitive('Collecting %s failed: %O', payload.provider, error);
-        throw toJobError(connector.classify(error));
+        const failure = connector.classify(error);
+        withLogContext({ conn }, () => {
+          if (signal.aborted) {
+            log.info('bank.refresh', { outcome: 'stopped', ms: ms() });
+            return;
+          }
+          log.warn('bank.refresh', {
+            outcome: 'failed',
+            code: failure.code,
+            action: failure.action,
+            retryable: failure.retryable,
+            ...describeError(error),
+            ms: ms(),
+          });
+        });
+        throw toJobError(failure);
       }
     },
   };

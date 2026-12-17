@@ -2,6 +2,9 @@
 // cancellation, retries with backoff, and a clean stop.
 import createDebug from 'debug';
 
+import type { FieldsOf } from '#logging/events';
+import { log, withLogContext } from '#logging/logger';
+
 import { PermanentJobError, RetryableJobError, toErrorInfo } from './errors';
 import type { JobErrorInfo } from './models';
 import type { Completion, JobRepository, JobRow } from './repository';
@@ -220,7 +223,16 @@ export function createJobWorker(deps: {
       }
     }
 
-    const done = run().then(completion => {
+    const type = row.type as FieldsOf<'job.end'>['type'];
+    const start = performance.now();
+    const ids = { job: row.id.slice(0, 8) };
+    const done = withLogContext(ids, () => {
+      log.info('job.start', { type, attempt: row.attempts });
+      return run().then(finish);
+    });
+
+    function finish(completion: Completion | null) {
+      logEnd(completion);
       stopTimers();
       active.delete(runId);
       overrunning.delete(runId);
@@ -254,13 +266,30 @@ export function createJobWorker(deps: {
           hookFailed(error);
         }
       }
-      if (completion.outcome !== 'succeeded') {
-        console.warn(
-          `Job ${row.type} ${row.id} attempt ${row.attempts}: ${completion.outcome}` +
-            ('error' in completion ? ` (${completion.error.code})` : ''),
-        );
-      }
-    });
+    }
+
+    function logEnd(completion: Completion | null) {
+      const failure =
+        completion && 'error' in completion ? completion : undefined;
+      const level = failure ? 'warn' : 'info';
+      log[level]('job.end', {
+        type,
+        attempt: row.attempts,
+        // No completion: another worker took the job over.
+        outcome: completion?.outcome ?? 'lost',
+        code: failure?.error.code,
+        next: failure
+          ? failure.state === 'queued'
+            ? 'retry'
+            : failure.state
+          : null,
+        retry_s:
+          failure?.state === 'queued'
+            ? Math.max(0, Math.round((failure.runAt - now()) / 1000))
+            : null,
+        ms: Math.round(performance.now() - start),
+      });
+    }
     active.set(runId, { controller, done, renew, stopTimers });
   }
 

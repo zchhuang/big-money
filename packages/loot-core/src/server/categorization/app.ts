@@ -2,7 +2,11 @@ import * as connection from '#platform/server/connection';
 import * as fs from '#platform/server/fs';
 import { createApp } from '#server/app';
 import { getCurrentAccountUserId } from '#server/budgetfiles/ownership';
-import { askAiCategories, getAiSettings } from '#server/inference/app';
+import {
+  askAiCategories,
+  getAiSettings,
+  reportAi,
+} from '#server/inference/app';
 import { mutator } from '#server/mutators';
 import * as prefs from '#server/prefs';
 import { undoable } from '#server/undo';
@@ -34,7 +38,11 @@ const service = createReviewService({
       scope: reviewScope(budgetId, await getCurrentAccountUserId()),
     };
   },
-  ai: { settings: getAiSettings, categories: askAiCategories },
+  ai: {
+    settings: getAiSettings,
+    categories: askAiCategories,
+    report: reportAi,
+  },
 });
 
 function getQueue() {

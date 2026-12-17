@@ -2,7 +2,12 @@
 // reads the server's own record of the transaction, never what the app says
 // about it, so neither a payee the owner typed nor a row of another origin can
 // be sent. When in doubt, the transaction is left out.
+import type { SKIP_REASONS } from '#logging/events';
+
 import type { CategorizeItem } from './tasks/categorize';
+
+/** Why a transaction is left out, for the log. */
+export type SkipReason = (typeof SKIP_REASONS)[number];
 
 /** What the financial module knows about one transaction. */
 export type BankTransaction = {
@@ -112,15 +117,27 @@ export function businessOf(
   transaction: BankTransaction,
   { recognizedOnly = true }: { recognizedOnly?: boolean } = {},
 ): CategorizeItem | null {
-  const { counterparty, minor } = transaction;
+  if (whyNotBusiness(transaction, { recognizedOnly })) return null;
+  const business = cleanName(transaction.counterparty?.name ?? '');
+  return business === null ? null : { business, money: moneyOf(transaction) };
+}
+
+/** Why `businessOf` leaves the transaction out, or null when it does not. */
+export function whyNotBusiness(
+  transaction: BankTransaction,
+  { recognizedOnly = true }: { recognizedOnly?: boolean } = {},
+): SkipReason | null {
+  const { counterparty } = transaction;
+  const nothing = whyNothingToAsk(transaction);
+  if (nothing) return nothing;
+  if (!counterparty) return 'no-merchant';
+  if (counterparty.kind !== 'merchant') return 'person';
+  // The source has to say that it is no transfer; silence is not enough.
+  if (transaction.transferHint !== false) {
+    return transaction.transferHint ? 'transfer' : 'transfer-unknown';
+  }
+  if (recognizedOnly && !counterparty.entityId) return 'not-recognized';
   if (
-    counterparty?.kind !== 'merchant' ||
-    (recognizedOnly && !counterparty.entityId) ||
-    // The source has to say that it is no transfer; silence is not enough.
-    transaction.transferHint !== false ||
-    transaction.isMatchedTransfer ||
-    transaction.isRemoved ||
-    /^-?0*$/.test(minor) ||
     [counterparty.name, ...transaction.sourceTexts].some(
       text =>
         PAYS_PEOPLE.test(text) ||
@@ -132,12 +149,20 @@ export function businessOf(
         ),
     )
   ) {
-    return null;
+    return 'names-anyone';
   }
-  const business = cleanName(counterparty.name);
-  return business === null
-    ? null
-    : { business, money: minor.startsWith('-') ? 'out' : 'in' };
+  return cleanName(counterparty.name) === null ? 'no-name' : null;
+}
+
+/** What is no spending or income at all. */
+function whyNothingToAsk(transaction: BankTransaction): SkipReason | null {
+  if (transaction.isRemoved) return 'removed';
+  if (transaction.isMatchedTransfer) return 'own-transfer';
+  return /^-?0*$/.test(transaction.minor) ? 'zero' : null;
+}
+
+function moneyOf({ minor }: BankTransaction) {
+  return minor.startsWith('-') ? 'out' : 'in';
 }
 
 /**
@@ -146,18 +171,15 @@ export function businessOf(
  * no spending or income at all is left out.
  */
 export function nameOf(transaction: BankTransaction): CategorizeItem | null {
-  const { counterparty, description, minor } = transaction;
-  if (
-    transaction.isMatchedTransfer ||
-    transaction.isRemoved ||
-    /^-?0*$/.test(minor)
-  ) {
-    return null;
-  }
+  if (whyNothingToAsk(transaction)) return null;
+  const { counterparty, description } = transaction;
   const name = cleanName(counterparty?.name ?? '') ?? cleanName(description);
-  return name === null
-    ? null
-    : { business: name, money: minor.startsWith('-') ? 'out' : 'in' };
+  return name === null ? null : { business: name, money: moneyOf(transaction) };
+}
+
+/** Why `nameOf` leaves the transaction out. */
+export function whyNoName(transaction: BankTransaction): SkipReason {
+  return whyNothingToAsk(transaction) ?? 'no-name';
 }
 
 /**
