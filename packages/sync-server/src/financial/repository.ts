@@ -62,6 +62,7 @@ export function dropFormerHolderLinks(db: Database.Database, fileId: string) {
   for (const table of [
     'financial_account_links',
     'financial_transaction_links',
+    'financial_accounts_left_out',
   ]) {
     db.prepare(
       `DELETE FROM ${table}
@@ -96,6 +97,12 @@ export function createFinancialRepository(
   function open<T>(ciphertext: string, ...parts: (string | number)[]): T {
     // Only this repository writes these authenticated, encrypted typed records.
     return vault.open(ciphertext, context(...parts)) as T;
+  }
+  // Filled again: the choice to leave it out is over.
+  function forgetLeftOut(fileId: string, accountId: string) {
+    db.prepare(
+      'DELETE FROM financial_accounts_left_out WHERE file_id=? AND profile_id=? AND account_id=?',
+    ).run(fileId, profileId, accountId);
   }
   // Which connections each account came from: provider and connection ID
   // only, never the provider's own account ID.
@@ -339,6 +346,38 @@ export function createFinancialRepository(
         `INSERT INTO financial_account_links(file_id,profile_id,account_id,actual_account_id,import_start_date) VALUES (?,?,?,?,?)
          ON CONFLICT(file_id,profile_id,account_id) DO UPDATE SET actual_account_id=excluded.actual_account_id, import_start_date=excluded.import_start_date`,
       ).run(fileId, profileId, id, actualId, importStartDate);
+      forgetLeftOut(fileId, id);
+    },
+    leaveOut(fileId: string, id: string) {
+      db.prepare(
+        'INSERT OR IGNORE INTO financial_accounts_left_out(file_id,profile_id,account_id) VALUES (?,?,?)',
+      ).run(fileId, profileId, id);
+    },
+    // The accounts this budget leaves out, and every account a live budget
+    // of this profile fills an account from or leaves out.
+    accountDecisions(fileId: string | null) {
+      const rows = db
+        .prepare<
+          [string, string],
+          { file_id: string; account_id: string; left_out: 0 | 1 }
+        >(
+          `SELECT d.file_id, d.account_id, d.left_out FROM (
+             SELECT file_id, account_id, 0 AS left_out
+             FROM financial_account_links WHERE profile_id=?
+             UNION ALL
+             SELECT file_id, account_id, 1 AS left_out
+             FROM financial_accounts_left_out WHERE profile_id=?
+           ) d JOIN files f ON f.id=d.file_id AND f.deleted=0`,
+        )
+        .all(profileId, profileId);
+      return {
+        leftOut: new Set(
+          rows
+            .filter(row => row.left_out === 1 && row.file_id === fileId)
+            .map(row => row.account_id),
+        ),
+        decided: new Set(rows.map(row => row.account_id)),
+      };
     },
     // This budget's link to the account and to each of its transactions, in
     // one go. Rows already in the budget stay there as the user's own.
@@ -427,6 +466,7 @@ export function createFinancialRepository(
         snapshot.importStartDate,
         snapshot.openingTransactionId,
       );
+      forgetLeftOut(fileId, id);
       const restore = db.prepare(
         `INSERT INTO financial_transaction_links(file_id,profile_id,transaction_id,actual_transaction_id,removal_acknowledged,removal_excluded)
          SELECT ?,?,t.id,?,?,? FROM financial_transactions t

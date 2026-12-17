@@ -235,6 +235,7 @@ export function applyFinancialSchema(db: Database.Database) {
   addActivityCoverage(db);
   addFirstSeen(db);
   addBalanceHistory(db);
+  addLeftOut(db);
 }
 
 // A removal recorded before the account was mapped in this budget (while it
@@ -306,6 +307,23 @@ export function addBalanceHistory(db: Database.Database) {
 }
 export function dropBalanceHistory(db: Database.Database) {
   db.exec('DROP TABLE IF EXISTS financial_balance_history;');
+}
+// The accounts a person keeps out of a budget: unmapped there, or "Don't
+// import" chosen (docs/big-money/FINANCIAL_DATA.md, Adding an account by
+// itself). Starts empty: choices from before it were not recorded.
+export function addLeftOut(db: Database.Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS financial_accounts_left_out (
+      file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+      profile_id TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      PRIMARY KEY(file_id, profile_id, account_id),
+      FOREIGN KEY(profile_id, account_id) REFERENCES financial_accounts(profile_id, id) ON DELETE CASCADE
+    );
+  `);
+}
+export function dropLeftOut(db: Database.Database) {
+  db.exec('DROP TABLE IF EXISTS financial_accounts_left_out;');
 }
 // The budget row holding each mapped account's opening (Starting Balance),
 // acknowledged like a transaction's, so a device that has not received it

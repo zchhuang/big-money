@@ -1046,6 +1046,7 @@ export function createFinancialService(
         )
         .map(entry => entry.value.id),
     );
+    repository.leaveOut(fileId, id);
   }
   // Unmaps the account a replacement retires: it must be another account,
   // mapped in this budget to the Actual account the new one fills, and not
@@ -1288,13 +1289,30 @@ export function createFinancialService(
       const entries = repository.accountEntries(fileId ?? null);
       const twins = fileId === undefined ? null : lookalikes(entries);
       const isGone = goneFrom();
-      const relinked = findRelinked(
-        entries,
-        (id, connection) => isConnected(connection) && !isGone(id, connection),
-      );
+      const stillReports = (
+        id: string,
+        connection: FinancialAccount['connections'][number],
+      ) => isConnected(connection) && !isGone(id, connection);
+      const relinked = findRelinked(entries, stillReports);
+      const { leftOut, decided } = repository.accountDecisions(fileId ?? null);
+      // A bank account linked again keeps what was decided about the old
+      // link, also where that they are one account is only likely.
+      const decidedBefore = (id: string) =>
+        relinked.get(id)?.maybeSameAs.some(other => decided.has(other)) ===
+          true ||
+        [...relinked].some(
+          ([old, { supersededBy }]) => supersededBy === id && decided.has(old),
+        );
       return entries.map(entry => ({
         ...entry.account,
         ...(twins ? { looksLike: twins.get(entry.account.id) ?? null } : {}),
+        leftOut: leftOut.has(entry.account.id),
+        undecided:
+          !decided.has(entry.account.id) &&
+          !decidedBefore(entry.account.id) &&
+          entry.account.connections.some(connection =>
+            stillReports(entry.account.id, connection),
+          ),
         ...(relinked.get(entry.account.id) ?? {
           supersededBy: null,
           maybeSameAs: [],
@@ -1485,7 +1503,11 @@ export function createFinancialService(
         confirmDistinct,
         adopt,
         adoptOpening,
+        onlyUndecided,
       }: {
+        // The app adds it by itself, unasked: refused once anyone decided
+        // about it, so neither a second device nor a late one undoes that.
+        onlyUndecided?: boolean;
         // The preview the user confirmed: refused if what it showed changed.
         preview?: { revision: string; budgetCurrency: string };
         // A move: the Actual account it is mapped to now. Unmapped and
@@ -1530,6 +1552,12 @@ export function createFinancialService(
       }
       validStartDate(importStartDate, replaces);
       return repository.atomic(() => {
+        if (
+          onlyUndecided &&
+          repository.accountDecisions(fileId).decided.has(id)
+        ) {
+          throw new Error('financial-account-decided');
+        }
         if (moveFrom !== undefined) {
           if (account(id, fileId).actualAccountId !== moveFrom) {
             throw new Error('financial-mapping-changed');
@@ -1668,10 +1696,16 @@ export function createFinancialService(
     // Mapping it again plans every row from the start date with its same
     // import ID, so the app links the rows already in the budget (in whatever
     // account they sit) instead of adding copies.
+    // It is recorded as left out of this budget, also when it was not mapped
+    // here ("Don't import"), so the app never adds it by itself.
     unmapAccount(id: string, fileId: string) {
       activeBudget(fileId);
       return repository.atomic(() => {
-        unmapInTransaction(id, fileId);
+        if (account(id, fileId).actualAccountId === null) {
+          repository.leaveOut(fileId, id);
+        } else {
+          unmapInTransaction(id, fileId);
+        }
         return account(id, fileId);
       });
     },

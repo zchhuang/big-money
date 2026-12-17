@@ -1704,6 +1704,69 @@ describe('financial account mapping changes', () => {
     );
   });
 
+  describe('adding an account by itself', () => {
+    // The server: one undecided account with one bank transaction.
+    function fakeServer({ losesAnswer = false } = {}) {
+      const sent: string[] = [];
+      let mappedTo: string | null = null;
+      vi.spyOn(requests, 'post').mockImplementation(async (url, body) => {
+        const path = String(url).split('/').pop() ?? '';
+        sent.push(path);
+        if (path === 'accounts') {
+          return [{ ...serverAccount, actualAccountId: mappedTo }];
+        }
+        if (path === 'preview') {
+          return {
+            upserts: [{ transaction: { imported_id: 'big-money:one' } }],
+            openings: [],
+          };
+        }
+        if (path === 'map') {
+          mappedTo = (body as { actualAccountId: string }).actualAccountId;
+          expect(body).toMatchObject({ onlyUndecided: true });
+          if (losesAnswer) throw new PostError('network-failure');
+        }
+        return { ...serverAccount, actualAccountId: mappedTo };
+      });
+      return sent;
+    }
+    const add = () =>
+      mapNew({
+        id: 'canonical-checking',
+        name: 'Added By Itself',
+        importStartDate: null,
+        onlyUndecided: true,
+      });
+    const made = async () =>
+      (await db.getAccounts()).filter(a => a.name === 'Added By Itself');
+
+    it('makes the budget account', async () => {
+      fakeServer();
+      expect(await add()).toHaveProperty('data');
+      expect(await made()).toHaveLength(1);
+    });
+
+    it('makes it too when the answer of the server was lost', async () => {
+      fakeServer({ losesAnswer: true });
+      expect(await add()).toHaveProperty('data');
+      expect(await made()).toHaveLength(1);
+    });
+
+    it('leaves out one that filled this budget before, its rows deleted or not', async () => {
+      const id = await db.insertTransaction({
+        account: 'acct-open',
+        date: '2026-11-05',
+        amount: -4500,
+        imported_id: 'big-money:one',
+      });
+      await db.deleteTransaction({ id });
+      const sent = fakeServer();
+      expect(await add()).toEqual({ error: 'financial-account-decided' });
+      expect(sent).toEqual(['preview', 'unmap']);
+      expect(await made()).toEqual([]);
+    });
+  });
+
   describe('the kept bank balance', () => {
     beforeEach(async () => {
       await db.insertAccount({ id: 'acct-other', name: 'Savings' });

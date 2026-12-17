@@ -183,11 +183,24 @@ export function buildAccounts({
  * Connected accounts that count nowhere in this budget. One linked again
  * still counts through the link it had before.
  */
-export function countUnmapped({
+export function countUnmapped(
+  sources: WealthSources<ConnectionReading>,
+): number {
+  return unmappedAccounts(sources).length;
+}
+
+/** Those of them still waiting for a choice: not left out on purpose. */
+export function countWaiting(
+  sources: WealthSources<ConnectionReading>,
+): number {
+  return unmappedAccounts(sources).filter(account => !account.leftOut).length;
+}
+
+function unmappedAccounts({
   accounts,
   connections,
-}: WealthSources<ConnectionReading>): number {
-  if (accounts === null) return 0;
+}: WealthSources<ConnectionReading>) {
+  if (accounts === null) return [];
   const continuing = new Set(
     accounts
       .filter(entry => entry.actualAccountId !== null)
@@ -198,5 +211,5 @@ export function countUnmapped({
       account.actualAccountId === null &&
       isConnected(account, connections) &&
       !continuing.has(account.id),
-  ).length;
+  );
 }

@@ -611,9 +611,14 @@ keeping their query.
   bank again there, and removals made while it was unmapped never delete
   them (see FINANCIAL_DATA.md, mapping again). Only transactions not imported
   before go to the new account. If the second step fails, the previous mapping is restored.
-- **Add to budget** (L055): while a connection has bank accounts that go
-  nowhere in this budget, its row names them and offers one press that adds
-  them all.
+- **Added by itself** (L055): an account nobody decided about joins the
+  budget without a press, on opening the budget, on a bank sync, or when its
+  connection brings it (see FINANCIAL_DATA.md, adding an account by itself).
+  A notification says what was added, with "Take it back", which removes the
+  new budget account and keeps the bank account out.
+- **Add to budget** (L055): the accounts that are not added by themselves and
+  go nowhere in this budget are named on the connection's row, with one press
+  that adds them all. One kept out on purpose is not named.
   - It makes a budget account for each, as "New account" does, from 90 days
     back, and runs `financial-sync` at once. One refused account does not stop
     the others: the row lists what was added, with how many transactions, and

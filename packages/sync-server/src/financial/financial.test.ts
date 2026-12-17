@@ -14,6 +14,7 @@ import {
   dropAccountSeen,
   dropBalanceHistory,
   dropFinancialSchema,
+  dropLeftOut,
 } from './schema';
 import { createFinancialStore } from './store';
 import { dropTransferTables } from './transfers/schema';
@@ -458,6 +459,7 @@ describe('atomic source ingestion', () => {
       'financial_transaction_links',
       'financial_account_links',
       'financial_source_versions',
+      'financial_accounts_left_out',
     ]) {
       expect(db.prepare(`SELECT * FROM ${table}`).all()).toEqual([]);
     }
@@ -468,6 +470,7 @@ describe('atomic source ingestion', () => {
     dropTransferTables(db);
     dropAccountSeen(db);
     dropBalanceHistory(db);
+    dropLeftOut(db);
     db.exec(
       'DROP TABLE financial_account_balances; DROP TABLE financial_transaction_links; DROP TABLE financial_account_links;',
     );

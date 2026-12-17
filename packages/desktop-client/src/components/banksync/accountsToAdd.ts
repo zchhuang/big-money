@@ -8,7 +8,8 @@ import type {
  * A connection's bank accounts that "Add to budget" adds: those going
  * nowhere in this budget. Left out are a bank account linked again
  * (`looksLike`), whose note under Accounts asks about it, and one the last
- * refresh left out, which would bring nothing new.
+ * refresh left out, which would bring nothing new, and one the person keeps
+ * out of this budget.
  */
 export function accountsToAdd(
   accounts: readonly FinancialAccountListEntity[],
@@ -19,6 +20,7 @@ export function accountsToAdd(
     account =>
       account.actualAccountId === null &&
       !account.looksLike &&
+      !account.leftOut &&
       !collectionThrough(account, provider, connectionId)?.missing,
   );
 }
@@ -50,4 +52,27 @@ export function possibleMatches(
         (!filled.has(account.id) &&
           (!onlyOffBudget || Boolean(account.offbudget)))),
   );
+}
+
+/**
+ * The accounts the app adds without being asked, by the connection that
+ * brings them: nobody decided about them, in any budget (the server's
+ * answer), and they are not a bank account linked again.
+ */
+export function undecidedAccounts(
+  accounts: readonly FinancialAccountListEntity[],
+): Map<string, FinancialAccountListEntity[]> {
+  const byConnection = new Map<string, FinancialAccountListEntity[]>();
+  for (const account of accounts) {
+    if (!account.undecided) continue;
+    const connection = account.connections.find(
+      ({ provider, connectionId }) =>
+        provider === 'plaid' &&
+        accountsToAdd([account], provider, connectionId).length > 0,
+    );
+    if (!connection) continue;
+    const list = byConnection.get(connection.connectionId) ?? [];
+    byConnection.set(connection.connectionId, [...list, account]);
+  }
+  return byConnection;
 }

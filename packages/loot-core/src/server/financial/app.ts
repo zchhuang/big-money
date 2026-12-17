@@ -734,6 +734,39 @@ const OFF_BUDGET_TYPES: ReadonlySet<FinancialAccountEntity['type']> = new Set([
   'loan',
 ]);
 
+/**
+ * Whether this bank account filled an account of this budget before: a row
+ * with one of its import IDs is here, deleted or not. An account unmapped
+ * before the server recorded that choice is known by it.
+ */
+async function wasFilledBefore(
+  id: FinancialAccountEntity['id'],
+): Promise<FinancialResult<boolean>> {
+  const preview = await request<MappingPreview>(
+    `/accounts/${encodeURIComponent(id)}/preview`,
+    {
+      actualAccountId: uuidv4(),
+      importStartDate: null,
+      budgetCurrency: 'USD',
+    },
+  );
+  if ('error' in preview) return preview;
+  const importIds = [
+    ...preview.data.upserts.map(upsert => upsert.transaction.imported_id),
+    ...preview.data.openings.map(opening => opening.transaction.imported_id),
+  ];
+  for (let start = 0; start < importIds.length; start += 500) {
+    const some = importIds.slice(start, start + 500);
+    const row = await db.first<{ id: string }>(
+      `SELECT id FROM transactions
+       WHERE financial_id IN (${some.map(() => '?').join(',')}) LIMIT 1`,
+      some,
+    );
+    if (row) return { data: true };
+  }
+  return { data: false };
+}
+
 async function mapFinancialAccountToNew({
   id,
   name,
@@ -741,6 +774,7 @@ async function mapFinancialAccountToNew({
   previewRevision,
   moveFrom,
   confirmDistinct,
+  onlyUndecided = false,
 }: {
   id: FinancialAccountEntity['id'];
   name: string;
@@ -750,28 +784,53 @@ async function mapFinancialAccountToNew({
   moveFrom?: string;
   /** The owner says it is not the mapped account it looks like. */
   confirmDistinct?: string;
+  /**
+   * The app adds it by itself: refused once a person decided about it, on
+   * any device, which the server checks as it maps.
+   */
+  onlyUndecided?: boolean;
 }): Promise<FinancialResult<FinancialAccountEntity>> {
   const trimmed = name.trim();
   if (!trimmed) return { error: 'invalid-account-name' };
+  if (onlyUndecided) {
+    const earlier = await wasFilledBefore(id);
+    if ('error' in earlier) return earlier;
+    if (earlier.data) {
+      // Recorded, so it is not asked again and counts as the choice it was.
+      await requestUnmap(id);
+      return { error: 'financial-account-decided' };
+    }
+  }
   const actualAccountId = uuidv4();
   // A move may have to go back, so it starts only from a mapping it could
   // read.
   const read = await readMapping(id);
   if (moveFrom !== undefined && 'error' in read) return read;
   const before = 'data' in read ? read.data : null;
-  const mapped = await request<FinancialAccountEntity>(
+  let mapped = await request<FinancialAccountEntity>(
     `/accounts/${encodeURIComponent(id)}/map`,
-    mapBody(
-      actualAccountId,
-      importStartDate,
-      previewRevision,
-      moveFrom,
-      // The account made here is off budget for an investment account
-      // (OFF_BUDGET_TYPES), the only kind the server checks.
-      true,
-      confirmDistinct,
-    ),
+    {
+      ...mapBody(
+        actualAccountId,
+        importStartDate,
+        previewRevision,
+        moveFrom,
+        // The account made here is off budget for an investment account
+        // (OFF_BUDGET_TYPES), the only kind the server checks.
+        true,
+        confirmDistinct,
+      ),
+      ...(onlyUndecided ? { onlyUndecided } : {}),
+    },
   );
+  if ('error' in mapped && mapped.error === 'network-failure') {
+    // The answer was lost, perhaps after the server mapped. The ID was made
+    // here, so finding it there means the account is still to be created.
+    const after = await readMapping(id);
+    if ('data' in after && after.data?.actualAccountId === actualAccountId) {
+      mapped = { data: after.data };
+    }
+  }
   if ('error' in mapped) return mapped;
   // Investments and loans are tracked off budget, as Actual suggests for
   // them; everything else is spending money.
