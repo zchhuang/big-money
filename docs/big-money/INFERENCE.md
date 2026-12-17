@@ -64,7 +64,9 @@ cannot check the answer.
 ### What category suggestions send
 
 Only this reaches the provider, besides the fixed prompt: the business name,
-`in` or `out`, and the names of the budget's visible categories.
+`in` or `out`, the names of the budget's visible categories, and the names from
+our standard set that the budget does not have (`addable`, at most 50), which
+the model may answer with when none of the owner's fits (L053).
 
 - The app sends our own server transaction IDs and category names
   (`POST /inference/categorize`). The server looks the transactions up in its

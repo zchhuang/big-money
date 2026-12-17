@@ -60,6 +60,8 @@ async function testAi() {
 export async function askAiCategories(request: {
   transactions: string[];
   categories: string[];
+  /** Names the budget could add; one can be the answer when no category fits. */
+  addable: string[];
 }) {
   return call<AiCategories>((url, headers) =>
     post(`${url}/categorize`, request, headers),

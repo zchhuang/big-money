@@ -55,6 +55,11 @@ export type ReviewEntry = {
    * answer (`abstained`, `retry`). With others it may be asked again.
    */
   askedWith?: string;
+  /**
+   * With `abstained`: none of the person's categories fits, and an AI would
+   * use this one of the standard set (its key), which they do not have.
+   */
+  newCategory?: string;
 };
 
 /** What the person's rules say of one version of a transaction. */
@@ -73,6 +78,8 @@ export type AiAnswer = {
   answer:
     | { kind: 'category'; category: string; model: string; version: string }
     | { kind: 'abstained' }
+    /** The key of a standard category the person does not have. */
+    | { kind: 'new-category'; key: string }
     | { kind: 'invalid' };
 };
 
@@ -119,6 +126,8 @@ export type ReviewState = {
   decisions: Decision[];
   /** The app's only: the CLI makes no rules. */
   savedRules?: SavedRule[];
+  /** Standard categories (keys) an AI suggested adding and the person declined. */
+  declinedCategories?: string[];
 };
 
 export type ReviewLedger<T extends ReviewTransaction = ReviewTransaction> = {

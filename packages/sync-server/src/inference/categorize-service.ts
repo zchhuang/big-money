@@ -10,6 +10,7 @@ import type { InferenceService } from './service';
 
 export const MAX_TRANSACTIONS = 100;
 const MAX_CATEGORIES = 300;
+const MAX_ADDABLE = 50;
 const MAX_CATEGORY_LENGTH = 200;
 
 export type CategorizeResult = {
@@ -28,7 +29,7 @@ export function createCategorizeService(
     async categorize(raw: unknown): Promise<CategorizeResult | null> {
       const request = readRequest(raw);
       if (!request) return null;
-      const { ids, categories } = request;
+      const { ids, categories, addable } = request;
       // Before any record is opened: off means off.
       const isAnyName = tasks.refusal('categorize-names') === null;
       const task = isAnyName ? 'categorize-names' : 'categorize';
@@ -52,7 +53,7 @@ export function createCategorizeService(
       const result = await tasks.runItems(
         task,
         asked.map(({ item }) => item),
-        { categories },
+        { categories, addable },
         { onlyFor: provider },
       );
       const answers = new Map<string, CategorizeResult['answers'][string]>(
@@ -74,7 +75,7 @@ export function createCategorizeService(
 
 function readRequest(
   raw: unknown,
-): { ids: string[]; categories: string[] } | null {
+): { ids: string[]; categories: string[]; addable: string[] } | null {
   if (!isRecord(raw)) return null;
   const ids = readTexts(raw.transactions, MAX_TRANSACTIONS, 200);
   const categories = readTexts(
@@ -82,13 +83,21 @@ function readRequest(
     MAX_CATEGORIES,
     MAX_CATEGORY_LENGTH,
   );
+  // An app from before it could be sent leaves it out.
+  const addable = readTexts(
+    raw.addable ?? [],
+    MAX_ADDABLE,
+    MAX_CATEGORY_LENGTH,
+  );
   // Two budget rows can come from one bank transaction. Two categories of one
   // name cannot be told apart, which the app sees to.
   return ids &&
     categories &&
+    addable &&
     categories.length > 0 &&
-    new Set(categories).size === categories.length
-    ? { ids, categories }
+    new Set([...categories, ...addable]).size ===
+      categories.length + addable.length
+    ? { ids, categories, addable }
     : null;
 }
 

@@ -70,6 +70,22 @@ export function describeReviewOutcome(
       return describeCategorized(t, outcome);
     case 'auto':
       return describeAuto(t, outcome);
+    case 'added':
+      return outcome.count === 1
+        ? t('Added {{category}} and put 1 transaction in it.', {
+            category: outcome.name,
+            interpolation: { escapeValue: false },
+          })
+        : t('Added {{category}} and put {{count}} transactions in it.', {
+            category: outcome.name,
+            count: outcome.count,
+            interpolation: { escapeValue: false },
+          });
+    case 'declined':
+      return t('{{category}} will not be suggested again.', {
+        category: outcome.name,
+        interpolation: { escapeValue: false },
+      });
     case 'dismissed':
       return outcome.count === 1
         ? t('Dismissed 1 suggestion.')
@@ -152,8 +168,17 @@ export function isWithheldFromAi({
 /** Why Categorize left this row as it was, when the AI itself was working. */
 export function describeNoSuggestion(
   t: TFunction,
-  { importedId, state }: Pick<ReviewQueueItem, 'importedId' | 'state'>,
+  {
+    importedId,
+    state,
+    newCategory,
+  }: Pick<ReviewQueueItem, 'importedId' | 'state' | 'newCategory'>,
 ): string {
+  if (newCategory) {
+    return t(
+      'Not categorized: none of your categories fits. AI suggests adding one, above the list.',
+    );
+  }
   if (!LINKED_BANK_ROW.test(importedId ?? '')) {
     return t(
       'Not categorized: AI only looks at transactions from a linked bank. Choose a category yourself.',

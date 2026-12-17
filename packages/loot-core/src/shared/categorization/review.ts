@@ -108,6 +108,7 @@ export function createCategorizationReview<T extends ReviewTransaction>(
       delete saved.suggestion;
       delete saved.retryAt;
       delete saved.askedWith;
+      delete saved.newCategory;
     }
     return saved;
   }
@@ -192,6 +193,7 @@ export function createCategorizationReview<T extends ReviewTransaction>(
    * not come back if they clear the category later.
    */
   function settle(saved: ReviewEntry) {
+    delete saved.newCategory;
     if (!saved.suggestion) return;
     turnDown(saved, saved.suggestion);
     saved.state = 'pending';
@@ -332,6 +334,7 @@ export function createCategorizationReview<T extends ReviewTransaction>(
             saved.suggestion = proposal;
             saved.state = 'suggested';
             delete saved.retryAt;
+            delete saved.newCategory;
           } else {
             saved.state = model ? 'abstained' : 'pending';
           }
@@ -381,6 +384,7 @@ export function createCategorizationReview<T extends ReviewTransaction>(
             saved.state = 'pending';
             saved.attempts = 0;
             delete saved.retryAt;
+            delete saved.newCategory;
             isReopened = true;
           }
           const isOpen =
@@ -395,7 +399,8 @@ export function createCategorizationReview<T extends ReviewTransaction>(
       return open;
     },
     /**
-     * Keeps an AI's answers as suggestions, and returns how many it made. The
+     * Keeps an AI's answers as suggestions, of a category or of one to add,
+     * and returns how many it made. The
      * ledger is never touched, and an answer about a transaction that was
      * categorized, changed or decided since it was asked about is dropped.
      */
@@ -421,6 +426,12 @@ export function createCategorizationReview<T extends ReviewTransaction>(
             !categories.some(c => c.id === answer.category))
         ) {
           retryLater(saved);
+        } else if (answer.kind === 'new-category') {
+          saved.state = 'abstained';
+          if (!state.declinedCategories?.includes(answer.key)) {
+            saved.newCategory = answer.key;
+            made++;
+          }
         } else if (
           answer.kind === 'abstained' ||
           saved.dismissed?.includes(answer.category)
@@ -466,6 +477,7 @@ export function createCategorizationReview<T extends ReviewTransaction>(
             continue;
           }
           saved.state = 'suggested';
+          delete saved.newCategory;
           saved.suggestion = {
             category,
             confidence: 1,
@@ -501,8 +513,28 @@ export function createCategorizationReview<T extends ReviewTransaction>(
         saved.state = 'pending';
         delete saved.suggestion;
       }
-      if (withdrawn.length > 0) await save();
-      return withdrawn.length;
+      const toAdd = sources.includes('ai')
+        ? state.entries.filter(
+            e => e.newCategory && (!ids || ids.has(e.transactionId)),
+          )
+        : [];
+      for (const saved of toAdd) {
+        saved.state = 'pending';
+        delete saved.newCategory;
+      }
+      const count = withdrawn.length + toAdd.length;
+      if (count > 0) await save();
+      return count;
+    },
+    /** The person does not want this standard category: no AI offers it again. */
+    async declineCategory(key: string) {
+      state.declinedCategories = [
+        ...new Set([...(state.declinedCategories ?? []), key]),
+      ];
+      for (const saved of state.entries) {
+        if (saved.newCategory === key) delete saved.newCategory;
+      }
+      await save();
     },
     async approve(id: string, categoryId?: string, options?: ApproveOptions) {
       if (

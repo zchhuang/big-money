@@ -56,7 +56,7 @@ export type AiFailure = { reason: string; problem: string | null };
 /** The server's answer about which category each transaction belongs in. */
 export type AiCategories = {
   /**
-   * By bank transaction ID; `value` is a category's name. `skipped`: not a
+   * By bank transaction ID; `value` is a name that was sent. `skipped`: not a
    * business the server may ask about. A missing one was not reached, for the
    * reason in `stopped`.
    */

@@ -26,6 +26,7 @@ import type { AppReviewTransaction } from './ledger';
 import { createOwnerRules } from './owner-rules';
 import { forgetCategories, saveCategories } from './saved-categories';
 import type { SavedCategory } from './saved-categories';
+import { readAddableCategories } from './standard-set';
 import { openAppReviewState } from './storage';
 
 /** Why a review action was refused, for the client to explain. */
@@ -107,6 +108,7 @@ type ReviewServiceDeps = {
     categories: (request: {
       transactions: string[];
       categories: string[];
+      addable: string[];
     }) => Promise<{ data: AiCategories } | { error: string }>;
   };
 };
@@ -204,8 +206,14 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
 
   /** What to ask about next, after the owner's rules had their say. */
   async function nextForAi(settings: AiSettings, only?: readonly string[]) {
-    const { engine, ledger, scope } = await open();
+    const { engine, ledger, persistence, scope } = await open();
     const categories = await ledger.categories();
+    const declined = persistence.state.declinedCategories ?? [];
+    const addable = new Map(
+      (await readAddableCategories())
+        .filter(({ key }) => !declined.includes(key))
+        .map(({ key, name }) => [name, key]),
+    );
     const askedWith = sha256Hex(
       JSON.stringify([
         settings.provider,
@@ -213,6 +221,7 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
           ? settings.localModel
           : settings.geminiModel,
         categories.map(({ id, name }) => `${id} ${name}`).sort(),
+        [...addable.values()],
         // Another name may be sent then, so what got no answer is open again.
         ...(settings.sendAllNames ? ['all-names'] : []),
       ]),
@@ -283,7 +292,7 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
     const names = new Map(
       [...byName].filter((e): e is [string, string] => e[1] !== null),
     );
-    return { scope, changed, rows, hasMore, names, askedWith };
+    return { scope, changed, rows, hasMore, names, addable, askedWith };
   }
 
   /** Corrections are suggested a hundred at a time. */
@@ -345,6 +354,7 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
         rows,
         hasMore,
         names,
+        addable,
         askedWith,
       } = await serialize(() => nextForAi(settings.data, only));
       if (rows.length === 0 || names.size === 0) return none(null, before);
@@ -357,6 +367,7 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
       const result = await ai.categories({
         transactions: rows.map(row => row.bankId),
         categories: [...names.keys()],
+        addable: [...addable.keys()],
       });
       if ('error' in result) {
         return none({ reason: 'no-server', problem: result.error }, before);
@@ -377,6 +388,8 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
           }
           const category =
             answer.kind === 'answer' ? names.get(answer.value) : undefined;
+          const key =
+            answer.kind === 'answer' ? addable.get(answer.value) : undefined;
           toRecord.push({
             transactionId: id,
             fingerprint,
@@ -390,7 +403,9 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
                       model: provenance.model,
                       version: `${provenance.task}-v${provenance.version}`,
                     }
-                  : { kind: 'invalid' },
+                  : key
+                    ? { kind: 'new-category', key }
+                    : { kind: 'invalid' },
           });
         }
         return engine.recordAi(toRecord, askedWith);
@@ -409,7 +424,15 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
         // correction suggestions. No AI is asked here: askAi does that.
         await engine.recover();
         await engine.suggest({ limit: 100 });
-        const items = await engine.queue();
+        // One they have by now, however it came, is not offered any more.
+        const addable = new Set(
+          (await readAddableCategories()).map(({ key }) => key),
+        );
+        const items = (await engine.queue()).map(item =>
+          item.newCategory && !addable.has(item.newCategory)
+            ? { ...item, newCategory: undefined }
+            : item,
+        );
         const latest = engine.latestBatch();
         // Offer undo only when it would succeed as a whole.
         const isUndoable =
@@ -556,6 +579,10 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
           return { count };
         }),
       );
+    },
+
+    declineCategory(key: string) {
+      return serialize(async () => (await open()).engine.declineCategory(key));
     },
 
     reject(items: ReviewShown[]) {

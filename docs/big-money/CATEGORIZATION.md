@@ -128,6 +128,18 @@ and after which question: [INFERENCE.md](INFERENCE.md) (W11.2, L036).
 - **Shown as** "suggested by AI", with the same Accept and Dismiss. Nothing is
   applied without Accept, Categorize or Categorize all, unless automatic categorizing is on. The answer must be one of the categories sent, or it
   is thrown away; merchant text can at worst cause a wrong suggestion.
+- **New categories:** when none of the owner's categories fits, the AI may name
+  one of the standard set (below) the budget does not have. Review lists these
+  above the queue with the payees that would go in each. **Add** creates the
+  category in its standard group and puts those transactions in it; Undo takes
+  them out again and the category stays. **Dismiss** stops that category from
+  being suggested again on this device. Nothing is ever added without a press:
+  Categorize, Categorize all and automatic categorizing leave such rows alone.
+  Never offered: one whose name, or a name that means the same, a category
+  already has, hidden ones included (L053).
+- **Few categories:** with fewer than eight visible spending categories, and
+  something the AI passed on, a line above the queue says so and links to the
+  standard set.
 - **Dismissed** stays dismissed, also when the bank changes the transaction:
   the same category is not suggested for it again, by AI or by a rule.
   Accepting a suggestion or

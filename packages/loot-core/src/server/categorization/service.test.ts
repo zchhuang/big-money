@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { aqlQuery } from '#server/aql';
 import * as db from '#server/db';
 import { loadMappings } from '#server/db/mappings';
+import { runMutator } from '#server/mutators';
 import {
   deleteRule,
   getRules,
@@ -23,6 +24,7 @@ import type {
 
 import { listAutomatic, recordRun, undoAutomatic } from './automatic';
 import { createReviewService } from './service';
+import { addStandardCategory } from './standard-set';
 import { reviewScope, reviewStatePath } from './storage';
 
 let budgetDir: string;
@@ -375,7 +377,11 @@ describe('review service', () => {
 
 describe('asking the AI', () => {
   type Answer = AiCategories['answers'][string];
-  type Asked = { transactions: string[]; categories: string[] };
+  type Asked = {
+    transactions: string[];
+    categories: string[];
+    addable: string[];
+  };
   const isCalled = (value: string): Answer => ({ kind: 'answer', value });
 
   let asked: Asked[];
@@ -513,8 +519,11 @@ describe('asking the AI', () => {
       {
         transactions: expect.arrayContaining(['bank-t1', 'bank-t2']),
         categories: expect.arrayContaining(['Groceries', 'Travel']),
+        addable: expect.arrayContaining(['Eating Out', 'Health']),
       },
     ]);
+    expect(asked[0].addable).not.toContain('Groceries');
+    expect(asked[0].addable).not.toContain('Travel');
     expect(asked[0].transactions).toHaveLength(2);
 
     const items = await itemsById(review);
@@ -542,6 +551,55 @@ describe('asking the AI', () => {
       readFileSync(reviewStatePath(budgetDir, scope), 'utf8'),
     );
     expect(saved.decisions[0].suggestion.source).toBe('ai');
+  });
+
+  it('offers a missing standard category until it is added or declined, and never applies one', async () => {
+    answerAbout = id => isCalled(id === 'bank-t1' ? 'Health' : 'Eating Out');
+    const review = aiService();
+    expect((await review.askAi()).changed).toBe(3);
+    let items = await itemsById(review);
+    expect(items.get('t1')).toMatchObject({
+      state: 'abstained',
+      newCategory: 'health',
+    });
+    expect(items.get('t1')?.suggestion).toBeUndefined();
+    // What is applied unseen takes suggestions only.
+    expect(await review.applySuggestions(['t1', 't2'])).toEqual({
+      count: 0,
+      left: 2,
+    });
+    expect(await categoryOf('t1')).toBeNull();
+
+    await review.declineCategory('health');
+    items = await itemsById(review);
+    expect(items.get('t1')?.newCategory).toBeUndefined();
+    expect(items.get('t2')?.newCategory).toBe('eating-out');
+    await review.askAi();
+    expect(asked.at(-1)?.addable).not.toContain('Health');
+    // An answer that was not offered is none.
+    expect((await itemsById(review)).get('t1')).toMatchObject({
+      state: 'retry',
+    });
+
+    const added = await runMutator(() => addStandardCategory('eating-out'));
+    const category = 'id' in added ? added.id : '';
+    expect(
+      await db.first('SELECT name FROM categories WHERE id = ?', [category]),
+    ).toEqual({ name: 'Eating Out' });
+    expect((await itemsById(review)).get('t2')?.newCategory).toBeUndefined();
+    await review.approve([{ id: 't2', category }]);
+    expect(await categoryOf('t2')).toBe(category);
+  });
+
+  it('takes back what it would add when AI is turned off', async () => {
+    answerAbout = () => isCalled('Health');
+    const review = aiService();
+    await review.askAi();
+    if ('data' in settings) settings.data.enabled = false;
+    expect((await review.askAi()).changed).toBe(3);
+    const item = (await itemsById(review)).get('t1');
+    expect(item?.state).toBe('pending');
+    expect(item?.newCategory).toBeUndefined();
   });
 
   it("asks about nothing the owner's corrections or rules decide", async () => {
