@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
@@ -13,6 +14,7 @@ import { css } from '@emotion/css';
 import { Amount } from './Amount';
 import { AssignCell } from './AssignCell';
 import { LeftCell } from './LeftCell';
+import { useLinkedCategory } from './useBudgetLink';
 import { useFigureLabel } from './useFigureLabel';
 
 const tableClass = css({
@@ -52,6 +54,11 @@ export function CategoryTable({
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
   const labelOf = useFigureLabel();
+  const linked = useLinkedCategory();
+  const linkedRow = useRef<HTMLTableRowElement>(null);
+  useEffect(() => {
+    if (linked) linkedRow.current?.scrollIntoView?.({ block: 'center' });
+  }, [linked]);
   return (
     <table className={tableClass} aria-label={name}>
       <colgroup>
@@ -78,8 +85,21 @@ export function CategoryTable({
       </thead>
       <tbody>
         {categories.map(category => (
-          <tr key={category.id}>
-            <th scope="row" style={{ overflowWrap: 'anywhere' }}>
+          <tr
+            key={category.id}
+            ref={category.id === linked ? linkedRow : undefined}
+            aria-current={category.id === linked ? 'true' : undefined}
+          >
+            <th
+              scope="row"
+              style={{
+                overflowWrap: 'anywhere',
+                ...(category.id === linked && {
+                  boxShadow: `inset 3px 0 0 ${theme.warningText}`,
+                  paddingLeft: 9,
+                }),
+              }}
+            >
               {category.name}
             </th>
             <td>

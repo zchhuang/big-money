@@ -51,6 +51,12 @@ function wallClock(at: number, timeZone: string | null): WallClock {
   };
 }
 
+/** The calendar day at `at` in `timeZone`, as YYYY-MM-DD. */
+export function localDay(at: number, timeZone: string | null) {
+  const { year, month, day } = wallClock(at, timeZone);
+  return new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10);
+}
+
 /** How far `timeZone` is ahead of UTC at `at`, in ms. */
 function offsetAt(at: number, timeZone: string | null) {
   const clock = wallClock(at, timeZone);

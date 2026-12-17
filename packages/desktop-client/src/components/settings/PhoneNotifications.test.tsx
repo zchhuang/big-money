@@ -108,6 +108,13 @@ beforeEach(() => {
   channels = [];
   settings = {
     profile: {
+      'budget.limit': {
+        enabled: true,
+        close: 80,
+        over: 100,
+        month: true,
+        categories: [],
+      },
       'transaction.large': {
         enabled: true,
         threshold: { code: 'USD', scale: 2, minor: '50000' },

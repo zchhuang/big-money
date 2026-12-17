@@ -21,8 +21,14 @@ import {
   sendBark,
 } from './bark';
 import type { BarkMessage, BarkOutcome, BarkTransport } from './bark';
-import { alertMessage, summaryMessage, testMessage } from './messages';
-import { sendableAt } from './quiet-hours';
+import {
+  alertMessage,
+  budgetsMessage,
+  daysLeftIn,
+  summaryMessage,
+  testMessage,
+} from './messages';
+import { localDay, sendableAt } from './quiet-hours';
 import type {
   ChannelRow,
   DeliveryRepository,
@@ -37,6 +43,13 @@ export const PUSHES_PER_HOUR = 10;
 /** A push this late is dropped, so nothing floods in after an outage. */
 export const STALE_AFTER_MS = 24 * 3_600_000;
 const HOUR_MS = 3_600_000;
+/**
+ * Budget alerts wait for the next whole minute that is at least this far off.
+ * What a bank refresh brings is categorized over some seconds, and goes as one
+ * push; and an amount corrected at once sends nothing.
+ */
+const BUDGET_WAIT_MS = 30_000;
+const MINUTE_MS = 60_000;
 /** A claim older than this was a run that died (the job times out at 60s). */
 const CLAIM_STALE_MS = 5 * 60_000;
 const TESTS_KEPT = 5;
@@ -151,6 +164,11 @@ function secret(key: string): ChannelSecret {
     key,
     iv: randomBarkText(BARK_IV_LENGTH),
   };
+}
+
+/** A budget's month that ended while its push waited is nobody's news. */
+function isMonthOver({ payload }: AlertView, today: string) {
+  return 'budgetId' in payload && daysLeftIn(payload.month, today) < 0;
 }
 
 export function createDeliveryService(deps: DeliveryDeps) {
@@ -340,8 +358,12 @@ export function createDeliveryService(deps: DeliveryDeps) {
       }
       for (const channel of repository.memberChannels()) {
         const person = deps.person(channel.userId);
-        const dueAt = sendableAt(at, person.quietHours, person.timezone);
         for (const alert of alerts) {
+          const ready =
+            alert.type === 'budget.limit'
+              ? Math.ceil((at + BUDGET_WAIT_MS) / MINUTE_MS) * MINUTE_MS
+              : at;
+          const dueAt = sendableAt(ready, person.quietHours, person.timezone);
           const owner = ownerOf.get(alert.id);
           if (owner !== undefined && owner !== channel.userId) continue;
           const queued = repository.queue({
@@ -353,7 +375,9 @@ export function createDeliveryService(deps: DeliveryDeps) {
             dueAt,
             now: at,
           });
-          if (queued) due.set(channel.id, dueAt);
+          if (queued) {
+            due.set(channel.id, Math.min(due.get(channel.id) ?? dueAt, dueAt));
+          }
         }
       }
       for (const [channelId, dueAt] of due) deps.enqueue(channelId, dueAt);
@@ -395,6 +419,7 @@ export function createDeliveryService(deps: DeliveryDeps) {
         return { retry: null };
       }
       const person = deps.person(channel.userId);
+      const today = localDay(at, person.timezone);
       const views = new Map<string, AlertView>(
         deps.alerts
           .list(channel.userId, at)
@@ -417,7 +442,12 @@ export function createDeliveryService(deps: DeliveryDeps) {
           const send: { row: DeliveryRow; alert: AlertView }[] = [];
           for (const row of repository.due(channel.id, at)) {
             const alert = row.alertId ? views.get(row.alertId) : undefined;
-            if (!alert || alert.state !== 'open' || alert.isDismissed) {
+            if (
+              !alert ||
+              alert.state !== 'open' ||
+              alert.isDismissed ||
+              isMonthOver(alert, today)
+            ) {
               repository.finish([row.id], null, { state: 'suppressed' });
             } else if (at - row.createdAt > STALE_AFTER_MS) {
               repository.finish([row.id], null, { state: 'expired' });
@@ -469,8 +499,12 @@ export function createDeliveryService(deps: DeliveryDeps) {
       const { send, budget, claimId } = decision;
 
       const lockScreen = person.lockScreen;
+      const budgets = send.filter(({ alert }) => alert.type === 'budget.limit');
+      const together = budgets.length > 1 ? budgets : [];
+      const single = send.filter(item => !together.includes(item));
+      const count = single.length + (together.length > 0 ? 1 : 0);
       const pushes: { message: BarkMessage; id: string; rows: string[] }[] =
-        send.length > COLLAPSE_OVER || send.length > budget
+        count > COLLAPSE_OVER || count > budget
           ? [
               {
                 message: summaryMessage(
@@ -488,12 +522,32 @@ export function createDeliveryService(deps: DeliveryDeps) {
                 rows: send.map(item => item.row.id),
               },
             ]
-          : send.map(item => ({
-              message: alertMessage(item.alert, lockScreen, config.appUrl),
-              // A changed alert replaces its notification on the phone.
-              id: item.alert.id,
-              rows: [item.row.id],
-            }));
+          : [
+              ...single.map(item => ({
+                message: alertMessage(
+                  item.alert,
+                  lockScreen,
+                  config.appUrl,
+                  today,
+                ),
+                // A changed alert replaces its notification on the phone.
+                id: item.alert.id,
+                rows: [item.row.id],
+              })),
+              ...(together.length > 0
+                ? [
+                    {
+                      message: budgetsMessage(
+                        together.map(({ alert }) => alert),
+                        lockScreen,
+                        config.appUrl,
+                      ),
+                      id: randomUUID(),
+                      rows: together.map(({ row }) => row.id),
+                    },
+                  ]
+                : []),
+            ];
 
       let retry: string | null = null;
       for (const push of pushes) {

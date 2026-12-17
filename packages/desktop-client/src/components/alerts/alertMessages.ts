@@ -1,3 +1,4 @@
+import * as monthUtils from '@actual-app/core/shared/months';
 import type {
   AlertEntity,
   AlertMoney,
@@ -12,6 +13,9 @@ import {
   formatAge,
 } from '#components/banksync/connectionStatus';
 import type { StatusTone } from '#components/banksync/connectionStatus';
+
+import { describeBudgetAlert } from './budgetAlertText';
+import { formatMoney, formatOutflow } from './formatAlertMoney';
 
 export type AlertText = {
   title: string;
@@ -72,37 +76,6 @@ function backupProblemPhrase(t: TFunction, problem: BackupProblem): string {
     default:
       problem satisfies never;
       return t('The backup could not be made.');
-  }
-}
-
-/** An exact amount in its own currency, as money out (no minus sign). */
-export function formatOutflow(amount: AlertMoney, language: string) {
-  const minor = BigInt(amount.minor);
-  return formatMoney(
-    { ...amount, minor: (minor < 0n ? -minor : minor).toString() },
-    language,
-  );
-}
-
-/** An exact amount in its own currency, with its sign. */
-export function formatMoney(amount: AlertMoney, language: string) {
-  const minor = BigInt(amount.minor);
-  const sign = minor < 0n ? '-' : '';
-  const units = minor < 0n ? -minor : minor;
-  const divisor = 10n ** BigInt(amount.scale);
-  const whole = units / divisor;
-  const fraction = (units % divisor).toString().padStart(amount.scale, '0');
-  const decimal = `${sign}${amount.scale > 0 ? `${whole}.${fraction}` : whole}`;
-  try {
-    return new Intl.NumberFormat(language, {
-      style: 'currency',
-      currency: amount.code,
-      minimumFractionDigits: amount.scale,
-      maximumFractionDigits: amount.scale,
-      // Exact for any amount below 2^53 minor units, at its own scale.
-    }).format(Number(decimal));
-  } catch {
-    return `${decimal} ${amount.code}`;
   }
 }
 
@@ -247,6 +220,12 @@ export function describeAlert(
   }
   if (alert.type === 'balance.low') {
     return describeLow(t, alert, now, language);
+  }
+  if (alert.type === 'budget.limit') {
+    return {
+      ...describeBudgetAlert(t, alert, language, monthUtils.currentDay()),
+      when: openedOrResolved(t, alert, now),
+    };
   }
   const resolvedAt = alert.state === 'resolved' ? alert.resolvedAt : null;
 

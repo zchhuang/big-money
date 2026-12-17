@@ -28,6 +28,7 @@ import { layOutColumns } from './layOutColumns';
 import { MonthColumns } from './MonthColumns';
 import { MonthDetails } from './MonthDetails';
 import { SERIES_COLORS } from './seriesColors';
+import { useLinkedCategory } from './useBudgetLink';
 import { useMonthTitle } from './useMonthTitle';
 
 type GroupPanelProps = {
@@ -59,7 +60,9 @@ export function GroupPanel({
   const describe = useMonthTitle();
   const [isOpened, setIsOpened] = useState<boolean | null>(null);
   // Once opened it stays, or covering a category would close it.
-  if (needsAttention && isOpened === null) setIsOpened(true);
+  const linked = useLinkedCategory();
+  const isLinked = group.categories.some(({ id }) => id === linked);
+  if ((needsAttention || isLinked) && isOpened === null) setIsOpened(true);
   const isOpen = !isNarrowWidth || isOpened === true;
 
   const color = SERIES_COLORS[group.colorIndex];

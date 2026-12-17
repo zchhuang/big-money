@@ -5,6 +5,7 @@ const SETTINGS_PAGE_BY_ANCHOR = {
   formatting: 'general',
   language: 'general',
   'budget-type': 'general',
+  'budget-alerts': 'general',
   'phone-notifications': 'general',
   'ai-suggestions': 'general',
   'ai-all-names': 'general',

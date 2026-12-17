@@ -6,7 +6,13 @@ import type { ConnectorAction } from '#connectors/models';
 import { actionMessages } from '#connectors/refresh';
 import type { Money } from '#financial/models';
 
-import type { AlertPayloads, AlertType, BalanceLowEnding } from './models';
+import type {
+  AlertPayloads,
+  AlertType,
+  BalanceLowEnding,
+  BudgetLevel,
+  BudgetLimitEnding,
+} from './models';
 
 const healthStates = new Set<string>([
   'pending',
@@ -181,6 +187,57 @@ function lowEnded(ended: unknown): { ended?: BalanceLowEnding } {
   throw new Error('alert-payload-invalid');
 }
 
+function isLevel(value: unknown): value is BudgetLevel {
+  return value === 'close' || value === 'over';
+}
+
+function limitEnded(ended: unknown): { ended?: BudgetLimitEnding } {
+  if (ended === undefined) return {};
+  if (ended === 'within' || ended === 'month-over' || ended === 'turned-off') {
+    return { ended };
+  }
+  throw new Error('alert-payload-invalid');
+}
+
+function budgetLimit(raw: unknown): AlertPayloads['budget.limit'] {
+  if (typeof raw !== 'object' || raw === null) {
+    throw new Error('alert-payload-invalid');
+  }
+  const budgetId = field(raw, 'budgetId');
+  const month = field(raw, 'month');
+  const categoryId = stringOrNull(field(raw, 'categoryId'));
+  const categoryName = stringOrNull(field(raw, 'categoryName'));
+  const level = field(raw, 'level');
+  const told = field(raw, 'told');
+  const asOf = field(raw, 'asOf');
+  if (
+    typeof budgetId !== 'string' ||
+    typeof month !== 'string' ||
+    !/^\d{4}-\d{2}$/.test(month) ||
+    categoryId === undefined ||
+    categoryName === undefined ||
+    !isLevel(level) ||
+    !isLevel(told) ||
+    typeof asOf !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(asOf)
+  ) {
+    throw new Error('alert-payload-invalid');
+  }
+  return {
+    budgetId,
+    month,
+    categoryId,
+    categoryName,
+    level,
+    spent: readMoney(field(raw, 'spent')),
+    limit: readMoney(field(raw, 'limit')),
+    due: readMoney(field(raw, 'due')),
+    asOf,
+    told,
+    ...limitEnded(field(raw, 'ended')),
+  };
+}
+
 function largeBatch(raw: object): AlertPayloads['transaction.large'] {
   const provider = field(raw, 'provider');
   const connectionId = field(raw, 'connectionId');
@@ -279,6 +336,7 @@ const parsers: { [T in AlertType]: (raw: unknown) => AlertPayloads[T] } = {
   'backup.key-changed': backupKeyChanged,
   'transaction.large': transactionLarge,
   'balance.low': balanceLow,
+  'budget.limit': budgetLimit,
   'channel.push_stopped': channelStopped,
 };
 

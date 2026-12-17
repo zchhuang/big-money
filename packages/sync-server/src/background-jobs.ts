@@ -57,6 +57,7 @@ import {
   enqueueEvaluation,
   evaluateJob,
   readAlertChannels,
+  readEndedBudgetMonths,
   readProfileReports,
   scheduleSweep,
   sweepJob,
@@ -236,6 +237,11 @@ function registerAlertJobs({ db, vaultKey, plaid, backups }: AlertJobsOptions) {
       // Phones need no Plaid either: one that stopped is always told.
       const reports: (SourceReport | EventReport)[] = [
         channelAttention(readAlertChannels(db, vault, profileId)),
+        // Budgets are the app's to read; only their months end here.
+        ...readEndedBudgetMonths(
+          createAlertStore(db, vault, profileId),
+          evaluatedAt,
+        ),
       ];
       if (plaid) {
         // The same connection list and health Bank Sync shows.

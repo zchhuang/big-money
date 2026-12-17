@@ -1,5 +1,5 @@
 import { send } from '@actual-app/core/platform/client/connection';
-import type { AlertInbox } from '@actual-app/core/types/models';
+import type { AlertInbox, AlertSettings } from '@actual-app/core/types/models';
 import { queryOptions } from '@tanstack/react-query';
 
 // A budget the server does not serve (signed out, no server, not synced)
@@ -22,6 +22,24 @@ export const ALERTS_POLL_MS = 60_000;
 
 export const alertQueries = {
   all: () => ['alerts'],
+  /** Null when the server has no alerts for this budget. */
+  settings: () =>
+    queryOptions<AlertSettings | null>({
+      queryKey: [...alertQueries.all(), 'settings'],
+      queryFn: async () => {
+        const result = await send('alerts-settings-get');
+        if ('error' in result) {
+          if (
+            NOT_SERVED.has(result.error) ||
+            result.error === 'alerts-disabled'
+          ) {
+            return null;
+          }
+          throw new InboxError(result.error);
+        }
+        return result.data;
+      },
+    }),
   inbox: () =>
     queryOptions<InboxState>({
       queryKey: [...alertQueries.all(), 'inbox'],

@@ -128,6 +128,37 @@ export type BalanceLowPayload = {
 
 export type BalanceLowEnding = 'recovered' | 'unwatched' | 'turned-off';
 
+/** Most of a budget is spent early in the month, or more than all of it. */
+export type BudgetLevel = 'close' | 'over';
+
+/**
+ * `budget.limit`: spending is close to a budget, or over it. One alert for
+ * each category and month of a budget, or the month as a whole. Only the app
+ * can read a budget, so it is the app that reports this.
+ */
+export type BudgetLimitPayload = {
+  /** The budget's file. */
+  budgetId: string;
+  /** YYYY-MM */
+  month: string;
+  /** Null for the month as a whole. */
+  categoryId: string | null;
+  categoryName: string | null;
+  level: BudgetLevel;
+  spent: Money;
+  limit: Money;
+  /** Scheduled payments still to come; zero for a category. */
+  due: Money;
+  /** The person's own day when the app worked it out (YYYY-MM-DD). */
+  asOf: string;
+  /** The highest level told this month: it is not told again. */
+  told: BudgetLevel;
+  /** Why a resolved alert ended. */
+  ended?: BudgetLimitEnding;
+};
+
+export type BudgetLimitEnding = 'within' | 'month-over' | 'turned-off';
+
 /** Every alert type and its payload. A new type is a new entry here. */
 export type AlertPayloads = {
   'connection.attention': ConnectionAttentionPayload;
@@ -135,6 +166,7 @@ export type AlertPayloads = {
   'backup.key-changed': BackupKeyChangedPayload;
   'transaction.large': TransactionLargePayload;
   'balance.low': BalanceLowPayload;
+  'budget.limit': BudgetLimitPayload;
   'channel.push_stopped': ChannelStoppedPayload;
 };
 
@@ -155,8 +187,19 @@ export const ALERT_TYPES: readonly AlertType[] = [
   'backup.key-changed',
   'transaction.large',
   'balance.low',
+  'budget.limit',
   'channel.push_stopped',
 ];
+
+/** When a budget is told of: percentages of it, and null is never. */
+export type BudgetLimitSettings = {
+  close: number | null;
+  over: number | null;
+  /** The month as a whole too, not only its categories. */
+  month: boolean;
+  /** Categories with a `close` of their own; null is never anything. */
+  categories: { categoryId: string; close: number | null }[];
+};
 
 /**
  * What the profile chose to be told (plans/alerts.md decision 6). A
@@ -164,6 +207,8 @@ export const ALERT_TYPES: readonly AlertType[] = [
  * collecting stopped.
  */
 export type ProfileAlertSettings = {
+  /** `enabled` follows from the levels: off when both are never. */
+  'budget.limit': { enabled: boolean } & BudgetLimitSettings;
   'transaction.large': { enabled: boolean; threshold: Money };
   'balance.low': {
     enabled: boolean;
@@ -174,6 +219,7 @@ export type ProfileAlertSettings = {
 /** The types a profile can turn on and off. */
 export type SwitchableType = keyof ProfileAlertSettings;
 export const SWITCHABLE_TYPES: readonly SwitchableType[] = [
+  'budget.limit',
   'transaction.large',
   'balance.low',
 ];
@@ -201,6 +247,7 @@ export type AlertSettings = {
 /** A change to the settings; what it leaves out stays as it is. */
 export type AlertSettingsChange = {
   profile?: {
+    'budget.limit'?: Partial<BudgetLimitSettings>;
     'transaction.large'?: Partial<ProfileAlertSettings['transaction.large']>;
     'balance.low'?: Partial<ProfileAlertSettings['balance.low']>;
   };
@@ -229,6 +276,11 @@ export type AlertDraft<T extends AlertType = AlertType> = {
    */
   variant: string;
   payload: AlertPayloads[T];
+  /**
+   * The person knows this already: it shows in the inbox, but does not count
+   * as new and is not pushed.
+   */
+  isTold?: boolean;
 };
 
 /**
@@ -240,6 +292,7 @@ export type AlertDraft<T extends AlertType = AlertType> = {
  *   retrying); their open alerts stay as they are.
  * - `ended`: open alerts that end now for a reason the person should see
  *   (an account no longer watched): each resolves with this payload.
+ * - `marked`: subjects seen for the first time, as for an `EventReport`.
  * Every other open alert of the type is resolved: the condition ended.
  */
 export type SourceReport<T extends AlertType = AlertType> = {
@@ -248,6 +301,7 @@ export type SourceReport<T extends AlertType = AlertType> = {
   raised: AlertDraft<T>[];
   unknown: string[];
   ended?: AlertDraft<T>[];
+  marked?: string[];
 };
 
 /**

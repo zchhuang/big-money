@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import express from 'express';
 import request from 'supertest';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getAccountDb } from '#account-db';
 import { createVault } from '#plaid/vault';
@@ -97,6 +97,98 @@ afterEach(() => {
     'DELETE FROM alert_person_settings WHERE user_id IN (?, ?)',
     ['genericAdmin', 'genericUser'],
   );
+});
+
+describe('/alerts/budget', () => {
+  const DAY = '2026-12-12';
+  const BUDGETS = [
+    ['alerts-budget-mine', 'genericAdmin'],
+    ['alerts-budget-theirs', 'genericUser'],
+  ];
+  beforeEach(() => {
+    for (const row of BUDGETS) {
+      getAccountDb().mutate(
+        'INSERT INTO files (id, owner, deleted) VALUES (?, ?, 0)',
+        row,
+      );
+    }
+  });
+  afterEach(() => {
+    for (const [id] of BUDGETS) {
+      getAccountDb().mutate('DELETE FROM files WHERE id = ?', [id]);
+    }
+    getAccountDb().mutate('DELETE FROM alert_subject_marks');
+  });
+
+  function send(
+    crossings: object[],
+    {
+      budget = 'alerts-budget-mine',
+      today = DAY,
+      pushed = [] as string[],
+      open = store as OpenAlerts,
+      fails = false,
+    } = {},
+  ) {
+    return request(
+      express()
+        .use(express.json())
+        .use(
+          createAlertsRouter(
+            open,
+            () => T0 + 1000,
+            settingsOf,
+            undefined,
+            (profileId, surfaced) => {
+              if (fails) throw new Error('phone-down');
+              pushed.push(...surfaced.map(() => profileId));
+            },
+          ),
+        ),
+    )
+      .post('/budget')
+      .set('x-actual-token', 'valid-token')
+      .set('x-actual-file-id', budget)
+      .send({ today, currency: { code: 'USD', scale: 2 }, crossings });
+  }
+  const food = {
+    categoryId: 'food',
+    name: 'Fixture Food',
+    level: 'over',
+    spent: 51000,
+    limit: 50000,
+    due: 0,
+  };
+
+  it('raises what is new in the budget and hands it to the phones', async () => {
+    const pushed: string[] = [];
+    await send([], { pushed });
+    const res = await send([food], { pushed });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ raised: 1 });
+    expect(pushed).toEqual([ME]);
+    await send([food], { pushed });
+    expect(pushed).toEqual([ME]);
+    expect(store(ME).list('genericAdmin', T0 + 1000).alerts).toMatchObject([
+      { type: 'budget.limit', payload: { categoryName: 'Fixture Food' } },
+    ]);
+  });
+
+  it('keeps the alert when the phones cannot be told', async () => {
+    await send([]);
+    expect((await send([food], { fails: true })).status).toBe(200);
+    expect(store(ME).list('genericAdmin', T0 + 1000).alerts).toHaveLength(1);
+  });
+
+  it("refuses another person's budget, a bad report, and alerts off", async () => {
+    const theirs = await send([food], { budget: 'alerts-budget-theirs' });
+    expect(theirs.status).toBeGreaterThanOrEqual(400);
+    const old = await send([food], { today: '2026-11-12' });
+    expect(old.status).toBe(400);
+    expect(old.body.reason).toBe('invalid-budget-report');
+    expect((await send([food], { open: () => null })).status).toBe(503);
+    expect(store(ME).list('genericAdmin', T0).alerts).toEqual([]);
+  });
 });
 
 describe('/alerts', () => {

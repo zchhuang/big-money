@@ -9,6 +9,7 @@ import type {
   AlertInbox,
   AlertSettings,
   AlertSettingsChange,
+  BudgetAlertReport,
 } from '#types/models';
 
 import { session, settle } from './session';
@@ -54,6 +55,13 @@ export async function getAlertSettings() {
 export async function setAlertSettings(change: AlertSettingsChange) {
   return alerts<AlertSettings>((url, headers) =>
     patch(`${url}/settings`, change, headers),
+  );
+}
+
+/** Tells the server which budgets are close or over; it decides what is new. */
+export async function sendBudgetAlertReport(report: BudgetAlertReport) {
+  return alerts<{ raised: number }>((url, headers) =>
+    post(`${url}/budget`, report, headers),
   );
 }
 

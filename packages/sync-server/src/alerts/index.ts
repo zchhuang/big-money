@@ -128,6 +128,7 @@ export {
   readLowBalances,
   readProfileReports,
 } from './readers';
+export { readEndedBudgetMonths } from './budget-reports';
 export { isSettingsRefusal } from './settings-service';
 export type { AlertSettingsService, SettingsAccount } from './settings-service';
 export type { FinancialReads } from './readers';
