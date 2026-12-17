@@ -21,6 +21,8 @@ import { build, defineConfig, loadEnv } from 'vite';
 import type { Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+import { viteOpenFalse } from './src/viteOpenFalse';
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Compile every workspace package that ships React components. Workspace
 // imports resolve to their real paths under packages/<name>/src, so any
@@ -367,6 +369,7 @@ export default defineConfig(async ({ mode, command }) => {
       tsconfigPaths: true,
     },
     plugins: [
+      viteOpenFalse(),
       // electron (desktop) builds do not support PWA
       mode === 'desktop'
         ? undefined

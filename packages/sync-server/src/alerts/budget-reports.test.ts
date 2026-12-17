@@ -49,9 +49,17 @@ function crossing(id: string | null, level: Level) {
 /** Sends a report as the app does, and answers how many alerts are news. */
 function report(
   crossings: Record<string, Level>,
-  { day = DAY, at = `${day}${NOON}`, budget = 'budget-1' } = {},
+  {
+    day = DAY,
+    at,
+    budget = 'budget-1',
+  }: Partial<{
+    day: string;
+    at: string;
+    budget: string;
+  }> = {},
 ) {
-  const now = Date.parse(at);
+  const now = Date.parse(at ?? `${day}${NOON}`);
   const parsed = parseBudgetReport(
     {
       today: day,
