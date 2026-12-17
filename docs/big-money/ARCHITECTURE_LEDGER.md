@@ -1675,6 +1675,19 @@ Names suggested by AI are on `claude/suggest-payee-names`.
   in `shared/wealth/readLedger.ts`, which is handed a way to ask the open
   budget. Labels, colors and caching stay in the app.
 
+### L054 — A bill counts against the budget when money leaves its accounts
+
+- **Decision (2026-12-17):** the Budget page takes the month's scheduled payments
+  off the budget before saying how the month stands.
+  `shared/budget-month-line.ts` decides which (`isSpendingDue`): those not paid
+  yet, from an account in the budget, to anywhere outside it. So a loan or
+  savings account outside the budget counts, and a card inside it does not.
+- **Contract:** spending by day follows the budget sheet's own rule (categorized,
+  on a budget account, hidden categories only in an envelope budget), so the line
+  ends on the total the table shows.
+- **Not decided here:** schedules store no category. Showing one per bill needs
+  it derived from the schedule's rule, or from its last payment.
+
 ### L053 — A log line holds only fields that were listed for it
 
 - **Decision (2026-12-16, owner asked for the track):** the sync server logs

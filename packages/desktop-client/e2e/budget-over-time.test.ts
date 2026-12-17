@@ -27,6 +27,13 @@ test.describe('Budget over time', () => {
     await expect(budgetPage.budgeted('Food')).toHaveText('400.00');
     await expect(budgetPage.left('Clothing')).toContainText('−60.00');
     await expect(budgetPage.spent).toContainText('135.00');
+    // 3,030 budgeted, less 135 spent and 29,160 of bills still due.
+    await expect(page.getByTestId('month-answer')).toHaveText(
+      'Over by 26,265.00 once the bills are paid',
+    );
+    await expect(page.getByRole('region', { name: 'Still due' })).toContainText(
+      'Phone bills',
+    );
     await expect(page).toMatchThemeScreenshots();
   });
 
