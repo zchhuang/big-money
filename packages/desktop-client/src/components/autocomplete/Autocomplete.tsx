@@ -38,7 +38,11 @@ type CommonAutocompleteProps<T extends AutocompleteItem> = {
   ) => ReactNode;
   itemToString?: (item: T) => string;
   shouldSaveFromKey?: (e: KeyboardEvent) => boolean;
-  filterSuggestions?: (suggestions: T[], value: string) => T[];
+  filterSuggestions?: (
+    suggestions: T[],
+    value: string,
+    step: string | null,
+  ) => T[];
   openOnFocus?: boolean;
   getHighlightedIndex?: (suggestions: T[]) => number | null;
   highlightFirst?: boolean;
@@ -55,7 +59,23 @@ type CommonAutocompleteProps<T extends AutocompleteItem> = {
 export type AutocompleteItem = {
   id?: string;
   name: string;
+  /**
+   * Choosing the item goes to this step of the menu, null for the first,
+   * instead of picking it. `filterSuggestions` is told the step. Typing or
+   * Escape leads back to the first.
+   */
+  nextStep?: string | null;
+  /** It only exists once it is picked, so its ID is never reported before. */
+  isNew?: boolean;
 };
+
+function isMenuStep(item: unknown): item is { nextStep: string | null } {
+  return item instanceof Object && 'nextStep' in item;
+}
+
+function isNewItem(item: unknown) {
+  return item instanceof Object && 'isNew' in item && item.isNew === true;
+}
 
 const inst: { lastChangeType?: StateChangeTypes } = {};
 
@@ -258,9 +278,10 @@ function SingleAutocomplete<T extends AutocompleteItem>({
   );
   const [isChanged, setIsChanged] = useState(false);
   const [originalItem, setOriginalItem] = useState(selectedItem);
+  const [step, setStep] = useState<string | null>(null);
   const filteredSuggestions = useMemo(
-    () => filterSuggestions(suggestions, value),
-    [filterSuggestions, suggestions, value],
+    () => filterSuggestions(suggestions, value, step),
+    [filterSuggestions, suggestions, value, step],
   );
   const [highlightedIndex, setHighlightedIndex] = useState(null);
   const [isOpen, setIsOpen] = useState(embedded);
@@ -286,6 +307,7 @@ function SingleAutocomplete<T extends AutocompleteItem>({
   };
   const close = () => {
     if (document.hasFocus()) {
+      setStep(null);
       setIsOpen(false);
       onClose?.();
     }
@@ -328,8 +350,23 @@ function SingleAutocomplete<T extends AutocompleteItem>({
     setValue(selectedItem ? getItemName(selectedItem) : '');
     setOriginalItem(selectedItem);
     setHighlightedIndex(null);
+    setStep(null);
     setIsOpen(embedded);
     setIsChanged(false);
+  }
+
+  function findHighlight(items: T[]) {
+    if (getHighlightedIndex) {
+      return getHighlightedIndex(items);
+    }
+    return highlightFirst && items.length ? 0 : null;
+  }
+
+  function goToStep(nextStep: string | null) {
+    setStep(nextStep);
+    setHighlightedIndex(
+      findHighlight(filterSuggestions(suggestions, value, nextStep)),
+    );
   }
 
   function onSelectAfter() {
@@ -346,8 +383,16 @@ function SingleAutocomplete<T extends AutocompleteItem>({
   return (
     <Downshift
       onSelect={(item, { inputValue }) => {
-        setSelectedItem(item);
+        if (isMenuStep(item)) {
+          goToStep(item.nextStep);
+          return;
+        }
+
+        if (!isNewItem(item)) {
+          setSelectedItem(item);
+        }
         setHighlightedIndex(null);
+        setStep(null);
 
         if (clearOnSelect) {
           setValue('');
@@ -402,9 +447,20 @@ function SingleAutocomplete<T extends AutocompleteItem>({
           return;
         }
 
+        if (isMenuStep(changes.selectedItem)) {
+          return;
+        }
+        if (isNewItem(changes.selectedItem)) {
+          // Shows its name, but must not match it against the others.
+          setValue(value);
+          return;
+        }
+
+        setStep(null);
+
         // Otherwise, filter the items and always the first item if
         // desired
-        const filteredSuggestions = filterSuggestions(suggestions, value);
+        const filteredSuggestions = filterSuggestions(suggestions, value, null);
 
         if (value === '') {
           // A blank value shouldn't highlight any item so that the field
@@ -416,12 +472,7 @@ function SingleAutocomplete<T extends AutocompleteItem>({
 
           setHighlightedIndex(null);
         } else {
-          const defaultGetHighlightedIndex = filteredSuggestions => {
-            return highlightFirst && filteredSuggestions.length ? 0 : null;
-          };
-          const highlightedIndex = (
-            getHighlightedIndex || defaultGetHighlightedIndex
-          )(filteredSuggestions);
+          const highlightedIndex = findHighlight(filteredSuggestions);
           // @ts-expect-error Types say there is no type
           if (changes.type !== Downshift.stateChangeTypes.clickItem) {
             fireUpdate(
@@ -455,7 +506,11 @@ function SingleAutocomplete<T extends AutocompleteItem>({
         ) {
           setHighlightedIndex(changes.highlightedIndex);
         }
-        if ('selectedItem' in changes) {
+        if (
+          'selectedItem' in changes &&
+          !isMenuStep(changes.selectedItem) &&
+          !isNewItem(changes.selectedItem)
+        ) {
           setSelectedItem(changes.selectedItem);
         }
 
@@ -592,6 +647,12 @@ function SingleAutocomplete<T extends AutocompleteItem>({
                       // Handle escape ourselves
                       if (e.key === 'Escape') {
                         e.nativeEvent['preventDownshiftDefault'] = true;
+
+                        if (step !== null) {
+                          e.stopPropagation();
+                          goToStep(null);
+                          return;
+                        }
 
                         if (!embedded && isOpen) {
                           e.stopPropagation();

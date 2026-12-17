@@ -551,6 +551,7 @@ function ActionEditor({
                   onChange={v => onChange('value', v)}
                   numberFormatType="currency"
                   inputStyle={{ height: 30 }}
+                  canCreateCategory
                 />
               )}
             </View>

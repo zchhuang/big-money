@@ -33,11 +33,23 @@ import { useSyncedPref } from '#hooks/useSyncedPref';
 import { envelopeBudget, trackingBudget } from '#spreadsheet/bindings';
 
 import { Autocomplete } from './Autocomplete';
+import { CreateCategoryItem } from './CreateCategoryItem';
+import {
+  CHOOSE_GROUP_STEP,
+  createCategoryItems,
+  isCreateItemId,
+  newCategoryGroupItems,
+} from './createCategoryItems';
+import type { CreateItem } from './createCategoryItems';
 import { filterCategorySuggestions } from './filterCategorySuggestions';
 import { ItemHeader } from './ItemHeader';
+import { useCreateCategoryFromMenu } from './useCreateCategoryFromMenu';
 
 type CategoryAutocompleteItem = Omit<CategoryEntity, 'group'> & {
   group?: CategoryGroupEntity;
+  nextStep?: string | null;
+  isNew?: boolean;
+  create?: CreateItem['create'];
 };
 
 type CategoryListProps = {
@@ -83,15 +95,39 @@ function CategoryList({
         };
   const categoryItems = items
     .map((item, index) => ({ ...item, highlightedIndex: index }))
-    .filter(item => item.id !== 'split');
+    .filter(item => item.id !== 'split' && !item.create);
+  const createItems = items.flatMap((item, index) =>
+    item.create ? [{ item, create: item.create, index }] : [],
+  );
+  const newGroupItems = createItems.filter(
+    ({ create }) => create.kind === 'in-group',
+  );
+  // Under the list instead of in it, so a long list does not hide them.
+  const pinnedItems = createItems.filter(
+    ({ create }) => create.kind !== 'in-group',
+  );
+  const hasList =
+    !!splitTransaction || categoryItems.length > 0 || newGroupItems.length > 0;
+
+  function renderCreateItem({ item, create, index }: (typeof createItems)[0]) {
+    return (
+      <CreateCategoryItem
+        key={item.id}
+        {...(getItemProps ? getItemProps({ item }) : {})}
+        create={create}
+        highlighted={highlightedIndex === index}
+        embedded={embedded}
+      />
+    );
+  }
 
   return (
-    <View>
+    <View style={{ minHeight: 0 }}>
       <View
         style={{
           overflowY: 'auto',
           willChange: 'transform',
-          padding: '5px 0',
+          padding: hasList ? '5px 0' : 0,
           ...(!embedded && { maxHeight: 175 }),
         }}
       >
@@ -146,7 +182,26 @@ function CategoryList({
             </Fragment>
           );
         })}
+        {newGroupItems.length > 0 &&
+          renderCategoryItemGroupHeader({
+            title: t('Choose a group for "{{name}}"', {
+              name: newGroupItems[0].item.name,
+              interpolation: { escapeValue: false },
+            }),
+          })}
+        {newGroupItems.map(renderCreateItem)}
       </View>
+      {pinnedItems.length > 0 && (
+        <View
+          style={{
+            flexShrink: 0,
+            padding: '5px 0',
+            ...(hasList && { borderTop: `1px solid ${theme.pillBorder}` }),
+          }}
+        >
+          {pinnedItems.map(renderCreateItem)}
+        </View>
+      )}
       {footer}
     </View>
   );
@@ -168,6 +223,11 @@ type CategoryAutocompleteProps = ComponentProps<
     props: ComponentPropsWithoutRef<typeof CategoryItem>,
   ) => ReactElement<typeof CategoryItem>;
   showHiddenCategories?: boolean;
+  /**
+   * Offers to create a category when none has the typed name. For menus that
+   * categorize transactions, not for those that look categories up.
+   */
+  canCreate?: boolean;
 };
 
 export function CategoryAutocomplete({
@@ -180,10 +240,12 @@ export function CategoryAutocomplete({
   renderCategoryItemGroupHeader,
   renderCategoryItem,
   showHiddenCategories,
+  canCreate = false,
   ...props
 }: CategoryAutocompleteProps) {
   const { data: { grouped: defaultCategoryGroups } = { grouped: [] } } =
     useCategories();
+  const createCategory = useCreateCategoryFromMenu();
   const categorySuggestions: CategoryAutocompleteItem[] = useMemo(() => {
     const allSuggestions = (categoryGroups || defaultCategoryGroups).reduce(
       (list, group) =>
@@ -216,6 +278,30 @@ export function CategoryAutocomplete({
     showHiddenCategories,
   ]);
 
+  // A category that does not exist yet is never reported as the choice: the
+  // one the menu was opened with stands until it is made.
+  const choiceProps =
+    canCreate && props.type !== 'multi'
+      ? {
+          ...props,
+          onUpdate: (id: string, text: string) =>
+            props.onUpdate?.(
+              isCreateItemId(id) ? getItemId(props.value) : id,
+              text,
+            ),
+          onSelect: async (id: string, text: string) => {
+            if (!isCreateItemId(id)) {
+              props.onSelect(id, text);
+              return;
+            }
+            const created = await createCategory(id, text);
+            if (created) {
+              props.onSelect(created.id, created.name);
+            }
+          },
+        }
+      : props;
+
   return (
     <Autocomplete
       strict
@@ -231,7 +317,18 @@ export function CategoryAutocomplete({
         }
         return 0;
       }}
-      filterSuggestions={filterCategorySuggestions}
+      filterSuggestions={(suggestions, value, step) => {
+        if (canCreate && step === CHOOSE_GROUP_STEP) {
+          return newCategoryGroupItems(defaultCategoryGroups, value);
+        }
+        const matches = filterCategorySuggestions(suggestions, value);
+        return canCreate
+          ? [
+              ...matches,
+              ...createCategoryItems(defaultCategoryGroups, value, matches),
+            ]
+          : matches;
+      }}
       suggestions={categorySuggestions}
       renderItems={(items, getItemProps, highlightedIndex) => (
         <CategoryList
@@ -246,9 +343,16 @@ export function CategoryAutocomplete({
           showBalances={showBalances}
         />
       )}
-      {...props}
+      {...choiceProps}
     />
   );
+}
+
+function getItemId(
+  value: CategoryAutocompleteItem | string | null | undefined,
+) {
+  // `Autocomplete` reports no choice as null, which its type leaves out.
+  return (typeof value === 'string' ? value : (value?.id ?? null)) as string;
 }
 
 function defaultRenderCategoryItemGroupHeader(

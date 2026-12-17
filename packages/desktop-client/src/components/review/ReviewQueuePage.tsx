@@ -143,6 +143,7 @@ export function ReviewQueuePage() {
           options: {
             title,
             closeOnSelect: true,
+            canCreate: true,
             onSelect: id => {
               if (id) onSelect(id);
             },

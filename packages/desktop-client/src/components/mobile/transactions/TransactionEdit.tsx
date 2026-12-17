@@ -985,6 +985,7 @@ const TransactionEditInner = memo<TransactionEditInnerProps>(
                       categoryGroups,
                       showHiddenCategories,
                       showNoneOption: true,
+                      canCreate: true,
                       month: monthUtils.monthFromDate(
                         unserializedTransaction.date,
                       ),

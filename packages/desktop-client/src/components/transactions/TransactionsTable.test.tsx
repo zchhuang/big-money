@@ -113,8 +113,10 @@ const categoryGroups = generateCategoryGroups([
 ]);
 vi.mock('../../hooks/useCategories', () => ({
   useCategories: () => ({
-    list: categoryGroups.flatMap(g => g.categories),
-    grouped: categoryGroups,
+    data: {
+      list: categoryGroups.flatMap(g => g.categories),
+      grouped: categoryGroups,
+    },
   }),
 }));
 
@@ -282,6 +284,7 @@ function initBasicServer() {
       grouped: categoryGroups,
       list: categories,
     }),
+    'category-create': async () => 'created-category',
     'tags-get': async () => tags,
     'tags-create': async (tag: Omit<TagEntity, 'id'>) => ({
       id: 'new-tag',
@@ -991,6 +994,26 @@ describe('Transactions', () => {
       'Bob-payee-item',
       'This guy on the side of the road-payee-item',
     ]);
+  });
+
+  test('a category created in the dropdown is saved on the transaction', async () => {
+    const { container, getTransactions } = renderTransactions();
+    const before = getTransactions()[2].category;
+
+    let input = await editField(container, 'category', 2);
+    await userEvent.clear(input);
+    await userEvent.type(input, 'zzz walker');
+    // Moving on without choosing it neither creates it nor changes the row.
+    await userEvent.tab();
+    expect(getTransactions()[2].category).toBe(before);
+
+    input = await editField(container, 'category', 2);
+    await userEvent.clear(input);
+    await userEvent.type(input, 'zzz walker[Enter][Enter]');
+    await waitFor(() =>
+      expect(getTransactions()[2].category).toBe('created-category'),
+    );
+    expect(getTransactions()[1].category).not.toBe('created-category');
   });
 
   // TODO: fix this test
