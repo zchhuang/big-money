@@ -14,7 +14,11 @@ import { undoable } from '#server/undo';
 import { listAutomatic, undoAutomatic } from './automatic';
 import { createReviewService } from './service';
 import type { ReviewApproval, ReviewShown, ReviewSplitLine } from './service';
-import { addStandardCategory, applyStandardSet } from './standard-set';
+import {
+  addNamedStandardCategory,
+  addStandardCategory,
+  applyStandardSet,
+} from './standard-set';
 import { reviewScope } from './storage';
 
 export type { AutomaticBatch, AutomaticItem } from './automatic';
@@ -85,8 +89,12 @@ function split({ id, lines }: { id: string; lines: ReviewSplitLine[] }) {
   return service.split(id, lines);
 }
 
-function addCategory({ key }: { key: string }) {
-  return addStandardCategory(key);
+async function addCategory({ key, name }: { key: string; name?: string }) {
+  if (name === undefined) return addStandardCategory(key);
+  const added = await addNamedStandardCategory(key, name);
+  // Under another name it would look missing, and be suggested again.
+  if ('id' in added) await service.declineCategory(key);
+  return added;
 }
 function declineCategory({ key }: { key: string }) {
   return service.declineCategory(key);

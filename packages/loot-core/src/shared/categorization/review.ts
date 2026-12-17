@@ -390,12 +390,17 @@ export function createCategorizationReview<T extends ReviewTransaction>(
      * not answered before, and not failing too often or too recently.
      * `askedWith` names the model and categories: what got no answer is open
      * again once they change. With `isAskedAgain` the person pressed for an
-     * answer, so what they dismissed or undid is open again too.
+     * answer, so what they dismissed or undid is open again too. Otherwise a
+     * category to add that is still `offered` (its key) stands: adding one of
+     * several must not take the others away.
      */
     async openForAi(
       askedWith: string,
       isCandidate: (transaction: T) => boolean = () => true,
-      { isAskedAgain = false } = {},
+      {
+        isAskedAgain = false,
+        offered = new Set(),
+      }: { isAskedAgain?: boolean; offered?: ReadonlySet<string> } = {},
     ): Promise<QueueItem<T>[]> {
       const transactions = await ledger.transactions();
       const categories = await ledger.categories();
@@ -411,12 +416,15 @@ export function createCategorizationReview<T extends ReviewTransaction>(
           validateSuggestion(saved, transaction, categories, transactions);
           if (
             (saved.state === 'abstained' || saved.state === 'retry') &&
-            saved.askedWith !== questionFor(saved, askedWith)
+            saved.askedWith !== questionFor(saved, askedWith) &&
+            (isAskedAgain ||
+              !saved.newCategory ||
+              !offered.has(saved.newCategory))
           ) {
             saved.state = 'pending';
             saved.attempts = 0;
             delete saved.retryAt;
-            delete saved.newCategory;
+            // `newCategory` stays until there is another answer.
             isReopened = true;
           }
           const isOpen =
@@ -452,6 +460,7 @@ export function createCategorizationReview<T extends ReviewTransaction>(
           continue;
         }
         saved.askedWith = questionFor(saved, askedWith);
+        delete saved.newCategory;
         if (
           answer.kind === 'invalid' ||
           (answer.kind === 'category' &&

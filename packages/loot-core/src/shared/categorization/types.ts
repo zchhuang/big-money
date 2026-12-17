@@ -56,8 +56,9 @@ export type ReviewEntry = {
    */
   askedWith?: string;
   /**
-   * With `abstained`: none of the person's categories fits, and an AI would
-   * use this one of the standard set (its key), which they do not have.
+   * With `abstained`, or while it is asked about again: none of the person's
+   * categories fits, and an AI would use this one of the standard set (its
+   * key), which they do not have.
    */
   newCategory?: string;
 };

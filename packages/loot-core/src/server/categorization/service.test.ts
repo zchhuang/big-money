@@ -25,7 +25,7 @@ import type {
 
 import { listAutomatic, recordRun, undoAutomatic } from './automatic';
 import { createReviewService } from './service';
-import { addStandardCategory } from './standard-set';
+import { addNamedStandardCategory, addStandardCategory } from './standard-set';
 import { reviewScope, reviewStatePath } from './storage';
 
 let budgetDir: string;
@@ -594,6 +594,49 @@ describe('asking the AI', () => {
     expect((await itemsById(review)).get('t2')?.newCategory).toBeUndefined();
     await review.approve([{ id: 't2', category }]);
     expect(await categoryOf('t2')).toBe(category);
+  });
+
+  it('keeps the other categories to add when one is added', async () => {
+    answerAbout = id => isCalled(id === 'bank-t1' ? 'Health' : 'Eating Out');
+    const review = aiService();
+    await review.askAi();
+    const added = await runMutator(() => addStandardCategory('health'));
+    const category = 'id' in added ? added.id : '';
+    await review.approve([{ id: 't1', category }]);
+
+    // Not even asked about again, so an AI that stopped takes nothing away.
+    asked = [];
+    await review.askAi();
+    expect(asked).toEqual([]);
+    expect((await itemsById(review)).get('t2')).toMatchObject({
+      state: 'abstained',
+      newCategory: 'eating-out',
+    });
+
+    // Gone once the budget has it, whoever added it.
+    await runMutator(() => addStandardCategory('eating-out'));
+    await review.askAi();
+    expect(asked).toHaveLength(1);
+    expect((await itemsById(review)).get('t2')?.newCategory).toBeUndefined();
+  });
+
+  it('adds a category under the name it was given, or uses the one that has it', async () => {
+    const named = (key: string, name: string) =>
+      runMutator(() => addNamedStandardCategory(key, name));
+    const nameOf = async (id: string) =>
+      db.first('SELECT name, hidden FROM categories WHERE id = ?', [id]);
+
+    const added = await named('eating-out', '  Going   out ');
+    expect(added).toEqual({ id: expect.any(String) });
+    const id = 'id' in added ? added.id : '';
+    expect(await nameOf(id)).toEqual({ name: 'Going out', hidden: 0 });
+
+    await runMutator(() => db.update('categories', { id, hidden: 1 }));
+    expect(await named('health', 'going out')).toEqual({
+      id,
+      isExisting: true,
+    });
+    expect(await nameOf(id)).toEqual({ name: 'Going out', hidden: 0 });
   });
 
   it('takes back what it would add when AI is turned off', async () => {

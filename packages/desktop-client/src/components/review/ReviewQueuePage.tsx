@@ -484,7 +484,7 @@ export function ReviewQueuePage() {
           suggested={newCategoryGroups(items)}
           isBusy={review.isBusy}
           isNarrow={isNarrowWidth}
-          onAdd={group => void review.addCategory(group)}
+          onAdd={(group, name) => void review.addCategory(group, name)}
           onDecline={group => void review.declineCategory(group)}
         />
 

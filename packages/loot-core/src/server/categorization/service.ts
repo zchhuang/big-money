@@ -296,7 +296,7 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
       row =>
         bankTransactionId(row.importedId) !== null &&
         (!only || only.includes(row.id)),
-      { isAskedAgain },
+      { isAskedAgain, offered: new Set(addable.values()) },
     );
     // Rows are asked about together only when the same categories were turned
     // down for them, which are then left out. The others come next.

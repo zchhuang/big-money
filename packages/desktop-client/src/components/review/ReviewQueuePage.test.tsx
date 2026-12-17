@@ -817,6 +817,35 @@ describe('categories an AI would add', () => {
     ).toBeInTheDocument();
   });
 
+  it('adds it under the name it was changed to, and Escape puts it back', async () => {
+    const calls = serve(
+      { items: [market, gym], undo: null },
+      { 'categorization-add-category': async () => ({ id: 'new' }) },
+    );
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Change the name Health' }),
+    );
+    await userEvent.keyboard('Wellness{Escape}');
+    expect(
+      screen.getByRole('button', { name: 'Add Health' }),
+    ).toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Change the name Groceries' }),
+    );
+    await userEvent.keyboard('Food shop{Enter}');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Add Food shop' }),
+    );
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        name: 'categorization-add-category',
+        args: { key: 'groceries', name: 'Food shop' },
+      }),
+    );
+  });
+
   it('categorizes nothing when the category could not be added', async () => {
     const calls = serve(
       { items: [market], undo: null },

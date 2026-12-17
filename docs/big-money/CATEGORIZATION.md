@@ -132,7 +132,10 @@ and after which question: [INFERENCE.md](INFERENCE.md) (W11.2, L036).
   one of the standard set (below) the budget does not have. Review lists these
   above the queue with the payees that would go in each. **Add** creates the
   category in its standard group and puts those transactions in it; Undo takes
-  them out again and the category stays. **Dismiss** stops that category from
+  them out again and the category stays. Its name can be changed first; a name
+  the budget already has uses that category instead. Adding or dismissing one
+  leaves the others listed, and they are not asked about again until
+  **Categorize** is pressed. **Dismiss** stops that category from
   being suggested again on this device. Nothing is ever added without a press:
   Categorize, Categorize all and automatic categorizing leave such rows alone.
   Never offered: one whose name, or a name that means the same, a category
