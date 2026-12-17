@@ -14,8 +14,7 @@ import { MonthStepper } from '#components/common/MonthStepper';
 
 import { Amount } from './Amount';
 import { AvailableFigure } from './AvailableFigure';
-import { CoverButton } from './CoverButton';
-import { FillMonthButton } from './FillMonthButton';
+import { MonthActions } from './MonthActions';
 
 type OverTimeHeaderProps = {
   budgetType: BudgetType;
@@ -41,7 +40,6 @@ export function OverTimeHeader({
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
   const now = budget.months.find(entry => entry.month === month);
-  const overspent = budget.overspent.at(0);
 
   return (
     <View
@@ -88,28 +86,15 @@ export function OverTimeHeader({
           onBudgetAction={onBudgetAction}
         />
       </View>
-      <View
-        style={{
-          flexDirection: isNarrowWidth ? 'column-reverse' : 'row',
-          marginLeft: isNarrowWidth ? undefined : 'auto',
-          gap: 8,
-        }}
-      >
-        <FillMonthButton
+      {/* On a phone the month's answer comes before them. */}
+      {!isNarrowWidth && (
+        <MonthActions
           budgetType={budgetType}
+          budget={budget}
           month={month}
           onBudgetAction={onBudgetAction}
         />
-        {overspent && (
-          <CoverButton
-            // Its menu starts from the category it was opened for.
-            key={overspent.id}
-            category={overspent}
-            month={month}
-            onBudgetAction={onBudgetAction}
-          />
-        )}
-      </View>
+      )}
     </View>
   );
 }

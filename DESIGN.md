@@ -108,9 +108,9 @@ Where the code differs from this document, this document is the target:
 - **Wealth** (section 5) is built (`components/wealth/`, route `/wealth`) and
   is where a budget opens. Its two companion views, "What it's made of" and
   "What moved it", are built too (`/wealth/made-of`, `/wealth/moved`).
-- **Budget over time** (section 5) is built (`components/budget/overTime/`,
-  route `/budget`). The table it replaced as the first view is at
-  `/budget/table`, unchanged.
+- **Budget** (section 5) is built (`components/budget/overTime/`, route
+  `/budget`), except the parts of "the month as a line" that its section marks
+  as not built. The table is at `/budget/table`, unchanged.
 - `.impeccable/design.json` was generated from the earlier implementation
   write-up, not from this file. Regenerate it before relying on it.
 
@@ -525,9 +525,34 @@ Layout B, decided by the owner on 2026-12-15 (W9.1).
 - **Closed accounts** fold away at the end. One that still holds money is
   listed in its type, marked closed, because the total counts it.
 
+### Budget: The Month As a Line
+
+The owner's pick of 2026-12-17, of three directions: `/budget` opens on whether
+this month is fine. No pie or donut. The editable table stays its own tab, as
+before: the owner was asked and chose only the direction.
+
+- **The answer:** a sentence in the Display size, 24px on a phone: "On track",
+  "Tight", "Over by", or only what is left when there is no usual month to judge
+  by. Chalk, or Outflow when over. Never Bullion. Under it, what it rests on.
+- **The line:** spending adds up through the month. Solid is spent, dotted adds
+  the bills to come, each a hollow dot on its day, dashed is the budget, and the
+  thin dim line is a usual month (the three finished ones before). Every line is
+  named at its end with its figure, below the chart on a phone. No series colors.
+- **A dot** is Outflow when overdue and Bullion when due today, as on Schedules.
+  What is overdue sits on today, the soonest it can be paid.
+- **Still due:** the bills in date order beside the line, after it on a phone.
+  A month that is over has none. A bill with no amount is listed, and the
+  sentence says it is not counted.
+- **What counts as a bill** is money that leaves the budget's accounts. Paying a
+  card in the budget does not: its purchases counted already.
+- **On a phone** the answer comes before the buttons.
+- **Not built:** "Where it went" (share bars by group that open to their
+  categories, with what is scheduled drawn hollow), twelve months in place of
+  seven, and each category's own history. Plan: `plans/budget-month-line.md`.
+
 ### Budget Over Time
 
-`/budget` opens on seven months. The owner's pick of 2026-12-15: every group on
+Under the line, seven months. The owner's pick of 2026-12-15: every group on
 its own, under one chart of everything.
 
 - **Header:** the month with arrows either side, spent over budget, To budget,

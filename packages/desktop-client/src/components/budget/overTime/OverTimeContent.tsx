@@ -11,7 +11,9 @@ import { SheetNameProvider } from '#hooks/useSheetName';
 import { useWideLayout } from '#hooks/useWideLayout';
 
 import { GroupPanel } from './GroupPanel';
+import { MonthActions } from './MonthActions';
 import { MonthByGroup } from './MonthByGroup';
+import { MonthLineSection } from './MonthLineSection';
 import { OverallChart } from './OverallChart';
 import { OverTimeHeader } from './OverTimeHeader';
 import type { OverTimeState } from './useBudgetOverTime';
@@ -21,7 +23,7 @@ type OverTimeContentProps = Extract<OverTimeState, { kind: 'ready' }> & {
   onBudgetAction: (month: string, action: string, arg?: unknown) => void;
 };
 
-/** The budget over time: all of it, then each group with its categories. */
+/** How the month stands, then the budget over time, as a whole and by group. */
 export function OverTimeContent({
   budgetType,
   month,
@@ -72,6 +74,15 @@ export function OverTimeContent({
         onSelectMonth={onSelectMonth}
         onBudgetAction={onBudgetAction}
       />
+      <MonthLineSection budgetType={budgetType} budget={budget} month={month} />
+      {isNarrowWidth && (
+        <MonthActions
+          budgetType={budgetType}
+          budget={budget}
+          month={month}
+          onBudgetAction={onBudgetAction}
+        />
+      )}
       <View
         style={{
           display: 'grid',

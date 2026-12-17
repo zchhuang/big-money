@@ -1028,7 +1028,8 @@ an integration accounts for both local records and provider access/billing.
   its history from the ledger, every account by class with its freshness, and
   the month's budget; `/wealth/made-of` shows what it is made of over time, and
   `/budget` shows spending by group over time. `/wealth/moved` explains a month's
-  change. Not built: upcoming obligations and projections. The past balance
+  change. Since 2026-12-17 `/budget` opens on the month as a line, with the bills
+  still due (`plans/budget-month-line.md`). Not built: projections past the month. The past balance
   of a connected loan is unknown until daily balances are read here.
   **Reports is hidden (2026-12-15, owner's decision)** until the owner picks one
   of three new designs: no menu offers it, its code and saved reports are kept,
