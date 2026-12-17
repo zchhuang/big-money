@@ -220,7 +220,7 @@ describe('creating a category from a menu', () => {
     const input = await renderMenu();
     await userEvent.type(input, 'vacation');
     expect(offers()).toEqual([
-      'Create category "Travel"in Living',
+      'Create category "Travel"Standard category, in Living',
       'Create category "vacation"',
     ]);
     await userEvent.keyboard('{Enter}');
@@ -235,7 +235,9 @@ describe('creating a category from a menu', () => {
   it('offers a standard name once, whatever its case', async () => {
     const input = await renderMenu();
     await userEvent.type(input, 'travel');
-    expect(offers()).toEqual(['Create category "Travel"in Living']);
+    expect(offers()).toEqual([
+      'Create category "Travel"Standard category, in Living',
+    ]);
   });
 
   it('refuses a name that is blank or already used', async () => {

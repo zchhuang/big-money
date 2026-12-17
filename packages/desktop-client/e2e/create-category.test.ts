@@ -59,7 +59,7 @@ test.describe('Creating a category where one is chosen', () => {
     await page.keyboard.press('c');
     await menu().waitFor();
     await page.keyboard.type('vacation');
-    await page.getByRole('option', { name: /“Travel”/ }).click();
+    await page.getByRole('option', { name: /"Travel"/ }).click();
     for (const index of [0, 1]) {
       await expect(
         accountPage.transactionTableRow.nth(index).getByTestId('category'),

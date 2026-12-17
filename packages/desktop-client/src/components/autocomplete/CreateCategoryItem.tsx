@@ -6,6 +6,7 @@ import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { TextOneLine } from '@actual-app/components/text-one-line';
 import { theme } from '@actual-app/components/theme';
+import { View } from '@actual-app/components/view';
 import { css } from '@emotion/css';
 
 import type { CreateItem } from './createCategoryItems';
@@ -28,7 +29,7 @@ export function CreateCategoryItem({
   const iconSize = isNarrowWidth ? 14 : 8;
   const isNotice = create.kind === 'hidden';
 
-  function describe(): { label: string; hint?: string } {
+  function describe(): { label: string; hint?: string; detail?: string } {
     const interpolation = { escapeValue: false };
     switch (create.kind) {
       case 'standard':
@@ -37,7 +38,10 @@ export function CreateCategoryItem({
             name: create.name,
             interpolation,
           }),
-          hint: t('in {{group}}', { group: create.groupName, interpolation }),
+          detail: t('Standard category, in {{group}}', {
+            group: create.groupName,
+            interpolation,
+          }),
         };
       case 'named':
         return {
@@ -64,7 +68,7 @@ export function CreateCategoryItem({
         throw new Error('Unknown item');
     }
   }
-  const { label, hint } = describe();
+  const { label, hint, detail } = describe();
   const Icon =
     create.kind === 'back'
       ? SvgCheveronLeft
@@ -99,7 +103,7 @@ export function CreateCategoryItem({
             : theme.menuAutoCompleteItemText,
         ...(isNarrowWidth && {
           ...styles.mobileMenuItem,
-          ...(isNotice && { height: 'auto' }),
+          ...((isNotice || detail) && { height: 'auto' }),
         }),
         ...(isNarrowWidth &&
           create.kind === 'in-group' && {
@@ -116,14 +120,26 @@ export function CreateCategoryItem({
       {isNotice ? (
         <Text>{label}</Text>
       ) : (
-        <TextOneLine style={{ flex: '0 1 auto' }}>{label}</TextOneLine>
+        <View style={{ flex: '0 1 auto', minWidth: 0 }}>
+          <TextOneLine>{label}</TextOneLine>
+          {detail && (
+            <TextOneLine
+              style={{
+                fontSize: isNarrowWidth ? 13 : 11,
+                color: theme.pageTextSubdued,
+              }}
+            >
+              {detail}
+            </TextOneLine>
+          )}
+        </View>
       )}
       {hint && (
         <Text
           style={{
             flexShrink: 0,
             marginLeft: 'auto',
-            color: highlighted ? 'inherit' : theme.pageTextSubdued,
+            color: theme.pageTextSubdued,
           }}
         >
           {hint}
