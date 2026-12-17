@@ -278,6 +278,7 @@ export type Modal =
         title?: string;
         categoryGroups?: CategoryGroupEntity[];
         onSelect: (categoryId: string | null, categoryName: string) => void;
+        canCreate?: boolean;
         month?: string | undefined;
         showHiddenCategories?: boolean;
         showNoneOption?: boolean;

@@ -175,6 +175,32 @@ export function useCreateCategoryMutation() {
   });
 }
 
+/** Adds a category of the standard set, in its group, and gives its ID. */
+export function useAddStandardCategoryMutation() {
+  const queryClient = useQueryClient();
+  const dispatch = useDispatch();
+  const { t } = useTranslation();
+
+  return useMutation({
+    mutationFn: async ({ key }: { key: string }) => {
+      const result = await send('categorization-add-category', { key });
+      if ('error' in result) {
+        throw new Error(result.error);
+      }
+      return result.id;
+    },
+    onSuccess: () => invalidateQueries(queryClient),
+    onError: error => {
+      console.error('Error adding a standard category:', error);
+      dispatchErrorNotification(
+        dispatch,
+        t('There was an error creating the category. Please try again.'),
+        error,
+      );
+    },
+  });
+}
+
 type UpdateCategoryPayload = {
   category: CategoryEntity;
 };

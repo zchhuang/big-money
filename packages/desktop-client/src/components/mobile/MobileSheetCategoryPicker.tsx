@@ -11,12 +11,14 @@ type MobileSheetCategoryPickerProps = {
   categoryGroups: CategoryGroupEntity[];
   valueName?: string;
   onSelect: (categoryId: string | null) => void;
+  canCreate?: boolean;
 };
 
 export function MobileSheetCategoryPicker({
   categoryGroups,
   valueName,
   onSelect,
+  canCreate,
 }: MobileSheetCategoryPickerProps) {
   const { t } = useTranslation();
   const dispatch = useDispatch();
@@ -34,6 +36,7 @@ export function MobileSheetCategoryPicker({
               options: {
                 categoryGroups,
                 showHiddenCategories: true,
+                canCreate,
                 onSelect: categoryId => onSelect(categoryId),
               },
             },

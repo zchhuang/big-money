@@ -192,7 +192,8 @@ export class StandardSetError extends Error {}
 /** Opening balances are found by this name, so it is never offered. */
 const STARTING_BALANCES = 'starting balances';
 
-function plain(name: string) {
+/** A name without case, punctuation and symbols, to compare by. */
+export function plain(name: string) {
   return name
     .toLowerCase()
     .replace(/&/g, ' and ')

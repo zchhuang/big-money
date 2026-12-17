@@ -34,6 +34,8 @@ type GenericInputProps = {
   ref?: Ref<HTMLInputElement>;
   style?: CSSProperties;
   inputStyle?: CSSProperties;
+  /** For a category to set, not one to look up: offers to create it. */
+  canCreateCategory?: boolean;
 } & (
   | ((
       | {
@@ -122,6 +124,7 @@ export const GenericInput = ({
   ref,
   style,
   inputStyle,
+  canCreateCategory,
   ...props
 }: GenericInputProps) => {
   const dispatch = useDispatch();
@@ -239,6 +242,7 @@ export const GenericInput = ({
           content = (
             <CategoryAutocomplete
               {...multiProps}
+              canCreate={canCreateCategory}
               categoryGroups={categoryGroups}
               openOnFocus={!isNarrowWidth}
               updateOnValueChange={isNarrowWidth}
@@ -256,6 +260,7 @@ export const GenericInput = ({
                       modal: {
                         name: 'category-autocomplete',
                         options: {
+                          canCreate: canCreateCategory,
                           onSelect: newValue => {
                             if (newValue === null) {
                               return;

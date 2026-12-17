@@ -251,6 +251,7 @@ export function useTransactionBatchActions() {
             options: {
               month: transactionsHaveSameMonth ? transactionMonth : undefined,
               showNoneOption: true,
+              canCreate: true,
               onSelect: categoryId => onChange(name, categoryId),
             },
           },

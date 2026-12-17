@@ -216,6 +216,7 @@ export function CloseAccountModal({
                       categoryGroups={categoryGroups}
                       valueName={category?.name}
                       onSelect={onSelectCategory}
+                      canCreate
                     />
                     {hasCategoryError && (
                       <FormError>
@@ -292,6 +293,7 @@ export function CloseAccountModal({
                         value={categoryId}
                         inputProps={{ placeholder: t('Select category...') }}
                         onSelect={onSelectCategory}
+                        canCreate
                       />
                       {hasCategoryError && (
                         <FormError>
