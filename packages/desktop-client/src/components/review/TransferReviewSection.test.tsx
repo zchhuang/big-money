@@ -15,7 +15,7 @@ import {
   TestProviders,
 } from '#mocks';
 
-import { ReviewQueuePage } from './ReviewQueuePage';
+import { ReviewLane } from './ReviewLane';
 
 // The Transfers section of the review queue, inside the real page. Only the
 // budget's engine (`send`) is stood in for.
@@ -158,7 +158,7 @@ function renderPage() {
   render(
     <TestProviders store={store} queryClient={queryClient}>
       <MemoryRouter>
-        <ReviewQueuePage />
+        <ReviewLane />
       </MemoryRouter>
     </TestProviders>,
   );

@@ -168,7 +168,8 @@ export async function undo() {
     CURSOR--;
   }
 
-  const meta = MESSAGE_HISTORY[CURSOR].meta;
+  const at = MESSAGE_HISTORY[CURSOR];
+  const meta = at.type === 'action' ? undefined : at.meta;
   const start = Math.max(CURSOR, 0);
   const step = MESSAGE_HISTORY.slice(start, end + 1);
   const entries = step.filter(
@@ -243,10 +244,8 @@ function undoMessage(message, oldData) {
 }
 
 export async function redo() {
-  const meta =
-    MESSAGE_HISTORY[CURSOR].type === 'marker'
-      ? MESSAGE_HISTORY[CURSOR].meta
-      : null;
+  const at = MESSAGE_HISTORY[CURSOR];
+  const meta = at.type === 'marker' ? at.meta : null;
 
   const start = CURSOR;
   CURSOR = Math.min(CURSOR + 1, MESSAGE_HISTORY.length - 1);

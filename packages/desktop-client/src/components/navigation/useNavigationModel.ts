@@ -15,7 +15,6 @@ export function useNavigationModel(): NavigationModel {
     budget: details.budget.title,
     accounts: details.accounts.title,
     portfolio: details.portfolio.title,
-    review: details.review.title,
     reports: details.reports.title,
     schedules: details.schedules.title,
     owed: details.owed.title,

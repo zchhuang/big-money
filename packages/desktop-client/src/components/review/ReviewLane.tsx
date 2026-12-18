@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { useLocation } from 'react-router';
 
 import { Button } from '@actual-app/components/button';
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
@@ -13,7 +12,6 @@ import type { ReviewQueueItem } from '@actual-app/core/server/categorization/app
 import { format as formatDate } from '@actual-app/core/shared/months';
 
 import { MOBILE_NAV_HEIGHT } from '#components/mobile/MobileNavTabs';
-import { Page } from '#components/Page';
 import { useAccounts } from '#hooks/useAccounts';
 import { useCategories } from '#hooks/useCategories';
 import { useDateFormat } from '#hooks/useDateFormat';
@@ -21,6 +19,7 @@ import { useFormat } from '#hooks/useFormat';
 import { useSelected } from '#hooks/useSelected';
 import { pushModal } from '#modals/modalsSlice';
 import { useDispatch } from '#redux';
+import { undo as appUndo } from '#undo';
 
 import { AutomaticReviewSection } from './AutomaticReviewSection';
 import { FewCategoriesNotice } from './FewCategoriesNotice';
@@ -32,6 +31,7 @@ import { RefundReviewSection } from './RefundReviewSection';
 import { ReviewAiNotice } from './ReviewAiNotice';
 import { ReviewKeyLegend } from './ReviewKeyLegend';
 import { describeReviewOutcome, describeReviewProblem } from './reviewMessages';
+import { useReviewPair } from './ReviewPair';
 import {
   actionTargets,
   focusAfterRemoval,
@@ -47,25 +47,38 @@ import { TransferReviewSection } from './TransferReviewSection';
 import { useRefundReview } from './useRefundReview';
 import { useReviewQueue } from './useReviewQueue';
 
-function isTyping(target: EventTarget | null) {
-  return (
-    target instanceof HTMLElement &&
-    (target.isContentEditable ||
-      ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
-  );
-}
+type ReviewLaneProps = {
+  /** The accounts whose transactions it lists; every account when null. */
+  accountIds?: readonly string[] | null;
+  /** What it covers, said under its title: an account's name. */
+  scopeName?: string;
+  /** Categorized for you starts open: the person came to see it. */
+  isAutomaticOpen?: boolean;
+  /** In a drawer: closes it. */
+  onClose?: () => void;
+};
 
 /**
- * The review queue (W3.1, DESIGN.md section 5): every uncategorized
- * transaction in open budget accounts, cleared from the keyboard. Choices go
- * through the same engine as `actual categorize`, so corrections, suggestions
- * and undo follow the same rules in both; each keeps its own feedback.
+ * Needs you: the review lane beside an account's transactions (DESIGN.md,
+ * Accounts), or the To review tab on a phone. Every uncategorized transaction
+ * of the accounts it covers, cleared from the keyboard, with transfers,
+ * refunds and what was categorized for the person above it. Choices go
+ * through the same engine as `actual categorize`, and are on the app's undo
+ * and redo. A transaction here and its row in the table are one pair
+ * (ReviewPair): the same ring marks both.
  */
-export function ReviewQueuePage() {
+export function ReviewLane({
+  accountIds = null,
+  scopeName,
+  isAutomaticOpen = false,
+  onClose,
+}: ReviewLaneProps) {
   const { t } = useTranslation();
   const dispatch = useDispatch();
-  const location = useLocation();
   const { isNarrowWidth } = useResponsive();
+  // Rows are two lines in the lane too; only a phone has touch sizes.
+  const isNarrow = true;
+  const isPhone = isNarrowWidth;
   const format = useFormat();
   const dateFormat = useDateFormat() || 'MM/dd/yyyy';
   const { data: categories, isPlaceholderData: isLoadingCategories } =
@@ -73,7 +86,16 @@ export function ReviewQueuePage() {
   const { data: accounts = [] } = useAccounts();
   const review = useReviewQueue();
   const refunds = useRefundReview();
-  const items = review.queue?.items ?? [];
+  const allItems = review.queue?.items;
+  const items = useMemo(() => {
+    const listed = allItems ?? [];
+    if (!accountIds) return listed;
+    const covered = new Set(accountIds);
+    return listed.filter(item => covered.has(item.account));
+  }, [allItems, accountIds]);
+  const reviewPair = useReviewPair();
+  const setWaiting = reviewPair?.setWaiting;
+  const pair = reviewPair?.pair;
 
   const [focusedId, setFocusedId] = useState<string | null>(null);
   // Drops rows that leave the queue, like every list with checkboxes.
@@ -100,27 +122,6 @@ export function ReviewQueuePage() {
     previousItems.current = current;
   }, [queue]);
 
-  // Cmd/Ctrl+Z here undoes the queue's last change from this visit, before
-  // the app's own undo sees it. Otherwise the app's undo runs.
-  useEffect(() => {
-    function onKeyDown(event: globalThis.KeyboardEvent) {
-      if (
-        (event.metaKey || event.ctrlKey) &&
-        !event.shiftKey &&
-        event.key.toLowerCase() === 'z' &&
-        !isTyping(event.target) &&
-        review.undoable &&
-        !review.isBusy
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-        void review.undo();
-      }
-    }
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  });
-
   const categoryList = categories?.list ?? [];
   function categoryName(id: string) {
     return categoryList.find(c => c.id === id)?.name ?? t('Unknown category');
@@ -132,8 +133,34 @@ export function ReviewQueuePage() {
   const parse = (text: string) => format.fromEdit(text);
 
   function refocusList() {
-    if (!isNarrowWidth) listRef.current?.focus({ preventScroll: true });
+    if (!isPhone) listRef.current?.focus({ preventScroll: true });
   }
+
+  // What waits here, so the table beside can mark the same transactions.
+  useEffect(() => {
+    setWaiting?.(new Set(items.map(item => item.id)));
+  }, [items, setWaiting]);
+  useEffect(
+    () => () => {
+      setWaiting?.(new Set());
+      pair?.(null, 'lane');
+    },
+    // When the lane goes: both are the same from render to render.
+    [setWaiting, pair],
+  );
+  // The cursor moved here: the table shows the same transaction.
+  useEffect(() => {
+    if (focusedId && !isPointing.current) pair?.(focusedId, 'lane');
+  }, [focusedId, pair]);
+  // The pointer is on a waiting row in the table: its card comes into view.
+  const pointedAt = reviewPair?.source === 'table' ? reviewPair.pairedId : null;
+  useEffect(() => {
+    if (pointedAt) {
+      document
+        .getElementById(`review-row-${pointedAt}`)
+        ?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [pointedAt]);
 
   /** `onClose` puts focus back where the choice began; the queue by default. */
   function chooseCategory(
@@ -220,7 +247,7 @@ export function ReviewQueuePage() {
     const key = event.key;
     // Like the buttons, actions wait for the last one to finish: a repeated
     // key must not resend a change already made.
-    if (review.isBusy && ['Enter', 'c', 'a', 'd', 's', 'z'].includes(key)) {
+    if (review.isBusy && ['Enter', 'c', 'a', 'd', 's'].includes(key)) {
       event.preventDefault();
       return;
     }
@@ -239,8 +266,9 @@ export function ReviewQueuePage() {
       dismiss(targets);
     } else if (key === 's' && focused && !focused.parentId) {
       setSplittingId(focused.id);
-    } else if (key === 'z' && !event.shiftKey && review.undoable) {
-      void review.undo();
+    } else if (key === 'z' && !event.shiftKey) {
+      // The app's undo: the last change anywhere, as Cmd+Z.
+      appUndo();
     } else if (key === 'Escape' && selected.size > 0) {
       clearSelection();
     } else {
@@ -261,8 +289,7 @@ export function ReviewQueuePage() {
 
   const suggestions = items.filter(hasSuggestion);
   const selectedSuggestions = selectedItems.filter(hasSuggestion);
-  const undo = review.undoable;
-  const size = isNarrowWidth ? 'large' : undefined;
+  const size = isPhone ? 'large' : undefined;
   const statusText = review.problem
     ? describeReviewProblem(t, review.problem)
     : review.outcome
@@ -283,12 +310,16 @@ export function ReviewQueuePage() {
         justifyContent: 'space-between',
         flexWrap: 'wrap',
         gap: 10,
-        padding: isNarrowWidth ? '12px 0' : '4px 0 14px',
+        padding: isPhone ? '12px 0' : '4px 0 10px',
       }}
     >
       <View style={{ gap: 2 }}>
-        <Text style={{ fontSize: 15, fontWeight: 600, color: theme.pageText }}>
-          <Trans>Review queue</Trans>
+        <Text
+          role="heading"
+          aria-level={2}
+          style={{ fontSize: 15, fontWeight: 600, color: theme.pageText }}
+        >
+          <Trans>Needs you</Trans>
         </Text>
         <Text
           style={{ ...styles.tnum, fontSize: 12, color: theme.pageTextSubdued }}
@@ -300,6 +331,7 @@ export function ReviewQueuePage() {
                 ? t('1 needs a category')
                 : t('{{count}} need a category', { count: items.length })
             : t('Loading…')}
+          {scopeName && ` · ${scopeName}`}
           {review.isAskingAi && ` · ${t('asking AI…')}`}
         </Text>
       </View>
@@ -311,20 +343,6 @@ export function ReviewQueuePage() {
           alignItems: 'center',
         }}
       >
-        {undo && (
-          <Button
-            variant="normal"
-            size={size}
-            isDisabled={review.isBusy}
-            onPress={() => void review.undo()}
-          >
-            {undo.split
-              ? t('Undo split')
-              : undo.count === 1
-                ? t('Undo 1 change')
-                : t('Undo {{count}} changes', { count: undo.count })}
-          </Button>
-        )}
         {suggestions.length > 0 && (
           <Button
             variant="normal"
@@ -354,6 +372,16 @@ export function ReviewQueuePage() {
             )}
           </Button>
         )}
+        {onClose && (
+          <Button
+            variant="bare"
+            size={size}
+            onPress={onClose}
+            aria-label={t('Close Needs you')}
+          >
+            <Trans>Close</Trans>
+          </Button>
+        )}
       </View>
     </View>
   );
@@ -371,7 +399,7 @@ export function ReviewQueuePage() {
         border: `1px solid ${theme.tableBorder}`,
         borderRadius: 6,
         backgroundColor: theme.tableBackground,
-        ...(isNarrowWidth && {
+        ...(isPhone && {
           position: 'fixed',
           left: 10,
           right: 10,
@@ -411,20 +439,24 @@ export function ReviewQueuePage() {
   );
 
   return (
-    <Page width="reading" header={t('Review')}>
+    <View
+      role="region"
+      aria-label={t('Needs you')}
+      style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}
+    >
       <View
         style={{
           // Grow with the rows; the page scrolls, the queue never squeezes.
           flexShrink: 0,
           gap: 10,
-          paddingBottom: isNarrowWidth ? 140 : 20,
+          paddingBottom: isPhone ? 140 : 20,
         }}
       >
         <TransferReviewSection
           accountName={accountName}
           formatDate={date => formatDate(date, dateFormat)}
           format={money}
-          isNarrow={isNarrowWidth}
+          isNarrow={isNarrow}
           chooseCategory={chooseCategory}
           confirm={(message, onConfirm) =>
             dispatch(
@@ -442,7 +474,7 @@ export function ReviewQueuePage() {
           categoryName={categoryName}
           formatDate={date => formatDate(date, dateFormat)}
           format={money}
-          isNarrow={isNarrowWidth}
+          isNarrow={isNarrow}
           onChanged={() => void review.reload()}
           regionRef={refundRegionRef}
         />
@@ -450,15 +482,15 @@ export function ReviewQueuePage() {
           accountName={accountName}
           formatDate={date => formatDate(date, dateFormat)}
           format={money}
-          isNarrow={isNarrowWidth}
+          isNarrow={isNarrow}
         />
         <AutomaticReviewSection
-          isOpenAtFirst={!!location.state?.showAutomatic}
+          isOpenAtFirst={isAutomaticOpen}
           accountName={accountName}
           categoryName={categoryName}
           formatDate={date => formatDate(date, dateFormat)}
           format={money}
-          isNarrow={isNarrowWidth}
+          isNarrow={isNarrow}
           chooseCategory={chooseCategory}
           onChanged={() => void review.reload()}
         />
@@ -490,7 +522,7 @@ export function ReviewQueuePage() {
         <NewCategorySuggestions
           suggested={newCategoryGroups(items)}
           isBusy={review.isBusy}
-          isNarrow={isNarrowWidth}
+          isNarrow={isNarrow}
           onAdd={(group, name) => void review.addCategory(group, name)}
           onDecline={group => void review.declineCategory(group)}
         />
@@ -559,13 +591,26 @@ export function ReviewQueuePage() {
                 }
                 isFocused={item.id === focusedId}
                 isSelected={selected.has(item.id)}
-                isNarrow={isNarrowWidth}
+                isNarrow={isNarrow}
                 isBusy={review.isBusy}
                 format={money}
                 onPointAt={() => setFocusedId(item.id)}
                 onFocus={() => {
                   setFocusedId(item.id);
+                  // A press on the card shows its row in the table.
+                  pair?.(item.id, 'lane');
                   refocusList();
+                }}
+                isPaired={pointedAt === item.id}
+                onHover={isOver => {
+                  if (isOver) {
+                    pair?.(item.id, 'lane-hover');
+                  } else if (
+                    reviewPair?.pairedId === item.id &&
+                    reviewPair.source === 'lane-hover'
+                  ) {
+                    pair?.(null, 'lane-hover');
+                  }
                 }}
                 onToggleSelect={isRange => toggle(item.id, isRange)}
                 onChooseCategory={() => categorize([item])}
@@ -597,7 +642,7 @@ export function ReviewQueuePage() {
                     item={item}
                     result={review.rowOutcome}
                     problem={review.problem}
-                    isNarrow={isNarrowWidth}
+                    isNarrow={isNarrow}
                   />
                 )}
                 {payingBackId === item.id && (
@@ -606,7 +651,7 @@ export function ReviewQueuePage() {
                     amount={item.amount}
                     formatDate={date => formatDate(date, dateFormat)}
                     format={money}
-                    isNarrow={isNarrowWidth}
+                    isNarrow={isNarrow}
                     isBusy={refunds.isBusy}
                     onPick={purchaseId => {
                       setPayingBackId(null);
@@ -627,7 +672,7 @@ export function ReviewQueuePage() {
                 {splittingId === item.id && (
                   <ReviewSplitEditor
                     total={item.amount}
-                    isNarrow={isNarrowWidth}
+                    isNarrow={isNarrow}
                     isBusy={review.isBusy}
                     format={money}
                     parse={parse}
@@ -651,8 +696,8 @@ export function ReviewQueuePage() {
           </View>
         )}
 
-        {!isNarrowWidth && items.length > 0 && <ReviewKeyLegend />}
+        {!isPhone && items.length > 0 && <ReviewKeyLegend />}
       </View>
-    </Page>
+    </View>
   );
 }

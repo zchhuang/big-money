@@ -6,10 +6,18 @@ import type {
   SidebarMenuItemId,
 } from '#components/sidebar/sidebarMenu';
 
-export type NavigationLink = { path: string; label: string };
+export type NavigationLink = {
+  path: string;
+  label: string;
+  /** Where the link goes, when not to `path` itself. */
+  to?: string;
+};
 
 /** The alerts inbox (W10); the server's own routes are `/alerts`. */
 export const ALERTS_PATH = getSidebarMenuItemPath('alerts', true);
+
+/** Accounts, with the review lane beside its transactions. */
+export const ACCOUNTS_PATH = getSidebarMenuItemPath('accounts', true);
 
 /** Expected payments, on a wide screen and on a phone. */
 export const SCHEDULES_PATH = getSidebarMenuItemPath('schedules', true);
@@ -26,14 +34,15 @@ export type NavigationModel = {
 };
 
 /** Pages that have their own phone tab, besides More. */
-export const PHONE_TAB_PATHS = ['/wealth', '/budget', '/review'] as const;
+export const PHONE_TAB_PATHS = ['/wealth', '/budget', '/accounts'] as const;
 
 /** The phone tab bar: fixed, so it needs no menu preferences. */
 export function getPhoneTabs(t: TFunction): NavigationLink[] {
   return [
     { path: '/wealth', label: t('Wealth') },
     { path: '/budget', label: t('Budget') },
-    { path: '/review', label: t('Review') },
+    // Opens on the transactions: what waits for review is a tab there.
+    { path: '/accounts', label: t('Accounts'), to: '/accounts/all' },
     { path: '/more', label: t('More') },
   ];
 }

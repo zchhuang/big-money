@@ -38,6 +38,7 @@ import { isOnActualBankSync } from '#components/accounts/actualBankSync';
 import { AnimatedRefresh } from '#components/AnimatedRefresh';
 import type { SavedFilter } from '#components/filters/SavedFilterMenuButton';
 import { NotesButton } from '#components/NotesButton';
+import { NeedsYouButton } from '#components/review/NeedsYouButton';
 import { financialQueries, mappedAccountIds } from '#financial/queries';
 import { useDateFormat } from '#hooks/useDateFormat';
 import { useFeatureFlag } from '#hooks/useFeatureFlag';
@@ -353,6 +354,7 @@ export function AccountHeader({
             isCategorizing={isCategorizing}
             onPress={onCategorizeAll}
           />
+          <NeedsYouButton accountIds={account ? [account.id] : null} />
           <View style={{ flex: 1 }} />
 
           {workingHard && (

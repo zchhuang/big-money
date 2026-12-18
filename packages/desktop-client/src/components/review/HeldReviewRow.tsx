@@ -13,6 +13,7 @@ import { useSyncedPref } from '#hooks/useSyncedPref';
 
 import { describeHeld } from './heldMessages';
 import { signedAmount } from './reviewQueueModel';
+import { useIsTouch } from './useIsTouch';
 
 type HeldReviewRowProps = {
   row: HeldRow;
@@ -39,6 +40,7 @@ export function HeldReviewRow({
   isNarrow,
   onShow,
 }: HeldReviewRowProps) {
+  const isTouch = useIsTouch(isNarrow);
   const { t } = useTranslation();
   const { why, ends } = describeHeld(t, row);
   const [hideReconciled] = useSyncedPref(
@@ -47,7 +49,7 @@ export function HeldReviewRow({
   // On a wide screen "Show transaction" opens the account, which leaves
   // reconciled rows out when it hides them; a phone opens the row itself.
   const isHiddenThere =
-    !isNarrow &&
+    !isTouch &&
     !!onShow &&
     row.reason === 'locked' &&
     String(hideReconciled) === 'true';
@@ -148,7 +150,7 @@ export function HeldReviewRow({
         interpolation: { escapeValue: false },
       })}
       variant="normal"
-      size={isNarrow ? 'large' : 'small'}
+      size={isTouch ? 'large' : 'small'}
       onPress={onShow}
     >
       <Trans>Show transaction</Trans>

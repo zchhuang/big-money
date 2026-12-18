@@ -12,6 +12,7 @@ import { useNavigate } from '#hooks/useNavigate';
 import { describeCheckedAt, describeHeldProblem } from './heldMessages';
 import { HeldReviewRow } from './HeldReviewRow';
 import { useHeldReview } from './useHeldReview';
+import { useIsTouch } from './useIsTouch';
 
 type HeldReviewSectionProps = {
   accountName: (id: string) => string;
@@ -34,6 +35,7 @@ export function HeldReviewSection({
   format,
   isNarrow,
 }: HeldReviewSectionProps) {
+  const isTouch = useIsTouch(isNarrow);
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { state, reload } = useHeldReview();
@@ -45,7 +47,9 @@ export function HeldReviewSection({
     const { rowId, budget, account } = row;
     if (!rowId || !budget || !account) return null;
     return () => {
-      if (isNarrow) {
+      // A phone opens the row itself; the lane beside the table opens the
+      // account, as a wide screen did.
+      if (isTouch) {
         void navigate(`/transactions/${rowId}`);
         return;
       }
@@ -87,7 +91,7 @@ export function HeldReviewSection({
           <Text>{describeHeldProblem(t, state.error)}</Text>
           <Button
             variant="normal"
-            size={isNarrow ? 'large' : 'small'}
+            size={isTouch ? 'large' : 'small'}
             onPress={() => void reload()}
           >
             <Trans>Try again</Trans>

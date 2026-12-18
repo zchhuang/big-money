@@ -9,8 +9,13 @@ its own ledger adapter and feedback store.
 
 ## Review Queue in the App
 
-**Review** in the top bar (on a phone, under More) lists every uncategorized
-transaction in open, on-budget accounts, newest first: split parts included;
+The queue is the **Needs you** lane beside each account page (DESIGN.md,
+Accounts, Review lane): docked from 1800px wide, a drawer below that opened
+from the header's "Needs you", and on a phone the **To review** tab of
+Accounts (`/accounts/to-review`). `/review` opens it. On one account's page it
+lists that account's transactions; on All accounts, a type or a budget view,
+every account's. It lists each uncategorized transaction in open, on-budget
+accounts, newest first: split parts included;
 split parents, transfers, starting balances and zero amounts left out, as in
 the CLI. It works with the keyboard alone:
 
@@ -22,7 +27,7 @@ the CLI. It works with the keyboard alone:
 | `a`                  | Accept the suggestion (row or selection)                  |
 | `d`                  | Dismiss the suggestion (row or selection)                 |
 | `s`                  | Split the row into categorized parts                      |
-| `z` or Cmd/Ctrl+Z    | Undo the queue's last change on this visit                |
+| `z` or Cmd/Ctrl+Z    | The app's undo (Cmd/Ctrl+Shift+Z redoes)                  |
 | Escape               | Clear the selection                                       |
 
 The keys act while the list has focus; once Tab moves focus to a row's
@@ -33,10 +38,10 @@ the tab bar on a phone. "Accept N suggestions" accepts what is on screen.
 **Categorize** (on a row with no suggestion) and **Categorize all** (the
 header's primary button) go one step further: they ask the AI about the rows
 that have no suggestion, then apply every suggestion at once, without showing
-it first (L040). What they change is one batch, so one Undo takes it back.
+it first (L040). What they change is one batch, so one undo takes it back.
 Only rows on screen at the press are touched, the queue works meanwhile, and a
 choice made by hand meanwhile stands. The message counts what is left
-by reason (no category fits, the AI was not sure, not asked, and so on), and after Categorize the row itself says why it was left. With AI off, only suggestions from corrections are applied. Leaving Review
+by reason (no category fits, the AI was not sure, not asked, and so on), and after Categorize the row itself says why it was left. With AI off, only suggestions from corrections are applied. Closing the lane
 before the answer comes changes nothing.
 
 - **Suggestions** are the CLI's correction suggestions: two consistent
@@ -51,26 +56,24 @@ before the answer comes changes nothing.
   that holds only after sync: the budget's sync is last-writer-wins per
   field, so a category chosen offline on one device can be overwritten by a
   queue change made later on another.
-- **Bulk edits and splits are one change.** Each is a batch in the journal and
-  is undone together or not at all: if any transaction in it changed since,
-  the queue does not offer the undo and refuses it. A split is made through
-  Actual's own split code; its undo clears the parts' categories and joins
-  them back into one transaction, but only when the parts are still exactly
-  the ones the queue made. A part that cannot be categorized undoes the whole
-  split.
-- **Undo is the queue's own, and reaches only this visit.** Changes made here
-  are not on the app's global undo stack. Undo and Cmd/Ctrl+Z on this screen
-  undo the queue's last change made since the page opened, and only if its
-  transactions have not changed since; older changes stay in the journal but
-  are not offered. With nothing of this visit's to undo, Cmd/Ctrl+Z falls
-  through to the app's undo.
+- **Bulk edits and splits are one change.** Each is one step on the app's
+  undo stack and a batch in the journal. A split is made through Actual's own
+  split code, and one undo joins it back into one transaction.
+- **Undo is the app's own** (decided 2026-12-18, UNDO.md): `z`, Cmd/Ctrl+Z and
+  the Undo message take back the last change, wherever it was made, and
+  Cmd/Ctrl+Shift+Z redoes it. The journal follows each step: a choice undone
+  no longer counts toward suggestions, and a suggestion dismissed comes back.
+  `categorization-undo` (the journal's own, refusing when a transaction
+  changed since) is still there for the CLI.
 - **Interrupted changes** are finished or marked as conflicts (as `recover`
   does in the CLI) each time the queue loads.
 
 ### Categorize in Accounts
 
-An account page does the same for its own list, without opening Review (on a
-computer; a phone has Review). **Categorize all**, beside Add New, takes
+An account page does the same for its own list, without the lane (on a
+computer; a phone has To review). **Accept**, after "Food ? check" in any
+row with a suggestion, takes that suggestion as shown, as Accept in the lane
+does, and is one step on the app's undo. **Categorize all**, beside Add New, takes
 everything the page's filters and search show, loaded or not, and is there only
 while some of it needs a category. **Categorize**, in the bar for selected rows,
 takes those; a split transaction stands for its parts.

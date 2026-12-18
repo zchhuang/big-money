@@ -14,6 +14,7 @@ import { FinancialText } from '#components/FinancialText';
 
 import { planSplit, signedAmount } from './reviewQueueModel';
 import type { SplitLineDraft } from './reviewQueueModel';
+import { useIsTouch } from './useIsTouch';
 
 type ReviewSplitEditorProps = {
   total: number;
@@ -42,13 +43,14 @@ export function ReviewSplitEditor({
   onSplit,
   onCancel,
 }: ReviewSplitEditorProps) {
+  const isTouch = useIsTouch(isNarrow);
   const { t } = useTranslation();
   const [lines, setLines] = useState<SplitLineDraft[]>([
     { amount: '', category: null },
     { amount: '', category: null },
   ]);
   const plan = planSplit(total, lines, parse);
-  const size = isNarrow ? 'large' : 'small';
+  const size = isTouch ? 'large' : 'small';
 
   function update(index: number, change: Partial<SplitLineDraft>) {
     setLines(current =>
@@ -91,7 +93,7 @@ export function ReviewSplitEditor({
           style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
         >
           <Input
-            size={isNarrow ? 'extra-large' : undefined}
+            size={isTouch ? 'extra-large' : undefined}
             autoFocus={index === 0}
             inputMode="decimal"
             aria-label={t('Amount of part {{number}}', { number: index + 1 })}

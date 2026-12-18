@@ -43,9 +43,9 @@ test.describe('Mobile Wealth', () => {
     await expect(page).toMatchThemeScreenshots();
   });
 
-  test('keeps Accounts one tap past More, and opens Reports by address', async () => {
+  test('has Accounts as a tab, and opens Reports by address', async () => {
     const tabs = navigation.navbar.getByRole('link');
-    await expect(tabs).toHaveText(['Wealth', 'Budget', 'Review', /^More/]);
+    await expect(tabs).toHaveText(['Wealth', 'Budget', /^Accounts/, /^More/]);
     await navigation.goToAccountsPage();
     await expect(page).toHaveURL(/\/accounts$/);
     await tabs.filter({ hasText: 'More' }).click();

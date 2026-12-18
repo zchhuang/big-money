@@ -105,7 +105,6 @@ describe('the desktop top bar', () => {
         .map(link => link.textContent),
     ).toEqual([
       'Portfolio',
-      'Review',
       'Schedules',
       'Owed to me',
       'Alerts',
@@ -130,7 +129,7 @@ describe('the desktop top bar', () => {
     await userEvent.keyboard('{ArrowUp}');
     expect(menu().getByRole('link', { name: 'Settings' })).toHaveFocus();
     await userEvent.keyboard('{ArrowDown}{ArrowDown}');
-    expect(menu().getByRole('link', { name: 'Review' })).toHaveFocus();
+    expect(menu().getByRole('link', { name: 'Schedules' })).toHaveFocus();
 
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

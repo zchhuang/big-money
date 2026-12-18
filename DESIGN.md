@@ -99,8 +99,9 @@ Where the code differs from this document, this document is the target:
   (`components/portfolio/`, route `/portfolio`); so are its account page
   (`/portfolio/accounts/:id`) and the holding page (`/portfolio/holdings/:id`). "Needs attention" there is `theme.warningText`, which is Bullion
   until a warning color is chosen.
-  **The Review Queue** is built
-  (`components/review/`, route `/review`). **Source Health** is built for bank
+  **The Review Lane** is built (`components/review/`): beside the account
+  pages, and Accounts' To review tab on a phone (`/accounts/to-review`);
+  `/review` opens it. **Source Health** is built for bank
   connections on Connections (`components/banksync/BankConnections.tsx`); the
   phone alert above the review queue is not.
 - **Wealth** (section 5) is built (`components/wealth/`, route `/wealth`) and
@@ -281,7 +282,7 @@ are listed in the agent ledger entry of 2026-12-18.
 - **Display** (600, 30px, -0.03em): Net worth and other headline balances.
   Rare.
 - **Headline** (600, 20px): Page titles.
-- **Title** (600, 15px): Section headings such as "Review queue".
+- **Title** (600, 15px): Section headings such as "Needs you".
 - **Body** (400, 14px): Default text.
 - **Figure** (500, tabular, 14px; 22px for stat tiles): Any amount.
 - **Label** (400, 12px): Table headers, meta, dense secondary text.
@@ -366,8 +367,10 @@ repetition. Every color routes through the semantic token layer.
 - **Desktop:** A 52px top bar on Graphite: wordmark, then text tabs. The active
   tab is Chalk 600 with a 2px Bullion underline; inactive tabs are Chalk Dim.
   Sync freshness sits at the right in 12px
-- **The "…" menu:** Five tabs by default (Wealth, Budget, Accounts, Portfolio,
-  Review; the owner asked for fewer on 2026-12-15). Every other page is in "…"
+- **The "…" menu:** Four tabs by default (Wealth, Budget, Accounts and
+  Portfolio; the owner asked for fewer on 2026-12-15, and Review became part of
+  Accounts on 2026-12-18). Accounts carries the count of transactions to review
+  in the needs-you color, as Schedules and Alerts carry theirs. Every other page is in "…"
   right after the last tab, as are tabs with no room on a narrow window.
   Settings moves any page either way. With one of its pages open, "…" carries
   that page's name and the Bullion underline. A count on a page inside (overdue
@@ -379,10 +382,11 @@ repetition. Every color routes through the semantic token layer.
   another word for it shows that word in Chalk Dim ("Wealth net worth"). The
   last row always searches transactions. A setting it opens gets a 1px Bullion
   outline until focus moves on
-- **Phone:** Bottom tab bar with four text tabs: Wealth, Budget, Review and
-  More. The active tab carries a 2px Bullion line on its top edge. Accounts is a
-  link on More, and each account opens from Wealth. More lists the rest in the
-  desktop's order, and its tab carries the same sum
+- **Phone:** Bottom tab bar with four text tabs: Wealth, Budget, Accounts and
+  More. The active tab carries a 2px Bullion line on its top edge. Accounts
+  opens on its Transactions tab and carries the count to review; each account
+  also opens from Wealth. More lists the rest in the desktop's order, and its
+  tab carries the same sum
 - **Find (⌘F):** A page with a search field puts the cursor there. Elsewhere,
   and on a second press, the desktop app opens a small bar at the top right:
   a field, "2 of 7", previous, next, close. The match you are on is Bullion
@@ -399,8 +403,8 @@ repetition. Every color routes through the semantic token layer.
 Set on 2026-12-15, after the owner found the pages bad in full screen. `Page`
 takes a `width`, and that is the one place the rule lives
 (`components/PageFrame.tsx`, `hooks/useWideLayout.ts`). Wealth, Budget over time,
-Portfolio and the pages under it, the account pages, Schedules and Review
-follow it. New pages do too.
+Portfolio and the pages under it, the account pages with their review lane,
+and Schedules follow it. New pages do too.
 
 - **One frame:** title, tabs and content share the left and right edges. Above
   1440px the frame is centered; no page is pinned left beside a void. At 1440px
@@ -417,7 +421,10 @@ follow it. New pages do too.
   the chart, because its table needs the room.
 - **`lists`** opens at 2300px: Schedules has what is overdue or due in a week
   beside the rest. Its rows are too full to halve before that.
-- **`reading`** is one 1100px column at any width: Review.
+- **`reading`** is one 1100px column at any width: Money owed.
+- **The review lane** docks beside an account page from 1800px: 440px wide,
+  560px from 2300px. At 3440px the frame still stops at 2560px and the margins
+  grow, so the table keeps its width.
 - **Charts** grow taller on a wide window, so a line does not go flat.
 - **Not covered:** the Budget table, which fills the window with months, and
   Settings, Alerts and the management lists.
@@ -522,14 +529,37 @@ Layout B, decided by the owner on 2026-12-15 (W9.1).
   reconciled. Money out is Outflow and money in is Inflow; transfers, starting
   balances and value changes are Chalk. Words say what is open: "? needs
   category" in Bullion, "Food ? check" for a category that is only suggested,
+  with a Normal small "Accept" after it on every account's table,
   "Split in 2", "pending". Date, group and running balance
   are columns that can be turned on.
 - **Amount:** "out" or "in" beside the amount being edited swaps its direction.
 - **Expected:** the scheduled payments are one dashed line at the top with how
   many, what is missed or due, and their total. Show opens them, each with the
   day it is expected; they can be posted or skipped from there.
-- **Phone:** two tabs under the header, Accounts and Transactions, over the app's
-  tab bar. Accounts is the list at full width: types as headings with their
+- **Review lane ("Needs you"):** decided by the owner on 2026-12-18 (direction
+  B; the comparison is in the agent ledger entry of that day). Review is no
+  page of its own: its queue, Transfers, Refunds and repayments, Held back by
+  bank sync and Categorized for you sit in a lane on the right of every account
+  page, docked from 1800px (Wide Windows). On one account's page it lists that
+  account's transactions; on All accounts, a type or budget view, every
+  account's. Its title is "Needs you" (Title), with the count and the account
+  under it, and its own primary "Categorize all". Rows are the queue's two-line
+  rows at desktop sizes. Below 1800px the lane is a drawer over the right of
+  the account page, under the title bar, opened by Bare "Needs you 9" in the
+  header (the count in Bullion) and closed by Close or Escape: a transient
+  surface, border and shadow. `/review`, "See them" and the Needs attention
+  link open it. Every account's table also takes a suggestion in place: a
+  small Normal "Accept" after "Food ? check" in the row.
+- **One transaction, not two:** a transaction waiting in the lane is also a row
+  in the table. The pair shares one mark, the 1px inset Bullion ring of the
+  keyboard cursor: the lane's cursor rings its row in the table and scrolls the
+  table to it (rows not yet loaded are left to the lane); a press on a card
+  does the same; the pointer on a waiting row in the table rings its card and
+  brings it into view in the lane, and the pointer on a card rings its row.
+  Nothing else marks the pair, so the ring keeps one meaning: this one.
+- **Phone:** three tabs under the header, Accounts, Transactions and "To
+  review" with its count in Bullion, over the app's tab bar. To review is the
+  lane at full width, with touch sizes. Accounts is the list at full width: types as headings with their
   totals, 52px rows, "2 to review" beside the balance, and dates only when
   something is wrong. Transactions is the rest in one column: the name and
   balance (a tap on the name opens the account's menu), the search, the filter
@@ -767,9 +797,10 @@ person, not on the owner.
   Normal "Paid back", Bare "Edit"). What was paid back is folded under
   "Paid back (n)". On a phone each row is two lines with the buttons under them.
 
-### Signature Component: The Review Queue
+### Signature Component: The Review Lane
 
-The core surface of the app. Rows on 1px Line rules: date in Chalk Dim,
+The core surface of the app: the queue in the "Needs you" lane beside each
+account page (Accounts, Review lane). Rows on 1px Line rules: date in Chalk Dim,
 payee in Chalk, category in Chalk Dim, amount right-aligned and colored
 by the money tokens. A row that needs a decision shows its prompt in Bullion
 (for example `? needs category`). The queue header carries the count and the
@@ -797,7 +828,9 @@ A split opens inline under its row, not in a modal, and so does "Pays
 back…", the purchase picker on money in. Transfers and Refunds and
 repayments sit above the queue as their own lists, in the same row
 grammar: the prompt in Bullion only when the row waits for the person. On desktop the key legend
-sits under the queue, keys in the code font on 1px Line chips. On phone each row is
+sits under the queue, keys in the code font on 1px Line chips. Its `z`, like
+Cmd+Z anywhere, is the app's own undo: the lane has no Undo button, and what
+it did is undone and redone with everything else (UNDO.md). On phone each row is
 two lines plus its decision, checkboxes have 40px targets, and the selection
 bar floats above the tab bar (a transient surface: border plus shadow).
 

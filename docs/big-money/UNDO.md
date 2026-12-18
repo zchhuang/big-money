@@ -1,7 +1,8 @@
 # Undo and Redo in Big Money
 
 How each change a person can make is taken back, on a computer and on a phone.
-Audited 2026-12-18 against `main` at `e58726ae0` (after #199).
+Audited 2026-12-18 against `main` at `e58726ae0` (after #199). Review's choices
+moved onto the app's undo the same day, as the owner decided (below).
 
 ## How undo works
 
@@ -12,20 +13,25 @@ Audited 2026-12-18 against `main` at `e58726ae0` (after #199).
   reloads. A change from another device is not on it.
 - **Keys:** Cmd/Ctrl+Z undoes and Cmd/Ctrl+Shift+Z redoes, on the web and in
   the Mac app (`desktop-client/src/index.tsx`). In a text field the field's own
-  undo runs instead. Review takes Cmd/Ctrl+Z first while its queue has a
-  change from this visit (below).
+  undo runs instead. The review lane's `z` is the same undo.
 - **The Undo message** (`useUndo().showUndoNotification`) says what changed,
   with an Undo button that calls the same `undo`. It shows at every width; one
   shows at a time and goes once anything is undone or redone. On a phone it is
   the only way to undo: Actual has no shake or gesture, and Big Money adds
   none.
 - **Redo needs nothing in between.** Since this audit, a change that is not on
-  the stack (a Review decision, a bank sync, a change from another device)
-  ends what can be redone, so redo cannot write old values over it. Undo is
+  the stack (a bank sync, a change from another device) ends what can be
+  redone, so redo cannot write old values over it. Undo is
   unchanged and still reaches the changes before it.
-- **Own undo:** Review's queue, transfers and refunds keep their own journals,
-  because they check that nothing changed the transaction since. Their Undo
-  buttons and keys reach only what was done on that visit to the page.
+- **Work outside the tables:** a step can carry an action as well as CRDT
+  messages (`appendUndoAction` in `undo.ts`); undo runs it after writing the
+  old values back, redo after the new ones. Review uses it for its journal
+  (the file of choices it learns from, `categorization/journal-undo.ts`), so
+  undoing a choice also stops it counting, and a dismissed suggestion comes
+  back. It reaches only the budget and person it was recorded for.
+- **Own undo:** transfers and refunds keep their own Undo, because they are on
+  the Big Money server, not in the budget file. Their Undo buttons reach only
+  what was done on that visit.
 - **Server-side changes** (on the Big Money server: bank connections, equity,
   alerts, backups, AI settings, read keys) are not in the budget file, so the
   app's undo cannot reach them. Each has its own way back, a confirmation, or
@@ -58,17 +64,18 @@ Undo and Redo are the keys on a computer. Phone is what a phone offers.
 
 ### Review (#198)
 
-| Action                                       | Undo                     | Redo | Phone                      | Why not / notes                                                                                 |
-| -------------------------------------------- | ------------------------ | ---- | -------------------------- | ----------------------------------------------------------------------------------------------- |
-| Queue: categorize, keep, split, Ask AI apply | Review's own (Z, Cmd+Z)  | No   | Undo button on the page    | Journal on this device; refuses if the transaction changed since; this visit only               |
-| Categorize from an account (apply suggested) | Yes                      | Yes  | Message                    |                                                                                                 |
-| Add a standard category from the queue       | Yes                      | Yes  | Message                    |                                                                                                 |
-| Categorized for you: Undo (d)                | Yes (Cmd+Z puts it back) | Yes  | Undo button                |                                                                                                 |
-| Categorized for you: Looks right (a)         | Yes (new)                | Yes  | None                       | Fixed here. Review's Cmd+Z goes to the queue first if the queue changed something this visit    |
-| Categorized for you: Change                  | No                       | No   | None                       | Two writes, one in Review's journal, which the app's undo cannot reach. Owner to decide (below) |
-| Categorizing on arrival, bank sync           | No                       | No   | Review lists it, with Undo | Nobody pressed anything; Cmd+Z must take back the person's last change                          |
-| Transfers: decide, combine                   | Review's own, this visit | No   | Undo button                | Categorize both and Delete both have no Undo                                                    |
-| Refunds: decide, pick what it pays back      | Review's own, this visit | No   | Undo button                |                                                                                                 |
+| Action                                       | Undo                     | Redo | Phone                      | Why not / notes                                                                            |
+| -------------------------------------------- | ------------------------ | ---- | -------------------------- | ------------------------------------------------------------------------------------------ |
+| Queue: categorize, keep, split, Ask AI apply | Yes (z, Cmd+Z)           | Yes  | Message                    | The journal follows: an undone choice no longer counts. A split is joined back in one step |
+| Accept in an account's table                 | Yes                      | Yes  | Message                    | New: a row with a suggestion takes it in place                                             |
+| Categorize from an account (apply suggested) | Yes                      | Yes  | Message                    |                                                                                            |
+| Add a standard category from the queue       | Yes                      | Yes  | Message                    |                                                                                            |
+| Categorized for you: Undo (d)                | Yes (Cmd+Z puts it back) | Yes  | Undo button                |                                                                                            |
+| Categorized for you: Looks right (a)         | Yes                      | Yes  | None                       |                                                                                            |
+| Categorized for you: Change                  | Yes, as one step         | Yes  | None                       | The category and the choice it records                                                     |
+| Categorizing on arrival, bank sync           | No                       | No   | Review lists it, with Undo | Nobody pressed anything; Cmd+Z must take back the person's last change                     |
+| Transfers: decide, combine                   | Review's own, this visit | No   | Undo button                | Categorize both and Delete both have no Undo                                               |
+| Refunds: decide, pick what it pays back      | Review's own, this visit | No   | Undo button                |                                                                                            |
 
 ### On the server
 
@@ -98,9 +105,9 @@ owner's call.
 ## Open decisions for the owner
 
 1. Confirmations on the removals marked **Owner** above.
-2. "Change" in Categorized for you: make it one undoable step. That means
-   moving the choice it records out of Review's journal or teaching Review's
-   journal to follow the app's undo.
-3. Review's Cmd+Z prefers the queue's last change even when the last thing
-   done was in Categorized for you. Unifying the two needs the same change as 2.
-4. A redo in Review's own journal (Cmd+Shift+Z there does nothing now).
+
+Decided 2026-12-18: Review's changes are on the app's own undo and redo, so
+Cmd+Z and Cmd+Shift+Z work the same everywhere. That settled the three Review
+questions this audit had open ("Change" as one step, which change Cmd+Z takes
+first, and redo in Review). `categorization-undo` stays for the CLI and older
+clients.

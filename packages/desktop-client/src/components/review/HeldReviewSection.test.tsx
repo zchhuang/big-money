@@ -14,7 +14,7 @@ import {
 } from '#mocks';
 import { mergeSyncedPrefs } from '#prefs/prefsSlice';
 
-import { ReviewQueuePage } from './ReviewQueuePage';
+import { ReviewLane } from './ReviewLane';
 
 // The held list in Review (W2.3 slice 2), inside the real page and router.
 // Only the budget's engine (`send`) is stood in for.
@@ -310,7 +310,7 @@ function renderPage(
     <TestProviders store={store} queryClient={queryClient}>
       <MemoryRouter initialEntries={['/review']}>
         <Routes>
-          <Route path="/review" element={<ReviewQueuePage />} />
+          <Route path="/review" element={<ReviewLane />} />
           <Route path="/accounts/:id" element={<Landed />} />
           <Route path="/transactions/:id" element={<Landed />} />
         </Routes>

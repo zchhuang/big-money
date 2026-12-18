@@ -68,8 +68,7 @@ test.describe('Command bar', () => {
 
     // Navigate to schedule page
     await page.keyboard.press('ControlOrMeta+k');
-    // Wealth, Budget, Accounts, Portfolio, Review, then Schedules
-    await page.keyboard.press('ArrowDown');
+    // Wealth, Budget, Accounts, Portfolio, then Schedules
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');

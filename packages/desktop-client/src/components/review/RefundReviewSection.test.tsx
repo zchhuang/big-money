@@ -19,7 +19,7 @@ import {
   TestProviders,
 } from '#mocks';
 
-import { ReviewQueuePage } from './ReviewQueuePage';
+import { ReviewLane } from './ReviewLane';
 
 // Refunds and repayments in the review queue, and "Pays back…" on the
 // category queue's inflows, inside the real page. Only the budget's engine
@@ -172,7 +172,7 @@ function renderPage() {
   render(
     <TestProviders store={store} queryClient={queryClient}>
       <MemoryRouter>
-        <ReviewQueuePage />
+        <ReviewLane />
       </MemoryRouter>
     </TestProviders>,
   );
@@ -531,8 +531,9 @@ describe('Pays back… in the category queue', () => {
       args: { inflowId: 't-back' },
     });
     expect(within(picker).getByText('Fixture Dinner')).toBeInTheDocument();
-    expect(within(picker).getByText('half')).toBeInTheDocument();
-    expect(within(picker).getByText('part')).toBeInTheDocument();
+    // In the lane each purchase is two lines: its date, amount and share.
+    expect(within(picker).getByText(/ · half$/)).toBeInTheDocument();
+    expect(within(picker).getByText(/ · part$/)).toBeInTheDocument();
 
     // Each Match says which purchase: payee, date, amount.
     await userEvent.click(

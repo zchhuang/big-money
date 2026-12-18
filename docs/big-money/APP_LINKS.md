@@ -14,7 +14,7 @@ open "bigmoney://budget"
 | `bigmoney://accounts`                | All accounts                                            |
 | `bigmoney://accounts/<account ID>`   | One account; the ID is in its address in the app        |
 | `bigmoney://portfolio`               | Portfolio                                               |
-| `bigmoney://review`                  | Review                                                  |
+| `bigmoney://review`                  | The review lane on Accounts; To review on a phone       |
 | `bigmoney://schedules`               | Schedules                                               |
 | `bigmoney://alerts`                  | Alerts                                                  |
 | `bigmoney://payees`, `tags`, `rules` | That page                                               |

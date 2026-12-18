@@ -5,7 +5,6 @@ export const SIDEBAR_MENU_ITEM_IDS = [
   'budget',
   'accounts',
   'portfolio',
-  'review',
   'reports',
   'schedules',
   'owed',
@@ -28,7 +27,6 @@ const DEFAULT_TABS: readonly SidebarMenuItemId[] = [
   'budget',
   'accounts',
   'portfolio',
-  'review',
 ];
 
 export type SidebarMenuItem = {
@@ -95,7 +93,6 @@ const PAGES_ADDED_TO_MENU: readonly SidebarMenuItemId[] = [
 const OLD_DEFAULT_TABS: readonly SidebarMenuItemId[] = [
   'wealth',
   'budget',
-  'review',
   'reports',
   'schedules',
 ];

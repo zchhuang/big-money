@@ -44,6 +44,7 @@ import { EquityPage } from './equity/EquityPage';
 import { FeatureErrorFallback } from './FeatureErrorFallback';
 import { Find } from './find/Find';
 import { GlobalKeys } from './GlobalKeys';
+import { ToReviewPage } from './mobile/accounts/ToReviewPage';
 import { MobileDashboardNavTabs } from './mobile/MobileDashboardNavTabs';
 import { MobileNavTabs } from './mobile/MobileNavTabs';
 import { MorePage } from './mobile/MorePage';
@@ -57,7 +58,7 @@ import { HoldingPage } from './portfolio/HoldingPage';
 import { PortfolioPage } from './portfolio/PortfolioPage';
 import { Reports } from './reports';
 import { NarrowAlternate, WideComponent } from './responsive';
-import { ReviewQueuePage } from './review/ReviewQueuePage';
+import { ReviewRedirect } from './review/ReviewRedirect';
 import { useMultiuserEnabled } from './ServerContext';
 import {
   AdvancedSettings,
@@ -390,7 +391,7 @@ export function FinancesApp() {
                               FallbackComponent={FeatureErrorFallback}
                               resetKeys={[location.pathname]}
                             >
-                              <ReviewQueuePage />
+                              <ReviewRedirect />
                             </ErrorBoundary>
                           }
                         />
@@ -643,6 +644,18 @@ export function FinancesApp() {
                                   key={location.state?.searchKey}
                                   name="Accounts"
                                 />
+                              </ErrorBoundary>
+                            }
+                          />
+
+                          <Route
+                            path="/accounts/to-review"
+                            element={
+                              <ErrorBoundary
+                                FallbackComponent={FeatureErrorFallback}
+                                resetKeys={[location.pathname]}
+                              >
+                                <ToReviewPage />
                               </ErrorBoundary>
                             }
                           />

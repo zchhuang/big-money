@@ -89,6 +89,7 @@ import { CategoryAutocomplete } from '#components/autocomplete/CategoryAutocompl
 import { PayeeAutocomplete } from '#components/autocomplete/PayeeAutocomplete';
 import { TagAutocomplete } from '#components/autocomplete/TagAutocomplete';
 import { TransferDirectionIcon } from '#components/common/TransferDirectionIcon';
+import { useReviewPair } from '#components/review/ReviewPair';
 import { getStatusProps } from '#components/schedules/StatusBadge';
 import type { StatusTypes } from '#components/schedules/StatusBadge';
 import { DateSelect } from '#components/select/DateSelect';
@@ -1161,6 +1162,11 @@ const Transaction = memo(function Transaction({
   );
   const isPreview = isPreviewId(transaction.id);
   const suggestedCategory = useSuggestedCategory(transaction.id);
+  const reviewPair = useReviewPair();
+  const isWaiting = !!reviewPair?.waiting.has(transaction.id);
+  // The lane beside the table points at this row, or the pointer here
+  // points at its card there: one ring in both places.
+  const isPaired = isWaiting && reviewPair?.pairedId === transaction.id;
   const owedLabel = useOwedLabel(isPreview ? undefined : transaction.id);
 
   if (
@@ -1988,7 +1994,10 @@ const Transaction = memo(function Transaction({
               ) : transaction.id ? (
                 isRegister ? (
                   suggestedCategory ? (
-                    <CategoryToCheck name={suggestedCategory} />
+                    <CategoryToCheck
+                      name={suggestedCategory}
+                      transactionId={transaction.id}
+                    />
                   ) : (
                     t('? needs category')
                   )
@@ -2274,6 +2283,24 @@ const Transaction = memo(function Transaction({
         ref={rowRef}
         {...dragProps}
         height={isRegister ? REGISTER_ROW_HEIGHT : undefined}
+        onPointerEnter={
+          isWaiting
+            ? () => reviewPair?.pair(transaction.id, 'table')
+            : undefined
+        }
+        onPointerLeave={
+          isWaiting
+            ? () => {
+                if (
+                  reviewPair?.pairedId === transaction.id &&
+                  reviewPair.source === 'table'
+                ) {
+                  reviewPair.pair(null, 'table');
+                }
+              }
+            : undefined
+        }
+        data-paired={isPaired || undefined}
         style={{
           backgroundColor: selected
             ? theme.tableRowBackgroundHighlight
@@ -2301,6 +2328,7 @@ const Transaction = memo(function Transaction({
           }),
           ...(_unmatched && { opacity: 0.5 }),
           ...(isBeingDragged && { opacity: 0.5 }),
+          ...(isPaired && { boxShadow: `inset 0 0 0 1px ${theme.brand}` }),
         }}
       >
         {splitError && listContainerRef?.current && (

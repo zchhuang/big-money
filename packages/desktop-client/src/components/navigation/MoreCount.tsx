@@ -1,8 +1,9 @@
 import { useUnreadAttention } from '#components/alerts/useUnreadAttention';
+import { useReviewAttention } from '#components/review/useReviewAttention';
 import { useScheduleAttention } from '#components/schedules/useScheduleAttention';
 
 import { NavigationCount } from './NavigationCount';
-import { ALERTS_PATH, SCHEDULES_PATH } from './navigationModel';
+import { ACCOUNTS_PATH, ALERTS_PATH, SCHEDULES_PATH } from './navigationModel';
 import type { NavigationLink } from './navigationModel';
 
 type MoreCountProps = {
@@ -14,10 +15,12 @@ type MoreCountProps = {
 export function MoreCount({ links }: MoreCountProps) {
   const unread = useUnreadAttention();
   const schedules = useScheduleAttention();
+  const review = useReviewAttention();
   const has = (path: string) => links.some(link => link.path === path);
   const shown = [
     ...(has(SCHEDULES_PATH) ? [schedules] : []),
     ...(has(ALERTS_PATH) ? [unread] : []),
+    ...(has(ACCOUNTS_PATH) ? [review] : []),
   ].filter(({ count }) => count > 0);
   return (
     <NavigationCount

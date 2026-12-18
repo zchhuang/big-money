@@ -10,6 +10,7 @@ import { View } from '@actual-app/components/view';
 import { cleanCategoryName } from '@actual-app/core/shared/categorization/new-category';
 
 import type { NewCategoryGroup } from './reviewQueueModel';
+import { useIsTouch } from './useIsTouch';
 
 type NewCategoryRowProps = {
   group: NewCategoryGroup;
@@ -30,12 +31,13 @@ export function NewCategoryRow({
   onAdd,
   onDecline,
 }: NewCategoryRowProps) {
+  const isTouch = useIsTouch(isNarrow);
   const { t } = useTranslation();
   const [draft, setDraft] = useState(group.name);
   const [isEditing, setIsEditing] = useState(false);
   const editButton = useRef<HTMLButtonElement>(null);
   const wasEditing = useRef(false);
-  const size = isNarrow ? 'large' : 'small';
+  const size = isTouch ? 'large' : 'small';
   // Nothing typed means the name it came with.
   const name = cleanCategoryName(draft) || group.name;
 

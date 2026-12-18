@@ -12,6 +12,7 @@ import { FinancialText } from '#components/FinancialText';
 
 import { describeHeldReason } from './transferMessages';
 import { needsDecision } from './transferReviewModel';
+import { useIsTouch } from './useIsTouch';
 
 type TransferReviewRowProps = {
   item: TransferReviewItem;
@@ -45,8 +46,9 @@ export function TransferReviewRow({
   onCategorizeBoth,
   onDeleteBoth,
 }: TransferReviewRowProps) {
+  const isTouch = useIsTouch(isNarrow);
   const { t } = useTranslation();
-  const size = isNarrow ? 'large' : 'small';
+  const size = isTouch ? 'large' : 'small';
   const { state } = item;
   const from = accountName(item.out.account);
   const to = accountName(item.in.account);

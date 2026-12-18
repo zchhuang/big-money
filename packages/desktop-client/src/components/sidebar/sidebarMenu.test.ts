@@ -85,6 +85,8 @@ describe('a menu saved before every page could be moved', () => {
     expect(parse(oldDefault)).toEqual(getDefaultSidebarMenuItems());
   });
 
+  // Review is no longer a page of its own (it is the lane on Accounts), so a
+  // saved menu loses it.
   it('keeps each choice, with the pages that had none after the tabs', () => {
     const saved = oldDefault.map(item =>
       item.id === 'payees' ? { ...item, hidden: false } : item,
@@ -96,7 +98,6 @@ describe('a menu saved before every page could be moved', () => {
     expect(tabs).toEqual([
       'wealth',
       'budget',
-      'review',
       'reports',
       'schedules',
       'payees',
@@ -117,9 +118,9 @@ describe('a menu saved before every page could be moved', () => {
     expect(tabs.slice(0, 5)).toEqual([
       'budget',
       'wealth',
-      'review',
       'reports',
       'schedules',
+      'accounts',
     ]);
   });
 });

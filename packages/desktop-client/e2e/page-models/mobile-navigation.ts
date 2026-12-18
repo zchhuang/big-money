@@ -14,12 +14,13 @@ import { PortfolioPage } from './portfolio-page';
 import { SettingsPage } from './settings-page';
 import { WealthPage } from './wealth-page';
 
-// Wealth, Budget and Review are tabs in the bottom bar; every other page is a
-// link on the More page, which the bar's More tab opens.
+// Wealth, Budget and Accounts are tabs in the bottom bar; every other page is
+// a link on the More page, which the bar's More tab opens. The Accounts tab
+// opens on all transactions, with the account list one tab over.
 const PAGES = {
   Budget: { route: '/budget', tab: 'Budget' },
   Wealth: { route: '/wealth', tab: 'Wealth' },
-  Accounts: { route: '/accounts', moreLink: 'Accounts' },
+  Accounts: { route: '/accounts/all', tab: 'Accounts' },
   Transaction: { route: '/transactions/new', moreLink: 'Add transaction' },
   Schedules: { route: '/schedules', moreLink: 'Schedules' },
   Portfolio: { route: '/portfolio', moreLink: 'Portfolio' },
@@ -95,11 +96,20 @@ export class MobileNavigation {
     return await this.navigateToPage('Wealth', () => new WealthPage(this.page));
   }
 
+  /** The account list: the Accounts tab, then its Accounts view. */
   async goToAccountsPage() {
-    return await this.navigateToPage(
-      'Accounts',
-      () => new MobileAccountsPage(this.page),
-    );
+    const accountsPage = new MobileAccountsPage(this.page);
+    if (this.page.url().endsWith('/accounts')) return accountsPage;
+    await this.navbar
+      .getByRole('link', { name: /^Accounts/ })
+      .first()
+      .click();
+    await this.page
+      .getByRole('navigation', { name: 'Accounts views' })
+      .getByRole('link', { name: 'Accounts', exact: true })
+      .click();
+    await accountsPage.waitFor();
+    return accountsPage;
   }
 
   async goToUncategorizedPage() {

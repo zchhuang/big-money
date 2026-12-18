@@ -6,8 +6,12 @@ import { tokens } from '@actual-app/components/tokens';
 import { css } from '@emotion/css';
 
 import { MoreCount } from '#components/navigation/MoreCount';
-import { PHONE_TAB_PATHS } from '#components/navigation/navigationModel';
+import {
+  ACCOUNTS_PATH,
+  PHONE_TAB_PATHS,
+} from '#components/navigation/navigationModel';
 import { useNavigationModel } from '#components/navigation/useNavigationModel';
+import { ReviewCount } from '#components/review/ReviewCount';
 
 export const MOBILE_NAV_HEIGHT = 60;
 
@@ -31,7 +35,7 @@ export function MobileNavTabs() {
         [`@media (min-width: ${tokens.breakpoint_small})`]: { display: 'none' },
       })}
     >
-      {phoneTabs.map(({ path, label }) => {
+      {phoneTabs.map(({ path, label, to }) => {
         const selected =
           path === '/more'
             ? !PHONE_TAB_PATHS.some(value => pathname.startsWith(value))
@@ -39,7 +43,7 @@ export function MobileNavTabs() {
         return (
           <Link
             key={path}
-            to={path}
+            to={to ?? path}
             aria-current={selected ? 'page' : undefined}
             className={css({
               display: 'flex',
@@ -57,6 +61,7 @@ export function MobileNavTabs() {
             {label}
             {/* What needs attention on the More page shows from any tab. */}
             {path === '/more' && <MoreCount links={phoneMore} />}
+            {path === ACCOUNTS_PATH && <ReviewCount />}
           </Link>
         );
       })}

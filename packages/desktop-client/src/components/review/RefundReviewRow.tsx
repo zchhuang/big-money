@@ -13,6 +13,7 @@ import { FinancialText } from '#components/FinancialText';
 import { describeRefundHeld, describeShare } from './refundMessages';
 import { needsDecision } from './refundReviewModel';
 import { signedAmount } from './reviewQueueModel';
+import { useIsTouch } from './useIsTouch';
 
 type RefundReviewRowProps = {
   item: RefundReviewItem;
@@ -42,8 +43,9 @@ export function RefundReviewRow({
   onMatch,
   onReject,
 }: RefundReviewRowProps) {
+  const isTouch = useIsTouch(isNarrow);
   const { t } = useTranslation();
-  const size = isNarrow ? 'large' : 'small';
+  const size = isTouch ? 'large' : 'small';
   const { state, entry, purchase, inflow } = item;
   const isRefund = entry.kind === 'refund';
   const payer = inflow.payee || t('No payee');

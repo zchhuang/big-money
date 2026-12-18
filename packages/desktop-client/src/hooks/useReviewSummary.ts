@@ -4,7 +4,9 @@ import { listen, send } from '@actual-app/core/platform/client/connection';
 import type { ReviewQueueItem } from '@actual-app/core/server/categorization/app';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
-const KEY = ['review-summary'];
+/** Read again after a change that Review lists or no longer lists. */
+export const REVIEW_SUMMARY_KEY = ['review-summary'];
+const KEY = REVIEW_SUMMARY_KEY;
 const READ_AFTER_MS = 300;
 
 export type ReviewSummary = {
@@ -46,14 +48,16 @@ export function useReviewSummary(): ReviewSummary | undefined {
     retry: false,
   });
 
-  useEffect(
-    () =>
+  useEffect(() => {
+    const reread = () => void queryClient.invalidateQueries({ queryKey: KEY });
+    const unlistens = [
       listen('sync-event', event => {
-        if (event.type === 'applied') {
-          void queryClient.invalidateQueries({ queryKey: KEY });
-        }
+        if (event.type === 'applied') reread();
       }),
-    [queryClient],
-  );
+      // Undo and redo bring transactions back into Review, or take them out.
+      listen('undo-event', reread),
+    ];
+    return () => unlistens.forEach(unlisten => unlisten());
+  }, [queryClient]);
   return data;
 }
