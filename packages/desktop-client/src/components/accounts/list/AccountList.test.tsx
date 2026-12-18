@@ -79,9 +79,13 @@ beforeEach(() => {
     }),
     'portfolio-overview-get': () => ({ error: 'financial-not-configured' }),
     'financial-balance-check': () => null,
+    // Each query is told by what it selects: its filters name the same
+    // fields across queries (a bank row dated tomorrow counts in totals).
     query: args => {
-      const query = JSON.stringify(args);
-      const isRows = /imported_id|"transfer_id"/.test(query);
+      const selected = JSON.stringify(
+        (args as { selectExpressions: unknown }).selectExpressions,
+      );
+      const isRows = /imported_id|"transfer_id"/.test(selected);
       return { data: isRows ? [] : starting };
     },
   });
