@@ -267,7 +267,7 @@ Figtree 800 `$` in Bullion on Carbon, set so large that the tile crops it top
 and bottom: the name's joke, money too big to fit. It is flat, one gold, with no
 gradient or gloss. The source is
 [design/app-icon/icon.svg](design/app-icon/icon.svg), a full-bleed 1024 square
-with the glyph as a path; `node design/app-icon/generate.mjs` renders every
+with the glyph as a path; `yarn generate:brand-assets` renders every
 platform's files from it (web favicons and PWA icons, Electron's `icon.png` and
 `icon.icns`, the Windows Store tiles, iOS and Android launchers and splash
 screens). Each platform's shape is applied there: a rounded square for favicons,

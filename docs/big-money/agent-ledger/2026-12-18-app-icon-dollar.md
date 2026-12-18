@@ -14,10 +14,12 @@
   - `design/app-icon/icon.svg`: the master, a full-bleed 1024 square with the
     Figtree 800 `$` outline as a path (Bullion on Carbon), cropped top and
     bottom by the tile.
-  - `design/app-icon/generate.mjs`: renders every icon file from the master
-    with `sharp` (and `iconutil` for `.icns`). It replaces the ImageMagick
-    script `packages/desktop-electron/icons/generate-icns`, which was left in
-    place but is no longer needed for these icons.
+  - `bin/generate-brand-assets.mjs` (run with `yarn generate:brand-assets`,
+    a new root script) now renders every icon file from the master with
+    `sharp` (and `iconutil` for `.icns`), applying each platform's shape. It
+    replaces the earlier version of the same script, which scaled
+    `brand-icon.svg` to every size and did not cover the Windows Store tiles.
+    BRAND.md points at the new source.
   - Regenerated, same names and pixel sizes as before: web favicons,
     `favicon.ico` (now 16/32/48/256), `apple-touch-icon.png`, PWA and maskable
     icons, `mstile`, `brand-icon.svg`; Electron `icon.png` and `icon.icns`
@@ -33,5 +35,8 @@
 - **Checks:** every regenerated PNG kept its original pixel size (compared
   against `HEAD`); the `.icns` and `.ico` were unpacked and inspected;
   before/after sheets are in `docs/pr-evidence/app-icon/`.
-- **Remaining:** the Mac and iPhone builds are started by hand
+- **Remaining:** the in-app logo
+  (`packages/component-library/src/icons/logo/logo.svg`, shown in modals, the
+  phone budget page and the sidebar header) is still the K; it is in-app UI,
+  not the app icon, and was left for a separate change. The Mac and iPhone builds are started by hand
   (`mac-builds.yml`); `DESIGN.json` was not regenerated.
