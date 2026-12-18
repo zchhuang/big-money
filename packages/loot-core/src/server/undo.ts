@@ -58,6 +58,11 @@ export function appendMessages(messages, oldData) {
       undoTag,
     });
     CURSOR++;
+  } else if (!context.applyingUndo && messages.length > 0) {
+    // A change outside the stack, such as a Review decision or one from
+    // another device: redoing what was undone before it would write old
+    // values over it, so there is nothing left to redo.
+    MESSAGE_HISTORY = MESSAGE_HISTORY.slice(0, CURSOR + 1);
   }
 }
 
@@ -107,7 +112,7 @@ export function undoable<T extends HandlerFunctions>(
 }
 
 async function applyUndoAction(messages, meta, undoTag) {
-  await withMutatorContext({ undoListening: false }, () => {
+  await withMutatorContext({ undoListening: false, applyingUndo: true }, () => {
     return sendMessages(
       messages.map(msg => ({ ...msg, timestamp: Timestamp.send() })),
     );

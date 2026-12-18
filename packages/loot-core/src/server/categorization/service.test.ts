@@ -14,6 +14,7 @@ import {
   insertRule,
   loadRules,
 } from '#server/transactions/transaction-rules';
+import { redo, undo } from '#server/undo';
 import { TO_REVIEW_FILTER } from '#shared/categorization/to-review';
 import { q } from '#shared/query';
 import type {
@@ -23,6 +24,7 @@ import type {
   RuleConditionEntity,
 } from '#types/models';
 
+import { app } from './app';
 import {
   confirmAutomatic,
   listAutomatic,
@@ -1259,6 +1261,17 @@ describe('asking the AI', () => {
       });
       expect(await listAutomatic()).toEqual([]);
       expect(await categoryOf('t2')).toBe('food');
+    });
+
+    it('puts back what the owner confirmed when the app undoes it', async () => {
+      await turn('true');
+      await aiService().categorizeArrivals(['t1', 't2']);
+      await app.handlers['categorization-automatic-confirm']({ ids: ['t1'] });
+      expect(await listed()).toEqual([['t2']]);
+      await undo();
+      expect(await listed()).toEqual([['t1', 't2']]);
+      await redo();
+      expect(await listed()).toEqual([['t2']]);
     });
 
     it("changes one as the owner's choice, which can save the payee's category", async () => {
