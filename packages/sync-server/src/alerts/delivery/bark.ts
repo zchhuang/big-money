@@ -200,7 +200,10 @@ const DEVICE_KEY = /^[A-Za-z0-9]{8,64}$/;
 export function parseBarkTarget(
   input: string,
 ): { server: string; deviceKey: string } | null {
-  const text = input.trim();
+  // Copied from Bark or a message, the URL can carry spaces, line breaks and
+  // invisible characters (zero-width, soft hyphen, byte-order mark); a URL
+  // and a device key hold none of them.
+  const text = input.replace(/[\s­​-‍⁠﻿]/g, '');
   if (DEVICE_KEY.test(text)) {
     return { server: HOSTED_BARK, deviceKey: text };
   }
