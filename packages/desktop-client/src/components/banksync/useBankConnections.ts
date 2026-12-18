@@ -6,6 +6,7 @@ import type { BankConnectionEntity } from '@actual-app/core/types/models';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { alertQueries } from '#components/alerts/queries';
+import { useOnVisible } from '#hooks/useOnVisible';
 
 import { readPendingBankLink, writePendingBankLink } from './pendingBankLink';
 import type { PendingBankLink } from './pendingBankLink';
@@ -97,8 +98,17 @@ function healthKey(connections: BankConnectionEntity[]) {
     .join('|');
 }
 
-function delay(ms: number) {
-  return new Promise(resolve => setTimeout(resolve, ms));
+// Waits `ms`, or less if `wake` is called first.
+function pause(ms: number, wake: { current: (() => void) | null }) {
+  return new Promise<void>(resolve => {
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      if (wake.current === done) wake.current = null;
+      resolve();
+    }
+    wake.current = done;
+  });
 }
 
 // Opened inside the click, before any request, so a browser's popup
@@ -194,6 +204,14 @@ export function useBankConnections() {
   // nothing did, null when one was stopped or finished (an earlier stored
   // wait must go too), otherwise the one to store once the scope arrives.
   const unsaved = useRef<PendingBankLink | null | undefined>(undefined);
+  // Ends the wait between checks early. On a phone the app sleeps while the
+  // person is at their bank, and the server may have finished the sign-in
+  // meanwhile, so coming back checks at once.
+  const wakeLink = useRef<(() => void) | null>(null);
+  useOnVisible(() => {
+    wakeLink.current?.();
+    void load();
+  });
   function remember(pending: PendingBankLink | null) {
     if (scope.current) writePendingBankLink(scope.current, pending);
     else unsaved.current = pending;
@@ -209,7 +227,10 @@ export function useBankConnections() {
     });
     let failures = 0;
     while (Date.now() < pending.deadline) {
-      await delay(Math.min(LINK_POLL_MS * 2 ** failures, LINK_POLL_MAX_MS));
+      await pause(
+        Math.min(LINK_POLL_MS * 2 ** failures, LINK_POLL_MAX_MS),
+        wakeLink,
+      );
       if (run !== linkRun.current) return;
       const done = await send('bank-connection-link-complete', {
         sessionId: pending.sessionId,

@@ -274,6 +274,33 @@ describe('BankConnections', () => {
     expect(stored()).toBeNull();
   });
 
+  it('checks at once when the person comes back to the app', async () => {
+    // On a phone the app sleeps while the person is at their bank, and the
+    // server finishes the sign-in meanwhile: coming back shows it at once.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let finished = false;
+    serve({
+      'bank-connections-get': () => ({ data: finished ? [healthy] : [] }),
+      'bank-connection-link': () => started,
+      'bank-connection-link-complete': () => {
+        finished = true;
+        return { data: { connectionId: 'conn-a' } };
+      },
+    });
+    renderSection();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Connect an account' }),
+    );
+    expect(completions()).toHaveLength(0);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => expect(completions()).toHaveLength(1), {
+      timeout: 500,
+    });
+    expect(await screen.findByText('Fixture Credit Union')).toBeVisible();
+  });
+
   it('reconnects in update mode for the broken connection', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     serve({

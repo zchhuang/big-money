@@ -107,6 +107,7 @@ const JOB_TYPES = [
   'backups.run',
   'connectors.refresh',
   'plaid.activity-backfill',
+  'plaid.link-finish',
 ] as const;
 
 /** What the app says about a round, besides counts. */
