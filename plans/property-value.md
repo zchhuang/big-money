@@ -1,6 +1,6 @@
 ---
 slug: property-value
-status: in-progress
+status: done
 created: 2026-12-18
 ---
 

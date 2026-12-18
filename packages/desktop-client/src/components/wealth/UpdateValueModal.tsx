@@ -15,7 +15,7 @@ import { View } from '@actual-app/components/view';
 import { send } from '@actual-app/core/platform/client/connection';
 import * as monthUtils from '@actual-app/core/shared/months';
 import { q } from '@actual-app/core/shared/query';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { v4 as uuidv4 } from 'uuid';
 
 import {
@@ -28,11 +28,9 @@ import { FormField, FormLabel } from '#components/forms';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { useFormat } from '#hooks/useFormat';
 import { useLocale } from '#hooks/useLocale';
-import { useSheetValue } from '#hooks/useSheetValue';
 import { useSyncedPref } from '#hooks/useSyncedPref';
 import type { Modal as ModalType } from '#modals/modalsSlice';
 import { aqlQuery } from '#queries/aqlQuery';
-import * as bindings from '#spreadsheet/bindings';
 
 import { ChangeFigure } from './ChangeFigure';
 import {
@@ -74,9 +72,13 @@ export function UpdateValueModal({
   const queryClient = useQueryClient();
   const { isNarrowWidth } = useResponsive();
   const today = monthUtils.currentDay();
-  const balance = useSheetValue<'account', 'balance'>(
-    bindings.accountBalance(accountId),
-  );
+  // What it holds today: rows dated later, as a schedule makes, are not
+  // its value yet.
+  const { data: balance } = useQuery({
+    queryKey: ['update-value-balance', accountId, today],
+    queryFn: () => balanceOn(accountId, today),
+    gcTime: 0,
+  });
   const [purchasePref, setPurchasePref] = useSyncedPref(
     `property-purchase-${accountId}`,
   );

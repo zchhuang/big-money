@@ -1942,3 +1942,31 @@ Contract: [CATEGORIZATION.md](CATEGORIZATION.md#categorized-for-you).
 - **Not chosen:** the device's review journal, which holds the same reasons but
   does not sync; and a table, which would need a budget migration for a list
   kept 30 days.
+
+### L063 — Property is a Wealth class of accounts kept by hand
+
+**Status:** implemented on `claude/stoic-franklin-ff55c9` (2026-12-18).
+Plan: [property-value](../../plans/property-value.md).
+
+- **Decision (2026-12-18, owner):** property they own (a home, a rental, land)
+  is an off-budget account kept by hand, as the demo's "House Asset" already
+  was, shown in a **Property** group of its own under Assets. The owner chose
+  this small upgrade over a sealed server source like equity (L061) and over a
+  property record with its own page. Rent income and expenses wait.
+- **Class:** `property` joins L032's classes, between Investments and Other.
+  The owner's choice from the "by hand" label wins; without one, an off-budget
+  account that started with money and whose name says house, home, condo,
+  apartment, townhouse, property, real estate, land or rental is property
+  (not checking or savings). On budget such a name stays cash. It reaches
+  every view that groups by class: Wealth, its composition (Teal,
+  `chartSeries3`), the Accounts list and `/accounts/property`, and Ask.
+- **Value:** Update value (on the balance sheet row and in Needs attention,
+  for property and other assets kept by hand) writes one cleared row for the
+  difference between the estimate and what the account held on the chosen
+  day, notes "Estimated value", no payee and no rules run. The history before
+  that day keeps the old value; no row is written when nothing changed.
+- **Purchase:** what was paid and when is a synced preference
+  `property-purchase-<account id>` (JSON, cents, date optional), shown as the
+  gain since then in the dialog. It stores nothing else.
+- **Not chosen:** a linked mortgage (net worth already subtracts the loan),
+  Portfolio, documents.
