@@ -77,4 +77,29 @@ test.describe('Mobile Owed to me', () => {
       'all of it',
     );
   });
+
+  test('takes back a mark with the Undo in its message', async () => {
+    const account = await addDinner(page);
+    const accountPage = new MobileAccountPage(page);
+    const owed = page.getByRole('button', { name: 'Owed to me' });
+
+    await page.goto(`/accounts/${account}`);
+    await accountPage.waitFor();
+    await accountPage.searchByText('dinner');
+    await accountPage.transactions
+      .filter({ hasText: 'dinner with Sam' })
+      .click();
+    await owed.click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Who owes it').fill('Sam');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(owed).toContainText('Sam owes 60.00');
+
+    await page
+      .getByRole('alert')
+      .filter({ hasText: 'What is owed is saved.' })
+      .getByRole('button', { name: 'Undo' })
+      .click();
+    await expect(owed).not.toContainText('Sam owes');
+  });
 });

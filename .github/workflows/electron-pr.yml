@@ -65,7 +65,9 @@ jobs:
 
           METAINFO_FILE="packages/desktop-electron/extra-resources/linux/com.knowthywealth.desktop.metainfo.xml"
           TODAY=$(date +%Y-%m-%d)
-          VERSION=$(yarn workspace @actual-app/ci-actions tsx bin/get-next-package-version.ts --package-json ./packages/desktop-electron/package.json --type nightly)
+          # Big Money's own version line (docs/big-money/RELEASES.md), not
+          # Actual's year.month nightly scheme.
+          VERSION=$(jq -r .version packages/desktop-electron/package.json)
           sed -i "s/%RELEASE_VERSION%/$VERSION/g; s/%RELEASE_DATE%/$TODAY/g" "$METAINFO_FILE"
           flatpak run --command=flatpak-builder-lint org.flatpak.Builder appstream "$METAINFO_FILE"
       - if: ${{ startsWith(matrix.os, 'ubuntu') }}

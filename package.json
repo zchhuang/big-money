@@ -1,6 +1,6 @@
 {
   "name": "actual",
-  "version": "0.0.1",
+  "version": "1.10.0",
   "private": true,
   "description": "Big Money — local-first personal finance",
   "homepage": "https://github.com/zchhuang/big-money",
@@ -49,6 +49,7 @@
     "deploy:docs": "yarn workspace docs deploy",
     "generate:i18n": "yarn workspace @actual-app/web generate:i18n",
     "generate:brand-assets": "node ./bin/generate-brand-assets.mjs",
+    "version:bump": "node ./bin/bump-version.mts",
     "generate:release-notes": "node ./bin/release-note-generator.mts",
     "generate:news-feed": "yarn workspace @actual-app/ci-actions tsx bin/generate-news-feed.ts",
     "test": "lage test --continue",

@@ -93,6 +93,7 @@ import { PostsOfflineNotification } from './schedules/PostsOfflineNotification';
 import { ScheduleEditModal } from './schedules/ScheduleEditModal';
 import { ScheduleLink } from './schedules/ScheduleLink';
 import { UpcomingLength } from './schedules/UpcomingLength';
+import { UpdateValueModal } from './wealth/UpdateValueModal';
 
 export function Modals() {
   const location = useLocation();
@@ -170,6 +171,9 @@ export function Modals() {
 
         case 'money-owed':
           return <MoneyOwedModal key={key} {...modal.options} />;
+
+        case 'update-value':
+          return <UpdateValueModal key={key} {...modal.options} />;
 
         case 'confirm-delete':
           return <ConfirmDeleteModal key={key} {...modal.options} />;

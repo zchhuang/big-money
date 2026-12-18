@@ -1,6 +1,14 @@
 // @ts-strict-ignore
 import * as Platform from '@actual-app/core/shared/platform';
 
+/**
+ * The Actual Budget release Big Money was forked from. Big Money has its own
+ * version line (1.x, see docs/big-money/RELEASES.md); this is kept only so
+ * About can say what the fork is based on, and so the update check can tell
+ * Actual's releases apart from Big Money's.
+ */
+export const ACTUAL_BASE_VERSION = '26.11.0';
+
 function parseSemanticVersion(versionString): [number, number, number] {
   return versionString
     .replace('v', '')
@@ -67,10 +75,34 @@ export async function getLatestVersion(): Promise<string | 'unknown'> {
   }
 }
 
-export function getIsOutdated(latestVersion: string): boolean {
-  const clientVersion = window.Actual.ACTUAL_VERSION;
+/**
+ * Whether `version` is on Actual's own version line (year.month, 26.x or
+ * later) rather than Big Money's. The fork's repository carries Actual's
+ * `v26.*` tags, so a release made from one must never read as an update.
+ */
+function isActualVersion(version: string): boolean {
+  const [major] = parseSemanticVersion(version);
+  const [actualMajor] = parseSemanticVersion(ACTUAL_BASE_VERSION);
+  return major >= actualMajor;
+}
+
+export function isNewerRelease(
+  clientVersion: string,
+  latestVersion: string,
+): boolean {
   if (latestVersion === 'unknown') {
     return false;
   }
+  const [major, minor, patch] = parseSemanticVersion(latestVersion);
+  if ([major, minor, patch].some(Number.isNaN)) {
+    return false;
+  }
+  if (isActualVersion(latestVersion) && !isActualVersion(clientVersion)) {
+    return false;
+  }
   return cmpSemanticVersion(clientVersion, latestVersion) < 0;
+}
+
+export function getIsOutdated(latestVersion: string): boolean {
+  return isNewerRelease(window.Actual.ACTUAL_VERSION, latestVersion);
 }

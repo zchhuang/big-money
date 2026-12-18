@@ -12,6 +12,7 @@ import type { WealthAccount, WealthClass, WealthRange } from './wealthModel';
 export const STACK_ORDER = [
   'investment',
   'cash',
+  'property',
   'other',
   'loan',
   'card',

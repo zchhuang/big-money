@@ -86,6 +86,28 @@ describe('alert handlers', () => {
     expect(patch).toHaveBeenCalledWith(alertsUrl('/settings'), change, headers);
   });
 
+  it.each(['capacitor://localhost', 'app://actual', 'file://', 'null'])(
+    'opens a push on the server when the app itself is at %s',
+    async appUrl => {
+      const add = vi.spyOn(requests, 'post').mockResolvedValue({});
+      await app.handlers['alerts-channel-add']({
+        target: 'DEVICE1',
+        label: 'Phone',
+        appUrl,
+      });
+      expect(add).toHaveBeenLastCalledWith(
+        alertsUrl('/channels'),
+        {
+          target: 'DEVICE1',
+          label: 'Phone',
+          appUrl: getServer()?.BASE_SERVER,
+        },
+        headers,
+      );
+      expect(getServer()?.BASE_SERVER).toMatch(/^https?:\/\//);
+    },
+  );
+
   it("calls this person's phones at /alerts/channels", async () => {
     const add = vi.spyOn(requests, 'post').mockResolvedValue({});
     await app.handlers['alerts-channel-add']({
