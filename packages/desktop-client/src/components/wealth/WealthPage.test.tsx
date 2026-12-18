@@ -114,12 +114,17 @@ beforeEach(() => {
           }
         : null;
     },
+    // Each query is told by what it selects: its filters name the same
+    // fields across queries (a bank row dated tomorrow counts in totals).
     query: args => {
-      const query = JSON.stringify(args);
-      if (query.includes('imported_id')) return { data: sourceRows };
-      if (query.includes('payee.name')) return { data: recent };
-      if (query.includes('"transfer_id"')) return { data: [] };
-      return { data: query.includes('starting_balance') ? starting : totals };
+      const selected = JSON.stringify(
+        (args as { selectExpressions: unknown }).selectExpressions,
+      );
+      if (selected.includes('imported_id')) return { data: sourceRows };
+      if (selected.includes('payee.name')) return { data: recent };
+      if (selected.includes('"transfer_id"')) return { data: [] };
+      if (selected.includes('$sum')) return { data: totals };
+      return { data: starting };
     },
   });
 });

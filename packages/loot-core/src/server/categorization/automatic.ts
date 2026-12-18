@@ -1,10 +1,33 @@
 import * as db from '#server/db';
 import { batchMessages } from '#server/sync';
 
-/** What one automatic run categorized: transaction ID to category ID. */
-export type AutomaticRun = { at: string; items: Record<string, string> };
+/**
+ * What put a category on a transaction no one saw: automatic categorizing
+ * after a bank sync, Categorize or Categorize all, or a saved category (one of
+ * the owner's rules) as the transaction arrived. Records from before kinds
+ * were kept are `automatic`.
+ */
+export type AppliedKind = 'automatic' | 'categorize' | 'saved';
+/** Why that category: an AI, the owner's past choices, or one of their rules. */
+export type AppliedSource = 'ai' | 'correction' | 'rule';
+export type AppliedReason = {
+  category: string;
+  source: AppliedSource;
+  /** The AI's model, when an AI suggested it. */
+  model?: string;
+};
 
-/** A transaction that still has the category it was given automatically. */
+/**
+ * What one run categorized: transaction ID to its category ID, or to the
+ * category and why (older records hold the ID alone).
+ */
+export type AutomaticRun = {
+  at: string;
+  kind?: AppliedKind;
+  items: Record<string, string | AppliedReason>;
+};
+
+/** A transaction that still has the category it was given unseen. */
 export type AutomaticItem = {
   id: string;
   date: string;
@@ -12,12 +35,34 @@ export type AutomaticItem = {
   account: string;
   amount: number;
   category: string;
+  /** Null for records from before reasons were kept. */
+  source: AppliedSource | null;
+  model: string | null;
 };
 export type AutomaticBatch = {
   run: string;
   at: string;
+  kind: AppliedKind;
   items: AutomaticItem[];
 };
+
+const KINDS: readonly string[] = ['automatic', 'categorize', 'saved'];
+const SOURCES: readonly string[] = ['ai', 'correction', 'rule'];
+
+function reasonOf(value: string | AppliedReason): {
+  category: string;
+  source: AppliedSource | null;
+  model: string | null;
+} {
+  if (typeof value === 'string') {
+    return { category: value, source: null, model: null };
+  }
+  return {
+    category: value.category,
+    source: SOURCES.includes(value.source) ? value.source : null,
+    model: typeof value.model === 'string' ? value.model : null,
+  };
+}
 
 const PREFIX = 'auto-categorized:';
 /** How long a run is listed. */
@@ -38,7 +83,14 @@ function parseRun(value: string | null): AutomaticRun | null {
     return typeof run?.at === 'string' &&
       !!run.items &&
       typeof run.items === 'object'
-      ? { at: run.at, items: run.items }
+      ? {
+          at: run.at,
+          kind:
+            typeof run.kind === 'string' && KINDS.includes(run.kind)
+              ? run.kind
+              : 'automatic',
+          items: run.items,
+        }
       : null;
   } catch {
     return null;
@@ -98,7 +150,7 @@ export async function listAutomatic(
     ).map(row => [row.id, row.transferId ?? row.id]),
   );
   const ids = [...new Set(runs.flatMap(({ run }) => Object.keys(run.items)))];
-  const rows = new Map<string, AutomaticItem>();
+  const rows = new Map<string, Omit<AutomaticItem, 'source' | 'model'>>();
   for (let i = 0; i < ids.length; i += CHUNK) {
     const chunk = ids.slice(i, i + CHUNK);
     const found = await db.all<{
@@ -125,15 +177,61 @@ export async function listAutomatic(
       });
     }
   }
+  // A transaction categorized unseen twice is listed once, by its latest run.
+  const listed = new Set<string>();
   return runs.flatMap(({ id, run }) => {
-    const items = Object.entries(run.items).flatMap(([txId, category]) => {
+    const items = Object.entries(run.items).flatMap(([txId, value]) => {
       const row = rows.get(txId);
-      return row && row.category === (mapping.get(category) ?? category)
-        ? [row]
-        : [];
+      const { category, source, model } = reasonOf(value);
+      if (
+        !row ||
+        listed.has(txId) ||
+        row.category !== (mapping.get(category) ?? category)
+      ) {
+        return [];
+      }
+      listed.add(txId);
+      return [{ ...row, source, model }];
     });
-    return items.length > 0 ? [{ run: id, at: run.at, items }] : [];
+    return items.length > 0
+      ? [{ run: id, at: run.at, kind: run.kind ?? 'automatic', items }]
+      : [];
   });
+}
+
+/**
+ * The owner checked these and their categories stand: they leave the list, on
+ * every device. Returns how many were listed.
+ */
+export async function confirmAutomatic({
+  ids,
+}: {
+  ids: string[];
+}): Promise<{ confirmed: number }> {
+  const wanted = new Set(ids);
+  const confirmed = new Set<string>();
+  const changed: { id: string; run: AutomaticRun }[] = [];
+  for (const { id, run } of await readRuns()) {
+    if (!run) continue;
+    const kept = Object.entries(run.items).filter(([txId]) => {
+      const isWanted = wanted.has(txId);
+      if (isWanted) confirmed.add(txId);
+      return !isWanted;
+    });
+    if (kept.length < Object.keys(run.items).length) {
+      changed.push({ id, run: { ...run, items: Object.fromEntries(kept) } });
+    }
+  }
+  if (changed.length === 0) return { confirmed: 0 };
+  await batchMessages(async () => {
+    for (const { id, run } of changed) {
+      await db.update('preferences', {
+        id: PREFIX + id,
+        value: Object.keys(run.items).length > 0 ? JSON.stringify(run) : '',
+      });
+    }
+  });
+  return { confirmed: confirmed.size };
 }
 
 /**

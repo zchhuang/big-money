@@ -135,7 +135,12 @@ export function ReviewQueuePage() {
     if (!isNarrowWidth) listRef.current?.focus({ preventScroll: true });
   }
 
-  function chooseCategory(onSelect: (id: string) => void, title: string) {
+  /** `onClose` puts focus back where the choice began; the queue by default. */
+  function chooseCategory(
+    onSelect: (id: string) => void,
+    title: string,
+    onClose: () => void = refocusList,
+  ) {
     dispatch(
       pushModal({
         modal: {
@@ -148,7 +153,7 @@ export function ReviewQueuePage() {
             onSelect: id => {
               if (id) onSelect(id);
             },
-            onClose: refocusList,
+            onClose,
           },
         },
       }),
@@ -454,6 +459,7 @@ export function ReviewQueuePage() {
           formatDate={date => formatDate(date, dateFormat)}
           format={money}
           isNarrow={isNarrowWidth}
+          chooseCategory={chooseCategory}
           onChanged={() => void review.reload()}
         />
         {header}

@@ -972,7 +972,11 @@ value history (`portfolio/tracking.ts`, pure):
 - **Months are UTC.** A point's day is its UTC date (as in the value
   history), so a read at 7 p.m. on 31 December in New York (00:00 UTC on
   1 January) closes January, not December. The server does not know the
-  budget's time zone; this matches the history the screens show.
+  budget's time zone; this matches the history the screens show. In an
+  American evening that UTC day is already tomorrow in the budget, so Wealth
+  counts a Starting Balance or market value row dated the day after its
+  today as today's (`shared/wealth/readLedger.ts`); a row a person dates
+  tomorrow still waits.
 - **Unknown values** (a holding with no price, or one in another currency):
   such a read is not a market value. A day's point is its last read with
   every holding valued, if any, else its last read (marked by

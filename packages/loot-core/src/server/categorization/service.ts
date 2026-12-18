@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { logger } from '#platform/server/log';
 import { aqlQuery } from '#server/aql';
+import * as db from '#server/db';
 import { runMutator } from '#server/mutators';
 import { batchUpdateTransactions } from '#server/transactions';
 import { createCategorizationReview } from '#shared/categorization/review';
@@ -10,6 +11,7 @@ import type {
   AiAnswer,
   QueueItem,
   RuleVerdict,
+  Suggestion,
 } from '#shared/categorization/types';
 import { q } from '#shared/query';
 import { ungroupTransactions, updateTransaction } from '#shared/transactions';
@@ -21,7 +23,8 @@ import type {
   TransactionEntity,
 } from '#types/models';
 
-import { isAutomaticOn, recordRun } from './automatic';
+import { isAutomaticOn, recordRun, undoAutomatic } from './automatic';
+import type { AppliedKind, AppliedReason } from './automatic';
 import { createAppReviewLedger } from './ledger';
 import type { AppReviewTransaction } from './ledger';
 import { createOwnerRules } from './owner-rules';
@@ -379,6 +382,62 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
     return { ids: items.map(item => item.id), scope };
   }
 
+  /**
+   * Records what is about to be applied unseen, so that Review lists it with
+   * why. Recorded first: a record of what was not applied lists nothing, but
+   * nothing may be applied without one.
+   */
+  async function recordApplied(
+    kind: AppliedKind,
+    planned: readonly { id: string; suggestion: Suggestion }[],
+  ) {
+    if (planned.length === 0) return;
+    await recordRun(uuidv4(), {
+      at: new Date().toISOString(),
+      kind,
+      items: Object.fromEntries(
+        planned.map(({ id, suggestion }) => [id, reasonFor(suggestion)]),
+      ),
+    });
+  }
+
+  /**
+   * Records which of these arrivals one of the owner's rules categorized as
+   * they came in (a saved category, or any rule that sets one).
+   */
+  async function recordSavedArrivals(arrived: readonly string[]) {
+    const rows: { id: string; category: string }[] = [];
+    for (let i = 0; i < arrived.length; i += 500) {
+      const chunk = arrived.slice(i, i + 500);
+      rows.push(
+        ...(await db.all<{ id: string; category: string }>(
+          `SELECT id, category FROM v_transactions_internal_alive
+            WHERE category IS NOT NULL AND is_parent = 0
+              AND transfer_id IS NULL
+              AND id IN (${chunk.map(() => '?').join(',')})`,
+          chunk,
+        )),
+      );
+    }
+    if (rows.length === 0) return;
+    await ownerRules.refresh();
+    const items: Record<string, AppliedReason> = {};
+    for (const { id, category } of rows) {
+      const rule = await ownerRules.decide(id);
+      if (rule?.category === category) {
+        items[id] = { category, source: 'rule' };
+      }
+    }
+    if (Object.keys(items).length === 0) return;
+    await runMutator(() =>
+      recordRun(uuidv4(), {
+        at: new Date().toISOString(),
+        kind: 'saved',
+        items,
+      }),
+    );
+  }
+
   const service = {
     /**
      * Asks the AI about uncategorized bank transactions, if the person turned
@@ -546,6 +605,23 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
       return serialize(async () => {
         const { engine, persistence } = await open(items.map(item => item.id));
         const batch = uuidv4();
+        if (!seen) {
+          // Suggestions accepted unseen (Categorize, Categorize all) are
+          // listed for checking.
+          const unseen = new Set(
+            items.flatMap(item => ('category' in item ? [] : [item.id])),
+          );
+          if (unseen.size > 0) {
+            await recordApplied(
+              'categorize',
+              (await engine.queue()).flatMap(({ id, state, suggestion }) =>
+                unseen.has(id) && state === 'suggested' && suggestion
+                  ? [{ id, suggestion }]
+                  : [],
+              ),
+            );
+          }
+        }
         const result: ReviewBatchResult = {
           batch,
           applied: [],
@@ -596,6 +672,12 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
         const wanted = new Set(ids);
         const waiting = (await engine.queue()).filter(t => wanted.has(t.id));
         const batch = uuidv4();
+        await recordApplied(
+          'categorize',
+          waiting.flatMap(({ id, state, suggestion }) =>
+            state === 'suggested' && suggestion ? [{ id, suggestion }] : [],
+          ),
+        );
         let count = 0;
         for (const { id, state, suggestion } of waiting) {
           if (state !== 'suggested' || !suggestion) continue;
@@ -623,7 +705,15 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
      * how many it categorized. What is left waits in Review.
      */
     async categorizeArrivals(arrived: string[]): Promise<{ count: number }> {
-      if (arrived.length === 0 || !(await isAutomaticOn())) return { count: 0 };
+      if (arrived.length === 0) return { count: 0 };
+      // Saved categories apply as transactions arrive, whatever the setting.
+      try {
+        await recordSavedArrivals(arrived);
+      } catch (error) {
+        // The transactions keep their categories; only the list misses them.
+        logger.error('Could not list what saved categories applied', error);
+      }
+      if (!(await isAutomaticOn())) return { count: 0 };
       const { ids, scope } = await serialize(() => uncategorized(arrived));
       if (ids.length === 0) return { count: 0 };
       let pass: ReviewAiPass;
@@ -655,20 +745,15 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
           const planned = (await engine.queue()).flatMap(
             ({ id, state, suggestion }) =>
               wanted.has(id) && state === 'suggested' && suggestion
-                ? [{ id, category: suggestion.category }]
+                ? [{ id, category: suggestion.category, suggestion }]
                 : [],
           );
           if (planned.length === 0) {
             reportArrivals(0, 0);
             return { count: 0 };
           }
-          // Recorded first: a record of what was not applied lists nothing,
-          // but nothing may be applied without one.
           const batch = uuidv4();
-          await recordRun(batch, {
-            at: new Date().toISOString(),
-            items: Object.fromEntries(planned.map(p => [p.id, p.category])),
-          });
+          await recordApplied('automatic', planned);
           let count = 0;
           for (const { id, category } of planned) {
             try {
@@ -682,6 +767,21 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
           return { count };
         }),
       );
+    },
+
+    /**
+     * Gives a transaction categorized unseen the category the owner picked,
+     * as their own choice: it counts toward the payee's saved category. Null
+     * when its category is no longer the one applied (changed or undone
+     * since), and then nothing changes.
+     */
+    async changeApplied(
+      id: string,
+      category: string,
+    ): Promise<ReviewBatchResult | null> {
+      const { undone } = await undoAutomatic({ ids: [id] });
+      if (undone === 0) return null;
+      return service.approve([{ id, category }]);
     },
 
     declineCategory(key: string) {
@@ -831,3 +931,13 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
 }
 
 export type ReviewService = ReturnType<typeof createReviewService>;
+
+/** Why a suggestion was made, as Review shows it. */
+function reasonFor(suggestion: Suggestion): AppliedReason {
+  return {
+    category: suggestion.category,
+    // The CLI's local model is an AI too; it never applies in the app.
+    source: suggestion.source === 'local-model' ? 'ai' : suggestion.source,
+    ...(suggestion.model !== undefined && { model: suggestion.model }),
+  };
+}

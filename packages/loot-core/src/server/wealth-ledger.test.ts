@@ -57,4 +57,31 @@ describe('the wealth ledger, read from a budget', () => {
     );
     expect(changes).toHaveLength(2);
   });
+
+  // The server dates them by the UTC day: in an American evening, that is
+  // already tomorrow here.
+  it('counts what the bank wrote for tomorrow as today', async () => {
+    const brokerage = await db.insertAccount({ name: 'Brokerage' });
+    await pay(brokerage, '2026-12-17', 500000, {
+      starting_balance_flag: true,
+      imported_id: 'big-money:opening:invented-1',
+    });
+    await pay(brokerage, '2026-12-17', 2500, {
+      imported_id: 'big-money:valuation:invented-1:2026-12',
+    });
+    // Planned by a person for tomorrow: not yet.
+    await pay(brokerage, '2026-12-17', -100);
+    // Two days ahead is no time zone.
+    await pay(brokerage, '2026-12-18', 7, {
+      imported_id: 'big-money:valuation:invented-1:2026-12',
+    });
+
+    const ledger = await readWealthLedger(reader, [brokerage], '2026-12-16');
+    expect(ledger.totals).toEqual([
+      { account: brokerage, date: '2026-12-16', amount: 502500 },
+    ]);
+    expect(ledger.startingRows).toMatchObject([
+      { account: brokerage, date: '2026-12-16', amount: 500000 },
+    ]);
+  });
 });

@@ -1913,3 +1913,32 @@ W3). Amends L046, which left existing payees alone.
   another budget the page says it is not there, with a button to add it.
 - **Consequence:** removing a company deletes its grants and documents and
   leaves its account holding nothing, as a removed bank account does.
+
+### L062 — Every category applied unseen is listed, with why
+
+**Status:** implemented on `claude/correct-applied-categories` (2026-12-17, W3).
+Contract: [CATEGORIZATION.md](CATEGORIZATION.md#categorized-for-you).
+
+- **Decision (2026-12-17, owner):** go through categorization attempts one at a
+  time and correct them, in one list in Review. A correction counts as a choice
+  toward the payee's saved category (L043).
+- **One record:** L044's run record (`auto-categorized:<run>`, a synced
+  preference) now also holds runs of Categorize and Categorize all (from Review
+  and Accounts) and of saved categories applied as bank transactions arrived,
+  with `kind` (`automatic`, `categorize`, `saved`) and, per transaction, the
+  category with its source (`ai`, `correction`, `rule`) and the AI's model.
+  Records without them still read, as `automatic` with no reason. A transaction
+  in two runs is listed once, by the newest.
+- **Saved categories** are found when `categorization-arrivals` runs after a
+  bank sync: an arrival whose category is what the owner's rules set now. The
+  rules are run on it without its category, so an existing category is not
+  taken for a rule's.
+- **Looks right** rewrites the run without the transaction, so every device
+  drops it. It is not a choice and saves nothing.
+- **Change** takes the applied category off (L044's undo, only if it is still
+  the applied one), then approves the new one as an explicit choice, so L043
+  applies. It is two writes, not one batch: if the second fails, the
+  transaction waits in the queue uncategorized.
+- **Not chosen:** the device's review journal, which holds the same reasons but
+  does not sync; and a table, which would need a budget migration for a list
+  kept 30 days.

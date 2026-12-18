@@ -35,7 +35,7 @@ export function hasSuggestion(item: ReviewQueueItem): boolean {
 
 /** The row to focus after moving by `step`, clamped to the list. */
 export function moveFocus(
-  items: ReviewQueueItem[],
+  items: readonly { id: string }[],
   focusedId: string | null,
   step: number,
 ): string | null {
@@ -47,8 +47,8 @@ export function moveFocus(
 
 /** After rows leave the queue, the row to focus: the next one that stayed. */
 export function focusAfterRemoval(
-  before: ReviewQueueItem[],
-  after: ReviewQueueItem[],
+  before: readonly { id: string }[],
+  after: readonly { id: string }[],
   focusedId: string | null,
 ): string | null {
   if (!focusedId || after.some(item => item.id === focusedId)) {

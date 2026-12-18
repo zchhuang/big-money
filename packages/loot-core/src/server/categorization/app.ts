@@ -11,7 +11,7 @@ import { mutator } from '#server/mutators';
 import * as prefs from '#server/prefs';
 import { undoable } from '#server/undo';
 
-import { listAutomatic, undoAutomatic } from './automatic';
+import { confirmAutomatic, listAutomatic, undoAutomatic } from './automatic';
 import { createReviewService } from './service';
 import type { ReviewApproval, ReviewShown, ReviewSplitLine } from './service';
 import {
@@ -21,7 +21,12 @@ import {
 } from './standard-set';
 import { reviewScope } from './storage';
 
-export type { AutomaticBatch, AutomaticItem } from './automatic';
+export type {
+  AppliedKind,
+  AppliedSource,
+  AutomaticBatch,
+  AutomaticItem,
+} from './automatic';
 export type {
   ReviewAiPass,
   ReviewApproval,
@@ -79,6 +84,9 @@ async function categorizeArrivals({ ids }: { ids: string[] }) {
 function getAutomatic() {
   return listAutomatic();
 }
+function changeAutomatic({ id, category }: { id: string; category: string }) {
+  return service.changeApplied(id, category);
+}
 function reject({ items }: { items: ReviewShown[] }) {
   return service.reject(items);
 }
@@ -115,6 +123,8 @@ export type CategorizationHandlers = {
   'categorization-arrivals': typeof categorizeArrivals;
   'categorization-automatic': typeof getAutomatic;
   'categorization-automatic-undo': typeof undoAutomatic;
+  'categorization-automatic-confirm': typeof confirmAutomatic;
+  'categorization-automatic-change': typeof changeAutomatic;
   'categorization-apply-standard-set': typeof applyStandardSet;
   'categorization-add-category': typeof addCategory;
   'categorization-decline-category': typeof declineCategory;
@@ -138,6 +148,8 @@ app.method('categorization-ask-ai', askAi);
 app.method('categorization-arrivals', categorizeArrivals);
 app.method('categorization-automatic', getAutomatic);
 app.method('categorization-automatic-undo', mutator(undoable(undoAutomatic)));
+app.method('categorization-automatic-confirm', mutator(confirmAutomatic));
+app.method('categorization-automatic-change', mutator(changeAutomatic));
 // For pages whose Undo is the app's own, such as an account: Review's reaches
 // only what Review did.
 app.method(
