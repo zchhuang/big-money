@@ -30,6 +30,7 @@ export function PortfolioSubpage({
         isNarrowWidth ? (
           <MobilePageHeader
             title={title}
+            privacyToggle
             leftContent={
               <MobileBackButton onPress={() => void navigate('/portfolio')} />
             }

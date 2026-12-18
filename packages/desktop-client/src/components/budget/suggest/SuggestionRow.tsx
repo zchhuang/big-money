@@ -130,7 +130,7 @@ export function SuggestionRow({
           </span>
         </Button>
         {!isNarrowWidth && <CategoryMonths months={category.months} />}
-        <PrivacyFilter isOnPhones>
+        <PrivacyFilter>
           <Input
             // A changed suggestion replaces what the field shows.
             key={amount}

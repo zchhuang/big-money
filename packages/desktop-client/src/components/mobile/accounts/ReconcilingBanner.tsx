@@ -10,6 +10,7 @@ import { View } from '@actual-app/components/view';
 import type { AccountEntity } from '@actual-app/core/types/models';
 import type { TransObjectLiteral } from '@actual-app/core/types/util';
 
+import { PrivateFigure } from '#components/PrivateFigure';
 import { useFormat } from '#hooks/useFormat';
 import { useSheetValue } from '#hooks/useSheetValue';
 import * as bindings from '#spreadsheet/bindings';
@@ -121,12 +122,17 @@ export function ReconcilingBanner({
         >
           <Trans>
             Your cleared balance{' '}
-            <strong>{{ clearedBalance } as TransObjectLiteral}</strong> needs{' '}
-            <strong>{{ difference } as TransObjectLiteral}</strong> to match
-            your bank&apos;s balance of{' '}
-            <Text style={{ fontWeight: 700 }}>
+            <PrivateFigure style={{ fontWeight: 700 }}>
+              {{ clearedBalance } as TransObjectLiteral}
+            </PrivateFigure>{' '}
+            needs{' '}
+            <PrivateFigure style={{ fontWeight: 700 }}>
+              {{ difference } as TransObjectLiteral}
+            </PrivateFigure>{' '}
+            to match your bank&apos;s balance of{' '}
+            <PrivateFigure style={{ fontWeight: 700 }}>
               {{ bankBalance } as TransObjectLiteral}
-            </Text>
+            </PrivateFigure>
           </Trans>
         </Text>
         <View

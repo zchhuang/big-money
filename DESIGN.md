@@ -387,6 +387,13 @@ repetition. Every color routes through the semantic token layer.
   and on a second press, the desktop app opens a small bar at the top right:
   a field, "2 of 7", previous, next, close. The match you are on is Bullion
   (the selection); the others are Line with Chalk text
+- **Privacy on a phone:** the last thing on the right of a main page's header
+  (Wealth, Budget, Accounts and an account, Review, More, Portfolio, Equity,
+  Owed to me) is an eye in the header's text color, struck through while
+  privacy mode is on. It is the desktop's eye in the title bar (⇧⌘P), the same
+  synced setting; never Bullion, since it is a state and not an action. Edit
+  pages and sheets leave it out. Privacy mode hides money the same way on
+  every width
 - **Reports:** In no menu since 2026-12-15 (owner's decision), until the owner
   picks a new design
 - **Mobile sheets (_inherited_):** Menus open as bottom sheets with a grab

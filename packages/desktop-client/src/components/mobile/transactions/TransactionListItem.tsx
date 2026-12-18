@@ -32,6 +32,7 @@ import {
 } from '@react-aria/interactions';
 
 import { TransferDirectionIcon } from '#components/common/TransferDirectionIcon';
+import { PrivacyFilter } from '#components/PrivacyFilter';
 import { CategoryToCheck } from '#components/transactions/table/CategoryToCheck';
 import { ClearedMark } from '#components/transactions/table/ClearedMark';
 import { shortDay } from '#components/transactions/table/dayLabel';
@@ -281,21 +282,23 @@ export function TransactionListItem({
             <View
               style={{ gap: 3, alignItems: 'flex-end', marginLeft: spacing.sm }}
             >
-              <Text
-                style={{
-                  ...styles.tnum,
-                  fontSize: 15,
-                  color: isPreview
-                    ? theme.pageTextSubdued
-                    : isMoved || amount === 0
-                      ? theme.pageText
-                      : amount < 0
-                        ? theme.numberNegative
-                        : theme.numberPositive,
-                }}
-              >
-                {formatSignedAmount(amount)}
-              </Text>
+              <PrivacyFilter style={{ flexGrow: 0 }}>
+                <Text
+                  style={{
+                    ...styles.tnum,
+                    fontSize: 15,
+                    color: isPreview
+                      ? theme.pageTextSubdued
+                      : isMoved || amount === 0
+                        ? theme.pageText
+                        : amount < 0
+                          ? theme.numberNegative
+                          : theme.numberPositive,
+                  }}
+                >
+                  {formatSignedAmount(amount)}
+                </Text>
+              </PrivacyFilter>
               <View
                 style={{
                   flexDirection: 'row',
@@ -305,15 +308,17 @@ export function TransactionListItem({
                 }}
               >
                 {showRunningBalance && runningBalance !== undefined && (
-                  <Text
-                    style={{
-                      ...styles.tnum,
-                      fontSize: 12,
-                      color: theme.pageTextSubdued,
-                    }}
-                  >
-                    {integerToCurrency(runningBalance)}
-                  </Text>
+                  <PrivacyFilter style={{ flexGrow: 0 }}>
+                    <Text
+                      style={{
+                        ...styles.tnum,
+                        fontSize: 12,
+                        color: theme.pageTextSubdued,
+                      }}
+                    >
+                      {integerToCurrency(runningBalance)}
+                    </Text>
+                  </PrivacyFilter>
                 )}
                 {!isReconciling && !isPreview && (
                   <ClearedMark

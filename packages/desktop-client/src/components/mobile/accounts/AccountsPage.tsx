@@ -43,6 +43,7 @@ export function AccountsPage() {
       header={
         <MobilePageHeader
           title={t('Accounts')}
+          privacyToggle
           rightContent={
             <Button
               variant="bare"

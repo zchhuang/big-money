@@ -10,6 +10,7 @@ import { View } from '@actual-app/components/view';
 import type { AlertEntity } from '@actual-app/core/types/models';
 
 import { toneColor } from '#components/banksync/toneColor';
+import { PrivacyFilter } from '#components/PrivacyFilter';
 import { useNavigate } from '#hooks/useNavigate';
 
 import { describeAlert } from './alertMessages';
@@ -31,6 +32,11 @@ type AlertRowProps = {
   /** The alert a push opened (`/inbox?alert=id`): shown and marked. */
   isFocused?: boolean;
 };
+
+/** Privacy mode hides a line of an alert only when it names an amount. */
+function hasFigure(text: string) {
+  return /\d/.test(text);
+}
 
 /**
  * One alert in Source Health's row grammar: what it is about, what fixes
@@ -97,9 +103,14 @@ export function AlertRow({
           )}
         </View>
         {text.hint && (
-          <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
-            {text.hint}
-          </Text>
+          <PrivacyFilter
+            activationFilters={[hasFigure(text.hint)]}
+            style={{ flexGrow: 0 }}
+          >
+            <Text style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+              {text.hint}
+            </Text>
+          </PrivacyFilter>
         )}
       </View>
 
@@ -109,9 +120,14 @@ export function AlertRow({
           gap: 2,
         }}
       >
-        <Text style={{ ...figure, color: toneColor[text.status.tone] }}>
-          {text.status.label}
-        </Text>
+        <PrivacyFilter
+          activationFilters={[hasFigure(text.status.label)]}
+          style={{ flexGrow: 0 }}
+        >
+          <Text style={{ ...figure, color: toneColor[text.status.tone] }}>
+            {text.status.label}
+          </Text>
+        </PrivacyFilter>
         <Text style={{ ...figure, color: theme.pageTextSubdued }}>
           {text.when}
         </Text>
