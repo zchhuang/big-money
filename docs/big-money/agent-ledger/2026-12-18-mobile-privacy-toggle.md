@@ -40,7 +40,7 @@ and every transaction list showed their amounts on a phone.
   with a figure that was neither faded nor in Redacted Script, on Wealth (all
   three views), Budget, the budget table, Review, Accounts, an account, Owed,
   Alerts, Expected payments, Equity and Reports. With privacy off it found
-  10–54 figures per page that has data; with it on, it found the overspent
+  9–54 figures per page that has data; with it on, it found the overspent
   banner and an account's amounts before the fixes, and nothing after.
 - `MobilePrivacyButton.test.tsx` fails with the old `PrivacyFilter`.
 - `e2e/privacy.mobile.test.ts`: on Wealth, the budget table and an account.
