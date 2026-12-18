@@ -610,6 +610,15 @@ export type Modal =
       };
     }
   | {
+      name: 'update-value';
+      options: {
+        accountId: string;
+        name: string;
+        /** Property also has what was paid for it. */
+        isProperty: boolean;
+      };
+    }
+  | {
       name: 'money-owed';
       options: {
         transactionId: string;

@@ -52,6 +52,8 @@ export type SyncedPrefs = Partial<
     | 'bank-sync-interval'
     // Where an account kept by hand goes on the wealth page (a WealthClass).
     | `wealth-class-${string}`
+    // What was paid for property kept by hand, and when (JSON, cents).
+    | `property-purchase-${string}`
     // TODO: pull from src/components/modals/ImportTransactions.js
     | `parse-date-${string}-${'csv' | 'qif'}`
     | `import-reimport-deleted-${string}`

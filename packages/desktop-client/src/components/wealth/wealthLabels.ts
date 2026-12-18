@@ -22,6 +22,8 @@ export function classLabel(t: TFunction, entry: WealthClass): string {
       return t('Cash');
     case 'investment':
       return t('Investments');
+    case 'property':
+      return t('Property');
     case 'card':
       return t('Credit cards');
     case 'loan':

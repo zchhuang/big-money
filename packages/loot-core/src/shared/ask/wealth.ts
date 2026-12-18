@@ -26,6 +26,7 @@ import type { Answered, Money } from './models';
 const CLASS_NAMES = {
   cash: 'Cash',
   investment: 'Investments',
+  property: 'Property',
   other: 'Other assets',
   card: 'Credit cards',
   loan: 'Loans',
