@@ -22,6 +22,7 @@ import { createFinancialStore } from '#financial/store';
 import { createJobs, RetryableJobError } from '#jobs/index';
 import type { Jobs } from '#jobs/index';
 import { applyJobsSchema } from '#jobs/schema';
+import { captureLog } from '#logging/testing';
 import { createProfileService } from '#profiles/service';
 import { addPerson, createOwnerTables } from '#profiles/testing';
 
@@ -312,6 +313,38 @@ describe('Link lifecycle and persistence', () => {
     expect(calls.some(c => c.path === '/item/public_token/exchange')).toBe(
       false,
     );
+  });
+  it('logs where a waiting sign-in stands, once per change and without names', async () => {
+    const logged = captureLog();
+    const api = service();
+    const link = await api.createLink(profileId);
+    const events = [
+      {
+        event_name: 'OPEN_OAUTH',
+        timestamp: '2026-12-18T05:56:50Z',
+        event_id: 'e1',
+        event_metadata: {
+          view_name: 'OAUTH',
+          institution_name: 'Fixture Bank',
+          institution_search_query: 'fixture',
+        },
+      },
+    ];
+    respond = path =>
+      path === '/link/token/get'
+        ? { link_sessions: [{ link_session_id: 's1', events }] }
+        : defaults(path);
+    for (let check = 0; check < 2; check++) {
+      await expect(api.complete(profileId, link.sessionId)).rejects.toThrow(
+        'plaid-link-pending',
+      );
+    }
+    const lines = logged.of('plaid.link');
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(
+      'sessions=1 finished=0 step=OPEN_OAUTH view=OAUTH',
+    );
+    expect(logged.text()).not.toMatch(/Fixture|fixture/);
   });
   it('recovers after an accounts outage without re-exchanging the one-time token', async () => {
     const api = service();

@@ -110,11 +110,17 @@ grep -E ' (warn|error) ' ~/BigMoney/server.log | tail -20
   `wait`: nothing).
 - **`bank.ingest`**: how what was read joined the records here. `rejected` are
   rows that could not be read.
+- **`plaid.link`**: where a bank sign-in stands, written each time it changes
+  while the server waits for it. `sessions` and `finished` count Plaid's Link
+  sessions for it; `step` is Plaid's last event (`OPEN_OAUTH` means the bank's
+  own sign-in page opened, `ERROR` and `EXIT` are what they say), `view` the
+  screen Link was on, `error_type` and `error_code` any error, `exit` how the
+  person left. All are Plaid's fixed codes, never a name or a search.
 - **`plaid.webhook`**: Plaid said something is new. `refused`: not signed by
   Plaid, which anyone on the internet can cause.
 
-Linking a bank is `plaid.call` with `linkTokenCreate`, then `linkTokenGet` until
-the person is done, `itemPublicTokenExchange`, `itemGet`, `accountsGet`, then
+Linking a bank is `plaid.call` with `linkTokenCreate`, then `linkTokenGet` (and
+`plaid.link` as the sign-in moves) until the person is done, `itemPublicTokenExchange`, `itemGet`, `accountsGet`, then
 `bank.linked` and a `job.queued` for the first refresh.
 
 ## The server

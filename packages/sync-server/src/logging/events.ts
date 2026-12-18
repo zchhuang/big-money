@@ -216,6 +216,15 @@ export const EVENTS = {
     request_id: plaidRequestId,
     errno: systemCode,
   },
+  'plaid.link': {
+    sessions: count,
+    finished: count,
+    step: upperCode,
+    view: upperCode,
+    error_type: upperCode,
+    error_code: upperCode,
+    exit: upperCode,
+  },
   'plaid.webhook': {
     outcome: oneOf('new', 'duplicate', 'unknown', 'refused', 'off'),
     type: upperCode,
