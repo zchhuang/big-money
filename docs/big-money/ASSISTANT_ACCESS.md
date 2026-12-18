@@ -111,6 +111,7 @@ The server decides, in `READ_KEY_ROUTES`
 | Read all that a budget holds: accounts, payees, notes, balances | Reach bank sign-ins, bank records, AI or backups    |
 | Read the bank accounts' types, and what investments are worth   | Map, refresh or remove a bank account               |
 | Learn each bank connection's name, state and last refresh       | Learn what went wrong with it, or repair it         |
+| See private-company equity's vested value, as an investment     | Open the Equity routes: grants, edits, documents    |
 |                                                                 | Make, list or remove keys, or end anyone's session  |
 
 ## Rules
