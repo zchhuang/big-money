@@ -13,6 +13,7 @@ import * as monthUtils from '@actual-app/core/shared/months';
 import { describeRefundNotice } from './refundMessages';
 import { needsDecision, visibleRefunds } from './refundReviewModel';
 import { RefundReviewRow } from './RefundReviewRow';
+import { useIsTouch } from './useIsTouch';
 import type { RefundReview } from './useRefundReview';
 
 type RefundReviewSectionProps = {
@@ -45,6 +46,7 @@ export function RefundReviewSection({
   onChanged,
   regionRef: givenRegionRef,
 }: RefundReviewSectionProps) {
+  const isTouch = useIsTouch(isNarrow);
   const { t } = useTranslation();
   const items = visibleRefunds(review.items ?? [], monthUtils.currentDay());
   const listRef = useRef<HTMLDivElement>(null);
@@ -75,7 +77,7 @@ export function RefundReviewSection({
   // A pick from the queue leaves no row here, but can be undone here.
   const hasHeader = hasRows || review.canUndo;
   const waiting = items.filter(needsDecision).length;
-  const size = isNarrow ? 'large' : undefined;
+  const size = isTouch ? 'large' : undefined;
 
   function acting(item: RefundReviewItem, kind: 'link' | 'reject') {
     focusAt.current = items.indexOf(item);

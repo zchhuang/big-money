@@ -16,6 +16,7 @@ import { AutomaticReviewRow } from './AutomaticReviewRow';
 import { ReviewKeyLegend } from './ReviewKeyLegend';
 import { focusAfterRemoval, moveFocus } from './reviewQueueModel';
 import { useAutomaticReview } from './useAutomaticReview';
+import { useIsTouch } from './useIsTouch';
 
 type AutomaticReviewSectionProps = {
   /** Open from the start, when the person came to see it. */
@@ -51,6 +52,7 @@ export function AutomaticReviewSection({
   chooseCategory,
   onChanged,
 }: AutomaticReviewSectionProps) {
+  const isTouch = useIsTouch(isNarrow);
   const { t } = useTranslation();
   const locale = useLocale();
   const { batches, isBusy, outcome, undo, confirm, change } =
@@ -77,7 +79,7 @@ export function AutomaticReviewSection({
 
   if (items.length === 0 && !outcome) return null;
 
-  const size = isNarrow ? 'large' : 'small';
+  const size = isTouch ? 'large' : 'small';
 
   async function act(work: Promise<void>) {
     await work;
@@ -96,7 +98,7 @@ export function AutomaticReviewSection({
       item.payee || t('Choose category'),
       // Back to this list, so the next key goes on with it.
       () => {
-        if (!isNarrow) listRef.current?.focus({ preventScroll: true });
+        if (!isTouch) listRef.current?.focus({ preventScroll: true });
       },
     );
   }
@@ -285,7 +287,7 @@ export function AutomaticReviewSection({
               </View>
             </View>
           ))}
-          {!isNarrow && (
+          {!isTouch && (
             <ReviewKeyLegend
               keys={[
                 ['↑ ↓', t('move')],

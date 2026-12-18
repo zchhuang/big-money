@@ -298,8 +298,45 @@ test.describe('Accounts', () => {
     const category = (notes: string) =>
       rows.filter({ hasText: notes }).getByTestId('category');
     await expect(category('waiting now')).toHaveText('Food');
-    await expect(category('waiting 2')).toHaveText('Food ? check');
+    await expect(category('waiting 2')).toHaveText(/^Food \? check/);
     await expect(category('waiting 3')).toHaveText('? needs category');
+  });
+
+  test('reviews in a lane beside the table, and undoes with the app', async () => {
+    const account = await addWaiting(page);
+    accountPage = new AccountPage(page);
+    const rows = accountPage.transactionTableRow;
+    const row = (notes: string) => rows.filter({ hasText: notes });
+    const category = (notes: string) => row(notes).getByTestId('category');
+    const lane = page.getByRole('region', { name: 'Needs you' });
+
+    // From 1800px wide the lane is docked beside the table.
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.goto(`/accounts/${account}`);
+    await expect(lane).toContainText('2 need a category · HSBC');
+    await expect(page.getByRole('button', { name: /^Needs you/ })).toHaveCount(
+      0,
+    );
+
+    // A row with a suggestion takes it in place, in any account's table.
+    await row('waiting 2').getByRole('button', { name: 'Accept Food' }).click();
+    await expect(category('waiting 2')).toHaveText('Food');
+    await expect(lane).toContainText('1 needs a category · HSBC');
+
+    // The app's undo takes the choice back, and redo makes it again.
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(category('waiting 2')).toHaveText(/^Food \? check/);
+    await expect(lane).toContainText('2 need a category · HSBC');
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await expect(category('waiting 2')).toHaveText('Food');
+
+    // Narrower, the lane is a drawer, opened from the header.
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(lane).toHaveCount(0);
+    await page.getByRole('button', { name: 'Needs you, 1 to review' }).click();
+    await expect(lane).toContainText('1 needs a category · HSBC');
+    await lane.getByRole('button', { name: 'Close' }).click();
+    await expect(lane).toHaveCount(0);
   });
 
   test('moves an account within its type with the keyboard', async () => {

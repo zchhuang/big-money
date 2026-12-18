@@ -105,7 +105,8 @@ describe('Reports while it is hidden', () => {
       saved
         .map(({ id }: { id: string }) => id)
         .filter((id: string) => savedOrder.includes(id)),
-    ).toEqual(savedOrder);
+      // Review is no longer a page (it is the lane on Accounts).
+    ).toEqual(savedOrder.filter(id => id !== 'review'));
     expect(saved[1]).toEqual({ id: 'reports', hidden: false });
     expect(saved.find(({ id }: { id: string }) => id === 'payees')).toEqual({
       id: 'payees',

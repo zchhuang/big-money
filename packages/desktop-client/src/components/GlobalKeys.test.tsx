@@ -30,7 +30,7 @@ function renderKeys(tabs?: string[]) {
     store.dispatch(
       mergeSyncedPrefs({
         'sidebar-menu-items': JSON.stringify(
-          [...tabs, 'wealth', 'accounts', 'portfolio', 'review'].map(id => ({
+          [...tabs, 'wealth', 'accounts', 'portfolio'].map(id => ({
             id,
             hidden: !tabs.includes(id),
           })),
@@ -55,17 +55,17 @@ function press(key: string) {
 }
 
 describe('GlobalKeys', () => {
-  it('opens the tabs in their order with Cmd+1 to Cmd+5', () => {
+  it('opens the tabs in their order with Cmd+1 to Cmd+4', () => {
     renderKeys();
-    expect(['1', '2', '3', '4', '5'].map(press)).toEqual([
+    expect(['1', '2', '3', '4'].map(press)).toEqual([
       '/wealth',
       '/budget',
       '/accounts',
       '/portfolio',
-      '/review',
     ]);
-    expect(press('6')).toBe('/review');
-    expect(press('0')).toBe('/review');
+    // There is no fifth tab, so these change nothing.
+    expect(press('5')).toBe('/portfolio');
+    expect(press('0')).toBe('/portfolio');
   });
 
   it('follows tabs moved in Settings', () => {
@@ -84,13 +84,7 @@ describe('GlobalKeys', () => {
   it('lists the keys in the shortcuts dialog', () => {
     renderKeys();
     fireEvent.click(screen.getByText('Global'));
-    for (const page of [
-      'Wealth',
-      'Budget',
-      'Accounts',
-      'Portfolio',
-      'Review',
-    ]) {
+    for (const page of ['Wealth', 'Budget', 'Accounts', 'Portfolio']) {
       expect(screen.getByText(`Open ${page}`)).toBeInTheDocument();
     }
   });

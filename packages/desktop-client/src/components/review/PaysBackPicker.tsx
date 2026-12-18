@@ -15,6 +15,7 @@ import { FinancialText } from '#components/FinancialText';
 
 import { describeRefundNotice, describeShare } from './refundMessages';
 import { signedAmount } from './reviewQueueModel';
+import { useIsTouch } from './useIsTouch';
 
 /** How many purchases the picker lists, best fit first. */
 const SHOWN = 8;
@@ -47,8 +48,9 @@ export function PaysBackPicker({
   onPick,
   onCancel,
 }: PaysBackPickerProps) {
+  const isTouch = useIsTouch(isNarrow);
   const { t } = useTranslation();
-  const size = isNarrow ? 'large' : 'small';
+  const size = isTouch ? 'large' : 'small';
   const [found, setFound] = useState<
     | { kind: 'loading' }
     | { kind: 'list'; candidates: RefundCandidate[] }

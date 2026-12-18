@@ -12,6 +12,7 @@ import * as monthUtils from '@actual-app/core/shared/months';
 import { describeTransferNotice } from './transferMessages';
 import { needsDecision, visibleTransfers } from './transferReviewModel';
 import { TransferReviewRow } from './TransferReviewRow';
+import { useIsTouch } from './useIsTouch';
 import { useTransferReview } from './useTransferReview';
 
 type TransferReviewSectionProps = {
@@ -39,6 +40,7 @@ export function TransferReviewSection({
   chooseCategory,
   confirm,
 }: TransferReviewSectionProps) {
+  const isTouch = useIsTouch(isNarrow);
   const { t } = useTranslation();
   const review = useTransferReview();
   const items = visibleTransfers(review.items ?? [], monthUtils.currentDay());
@@ -60,7 +62,7 @@ export function TransferReviewSection({
   if (!review.isAvailable && !review.notice) return null;
   const hasRows = items.length > 0;
   const waiting = items.filter(needsDecision).length;
-  const size = isNarrow ? 'large' : undefined;
+  const size = isTouch ? 'large' : undefined;
 
   function acting(item: TransferReviewItem, action: () => Promise<void>) {
     focusAt.current = items.indexOf(item);

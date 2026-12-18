@@ -94,10 +94,6 @@ export function describeReviewOutcome(
         : t('Dismissed {{count}} suggestions.', { count: outcome.count });
     case 'split':
       return t('Split into categorized parts.');
-    case 'undone':
-      return outcome.count === 1
-        ? t('Undid 1 change.')
-        : t('Undid {{count}} changes.', { count: outcome.count });
     default:
       return '';
   }

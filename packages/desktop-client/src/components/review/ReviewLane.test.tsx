@@ -1,6 +1,6 @@
 import { MemoryRouter } from 'react-router';
 
-import { send } from '@actual-app/core/platform/client/connection';
+import { listen, send } from '@actual-app/core/platform/client/connection';
 import type {
   ReviewQueue,
   ReviewQueueItem,
@@ -17,7 +17,8 @@ import {
   TestProviders,
 } from '#mocks';
 
-import { ReviewQueuePage } from './ReviewQueuePage';
+import { ReviewLane } from './ReviewLane';
+import { ReviewPairProvider, useReviewPair } from './ReviewPair';
 
 vi.mock('@actual-app/core/platform/client/connection', () => ({
   send: vi.fn(),
@@ -110,6 +111,7 @@ function serve(
 }
 
 function renderPage(state?: { showAutomatic: boolean }) {
+  const isAutomaticOpen = !!state?.showAutomatic;
   const store = createTestAppStore();
   const queryClient = createTestQueryClient();
   queryClient.setQueryData(accountQueries.lists(), [
@@ -118,7 +120,7 @@ function renderPage(state?: { showAutomatic: boolean }) {
   render(
     <TestProviders store={store} queryClient={queryClient}>
       <MemoryRouter initialEntries={[{ pathname: '/review', state }]}>
-        <ReviewQueuePage />
+        <ReviewLane isAutomaticOpen={isAutomaticOpen} />
       </MemoryRouter>
     </TestProviders>,
   );
@@ -135,7 +137,7 @@ async function focusList() {
 
 beforeEach(() => vi.mocked(send).mockReset());
 
-describe('ReviewQueuePage', () => {
+describe('ReviewLane', () => {
   it('shows each row with its signed amount, account and decision', async () => {
     serve({ items: [market, refund], undo: null });
     renderPage();
@@ -375,39 +377,37 @@ describe('ReviewQueuePage', () => {
     expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
   });
 
-  it('undoes only changes made on this visit, with the button and Cmd+Z', async () => {
-    const calls = serve({
-      items: [market, airline],
-      undo: { batch: 'b-new', count: 1, split: false },
-    });
+  it("undoes with the app's undo, from z, and reads the queue again after", async () => {
+    const calls = serve({ items: [market, airline], undo: null });
     renderPage();
     await focusList();
-
-    // A batch from an earlier visit is not offered, and Cmd+Z leaves it be.
     expect(await screen.findByText('2 need a category')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Undo/ })).toBeNull();
-    await userEvent.keyboard('{Meta>}z{/Meta}');
-    await userEvent.keyboard('z');
-    expect(calls.some(c => c.name === 'categorization-undo')).toBe(false);
 
     await userEvent.keyboard('a');
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'Undo 1 change' }),
-    );
     await waitFor(() =>
-      expect(calls).toContainEqual({
-        name: 'categorization-undo',
-        args: { batch: 'b-new' },
-      }),
+      expect(calls.some(c => c.name === 'categorization-approve')).toBe(true),
     );
-
+    // No Undo of its own: the app's undo takes the choice back.
+    expect(screen.queryByRole('button', { name: /^Undo/ })).toBeNull();
     calls.length = 0;
-    await userEvent.keyboard('{Meta>}z{/Meta}');
+    await userEvent.keyboard('z');
+    await waitFor(() => expect(calls).toContainEqual({ name: 'undo' }));
+    expect(calls.some(c => c.name === 'categorization-undo')).toBe(false);
+
+    // What the undo put back is listed again.
+    const onUndo = vi
+      .mocked(listen)
+      .mock.calls.filter(([name]) => name === 'undo-event')
+      .map(([, callback]) => callback);
+    expect(onUndo.length).toBeGreaterThan(0);
+    calls.length = 0;
+    act(() =>
+      onUndo.forEach(callback =>
+        callback({ messages: [], tables: [], meta: undefined } as never),
+      ),
+    );
     await waitFor(() =>
-      expect(calls).toContainEqual({
-        name: 'categorization-undo',
-        args: { batch: 'b-new' },
-      }),
+      expect(calls.some(c => c.name === 'categorization-queue')).toBe(true),
     );
   });
 
@@ -1089,5 +1089,81 @@ describe('what was categorized for the person', () => {
     serve({ items: [], undoable: null } as never, served);
     renderPage({ showAutomatic: true });
     expect(await screen.findByText('Fixture Grocer')).toBeVisible();
+  });
+
+  describe('beside an account table', () => {
+    // Stands in for the table: what it reads from the pair, and a row the
+    // pointer is on.
+    function Table() {
+      const pair = useReviewPair();
+      return (
+        <div>
+          <output aria-label="waiting">
+            {[...(pair?.waiting ?? [])].sort().join(',')}
+          </output>
+          <output aria-label="paired">
+            {pair?.pairedId ? `${pair.pairedId} ${pair.source}` : ''}
+          </output>
+          <button onClick={() => pair?.pair('t-air', 'table')}>
+            Point at the airline row
+          </button>
+        </div>
+      );
+    }
+
+    function renderBeside() {
+      const queryClient = createTestQueryClient();
+      queryClient.setQueryData(accountQueries.lists(), [
+        { id: 'checking', name: 'Fixture checking' } as AccountEntity,
+        { id: 'savings', name: 'Fixture savings' } as AccountEntity,
+      ]);
+      render(
+        <TestProviders store={createTestAppStore()} queryClient={queryClient}>
+          <MemoryRouter>
+            <ReviewPairProvider>
+              <Table />
+              <ReviewLane accountIds={['checking']} scopeName="Checking" />
+            </ReviewPairProvider>
+          </MemoryRouter>
+        </TestProviders>,
+      );
+    }
+
+    it('lists only the account it is beside, and tells the table which', async () => {
+      const elsewhere = item('t-else', 'Other bank', { account: 'savings' });
+      serve({ items: [market, airline, elsewhere], undo: null });
+      renderBeside();
+
+      expect(await screen.findByText('Corner market')).toBeInTheDocument();
+      expect(screen.queryByText('Other bank')).not.toBeInTheDocument();
+      expect(screen.getByText(/· Checking/)).toBeInTheDocument();
+      await waitFor(() =>
+        expect(screen.getByLabelText('waiting')).toHaveTextContent(
+          't-air,t-market',
+        ),
+      );
+    });
+
+    it('marks one transaction in both places, from either side', async () => {
+      serve({ items: [market, airline], undo: null });
+      renderBeside();
+      const card = (await screen.findByText('Fixture Air')).closest(
+        '[role="option"]',
+      )!;
+
+      // The pointer on a card points at its row in the table.
+      await userEvent.hover(card);
+      expect(screen.getByLabelText('paired')).toHaveTextContent(
+        't-air lane-hover',
+      );
+      await userEvent.unhover(card);
+      expect(screen.getByLabelText('paired')).toHaveTextContent('');
+
+      // The pointer on the row in the table rings the card.
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Point at the airline row' }),
+      );
+      expect(card).toHaveAttribute('data-paired', 'true');
+    });
   });
 });

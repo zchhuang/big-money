@@ -51,9 +51,11 @@ import { markAccountRead } from '#accounts/accountsSlice';
 import * as reconciliation from '#accounts/reconciliation';
 import { FeatureErrorFallback } from '#components/FeatureErrorFallback';
 import type { SavedFilter } from '#components/filters/SavedFilterMenuButton';
+import { useReviewPair } from '#components/review/ReviewPair';
 import { actOnPreviews } from '#components/schedules/actOnPreviews';
 import type { PreviewAction } from '#components/schedules/actOnPreviews';
 import { SelectionBar } from '#components/transactions/SelectionBar';
+import { AcceptSuggestionContext } from '#components/transactions/table/CategoryToCheck';
 import type {
   TransactionTableColumn,
   TransactionTableColumnId,
@@ -62,6 +64,7 @@ import { SuggestedCategoriesContext } from '#components/transactions/table/Sugge
 import { TransactionList } from '#components/transactions/TransactionList';
 import { validateAccountName } from '#components/util/accountValidation';
 import { WealthAlert } from '#components/wealth/WealthAlert';
+import { useAcceptSuggestion } from '#hooks/useAcceptSuggestion';
 import { useAccountPreviewTransactions } from '#hooks/useAccountPreviewTransactions';
 import { useAccounts } from '#hooks/useAccounts';
 import { SchedulesProvider } from '#hooks/useCachedSchedules';
@@ -70,6 +73,8 @@ import { useCategorizeTransactions } from '#hooks/useCategorizeTransactions';
 import { useDateFormat } from '#hooks/useDateFormat';
 import { useLocalPref } from '#hooks/useLocalPref';
 import { usePayees } from '#hooks/usePayees';
+import { useReviewSummary } from '#hooks/useReviewSummary';
+import type { ReviewSummary } from '#hooks/useReviewSummary';
 import { getSchedulesQuery } from '#hooks/useSchedules';
 import { SelectedProviderWithItems } from '#hooks/useSelected';
 import type { Actions } from '#hooks/useSelected';
@@ -259,6 +264,10 @@ type AccountInternalProps = {
   /** Transactions with a suggested category. Undefined until known. */
   suggestedIds: string[] | undefined;
   owedIds: readonly string[];
+  /** The review lane's cursor is on this transaction: the table shows it. */
+  laneFocusId?: string | null;
+  /** What waits in Review: read again after each change it lists. */
+  reviewSummary?: ReviewSummary;
   onCategorize: ReturnType<typeof useCategorizeTransactions>['categorize'];
   isCategorizing: boolean;
   onBatchEdit: ReturnType<typeof useTransactionBatchActions>['onBatchEdit'];
@@ -436,6 +445,23 @@ class AccountInternal extends PureComponent<
   }
 
   componentDidUpdate(prevProps: AccountInternalProps) {
+    // The table reads only remote syncs again, and Review changes rows from
+    // the lane beside it, or from Accept in a row.
+    if (
+      prevProps.reviewSummary &&
+      this.props.reviewSummary !== prevProps.reviewSummary
+    ) {
+      void this.refetchTransactions();
+    }
+
+    if (
+      this.props.laneFocusId &&
+      this.props.laneFocusId !== prevProps.laneFocusId
+    ) {
+      // Only rows already loaded can be shown; the lane still has the rest.
+      this.table.current?.scrollTo(this.props.laneFocusId);
+    }
+
     // If the active account changes - close the transaction entry mode
     if (this.state.isAdding && this.props.accountId !== prevProps.accountId) {
       this.setState({ isAdding: false });
@@ -2067,9 +2093,13 @@ function AccountHack(props: AccountHackProps) {
     onSetTransfer,
   } = useTransactionBatchActions();
   const { categorize, isCategorizing } = useCategorizeTransactions();
+  const reviewPair = useReviewPair();
+  const reviewSummary = useReviewSummary();
 
   return (
     <AccountInternal
+      reviewSummary={reviewSummary}
+      laneFocusId={reviewPair?.source === 'lane' ? reviewPair.pairedId : null}
       dispatch={dispatch}
       splitsExpandedDispatch={splitsExpandedDispatch}
       onBatchEdit={onBatchEdit}
@@ -2153,6 +2183,7 @@ function AccountView({ typeAccounts }: { typeAccounts?: string }) {
   const savedFiters = useTransactionFilters();
 
   const { ids: suggestedIds, names: suggestedNames } = useSuggestedCategories();
+  const acceptSuggestion = useAcceptSuggestion();
   const { outstanding: owedIds } = useMoneyOwed();
 
   const typeAccountIds = useMemo(
@@ -2189,45 +2220,47 @@ function AccountView({ typeAccounts }: { typeAccounts?: string }) {
           initialMode={expandSplits ? 'collapse' : 'expand'}
         >
           <SuggestedCategoriesContext value={suggestedNames}>
-            <AccountHack
-              newTransactions={newTransactions}
-              matchedTransactions={matchedTransactions}
-              accounts={accounts}
-              dateFormat={dateFormat}
-              hideFraction={String(hideFraction) === 'true'}
-              expandSplits={expandSplits}
-              showBalances={showBalances}
-              showNetWorthChart={String(showNetWorthChart) === 'true'}
-              setShowNetWorthChart={val => setShowNetWorthChart(String(val))}
-              showCleared={showCleared}
-              showReconciled={String(hideReconciled) !== 'true'}
-              setShowReconciled={val => setHideReconciled(String(!val))}
-              showGroup={showGroup}
-              showExtraBalances={String(showExtraBalances) === 'true'}
-              setShowExtraBalances={extraBalances =>
-                setShowExtraBalances(String(extraBalances))
-              }
-              transactionColumns={transactionColumns}
-              columnOrder={columnOrder}
-              saveColumns={saveColumns}
-              payees={payees}
-              modalShowing={modalShowing}
-              accountsSyncing={accountsSyncing}
-              filterConditions={filterConditions}
-              categoryGroups={categoryGroups}
-              accountId={params.id}
-              typeAccountIds={typeAccountIds}
-              categoryId={location?.state?.categoryId}
-              location={location}
-              savedFilters={savedFiters}
-              suggestedIds={suggestedIds}
-              owedIds={owedIds}
-              onReopenAccount={onReopenAccount}
-              onUpdateAccount={onUpdateAccount}
-              onSyncAndDownload={onSyncAndDownload}
-              onUnlinkAccount={onUnlinkAccount}
-              onCreatePayee={onCreatePayee}
-            />
+            <AcceptSuggestionContext value={acceptSuggestion}>
+              <AccountHack
+                newTransactions={newTransactions}
+                matchedTransactions={matchedTransactions}
+                accounts={accounts}
+                dateFormat={dateFormat}
+                hideFraction={String(hideFraction) === 'true'}
+                expandSplits={expandSplits}
+                showBalances={showBalances}
+                showNetWorthChart={String(showNetWorthChart) === 'true'}
+                setShowNetWorthChart={val => setShowNetWorthChart(String(val))}
+                showCleared={showCleared}
+                showReconciled={String(hideReconciled) !== 'true'}
+                setShowReconciled={val => setHideReconciled(String(!val))}
+                showGroup={showGroup}
+                showExtraBalances={String(showExtraBalances) === 'true'}
+                setShowExtraBalances={extraBalances =>
+                  setShowExtraBalances(String(extraBalances))
+                }
+                transactionColumns={transactionColumns}
+                columnOrder={columnOrder}
+                saveColumns={saveColumns}
+                payees={payees}
+                modalShowing={modalShowing}
+                accountsSyncing={accountsSyncing}
+                filterConditions={filterConditions}
+                categoryGroups={categoryGroups}
+                accountId={params.id}
+                typeAccountIds={typeAccountIds}
+                categoryId={location?.state?.categoryId}
+                location={location}
+                savedFilters={savedFiters}
+                suggestedIds={suggestedIds}
+                owedIds={owedIds}
+                onReopenAccount={onReopenAccount}
+                onUpdateAccount={onUpdateAccount}
+                onSyncAndDownload={onSyncAndDownload}
+                onUnlinkAccount={onUnlinkAccount}
+                onCreatePayee={onCreatePayee}
+              />
+            </AcceptSuggestionContext>
           </SuggestedCategoriesContext>
         </SplitsExpandedProvider>
       </SchedulesProvider>

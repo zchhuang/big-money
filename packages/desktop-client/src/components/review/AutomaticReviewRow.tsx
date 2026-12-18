@@ -12,6 +12,7 @@ import { PrivateFigure } from '#components/PrivateFigure';
 
 import { appliedReason } from './appliedMessages';
 import { signedAmount } from './reviewQueueModel';
+import { useIsTouch } from './useIsTouch';
 
 type AutomaticReviewRowProps = {
   item: AutomaticItem;
@@ -47,9 +48,10 @@ export function AutomaticReviewRow({
   onUndo,
   onConfirm,
 }: AutomaticReviewRowProps) {
+  const isTouch = useIsTouch(isNarrow);
   const { t } = useTranslation();
   const payee = item.payee || t('No payee');
-  const size = isNarrow ? 'large' : 'small';
+  const size = isTouch ? 'large' : 'small';
   const reason = appliedReason(t, item);
   const subdued = { fontSize: 12, color: theme.tableTextSubdued };
 

@@ -29,8 +29,7 @@ export type ReviewOutcome =
   | { kind: 'added'; name: string; count: number }
   | { kind: 'declined'; name: string }
   | { kind: 'dismissed'; count: number }
-  | { kind: 'split' }
-  | { kind: 'undone'; count: number };
+  | { kind: 'split' };
 
 export type ReviewProblem = {
   error: ReviewErrorCode | 'unavailable';
@@ -51,9 +50,6 @@ export function useReviewQueue() {
   const [isBusy, setIsBusy] = useState(false);
   const [problem, setProblem] = useState<ReviewProblem | null>(null);
   const [outcome, setOutcome] = useState<ReviewOutcome | null>(null);
-  // Undo reaches only changes made on this visit to the page: older batches
-  // stay in the journal, but undoing them days later would surprise anyone.
-  const [madeBatches, setMadeBatches] = useState<string[]>([]);
   const generation = useRef(0);
   const [isAskingAi, setIsAskingAi] = useState(false);
   const [aiStopped, setAiStopped] = useState<ReviewAiPass['stopped']>(null);
@@ -113,12 +109,21 @@ export function useReviewQueue() {
     asking.isGone = false;
     void reload().then(askAi);
     // Other devices and other screens change transactions too.
-    const unlisten = listen('sync-event', event => {
-      if (event.type === 'applied') void reload().then(askAi);
-    });
+    const unlistens = [
+      listen('sync-event', event => {
+        if (event.type === 'applied') void reload().then(askAi);
+      }),
+      // The app's undo and redo take Review's choices back and forth too.
+      listen('undo-event', () => {
+        setOutcome(null);
+        setProblem(null);
+        setRowOutcome(null);
+        void reload().then(askAi);
+      }),
+    ];
     return () => {
       asking.isGone = true;
-      unlisten();
+      unlistens.forEach(unlisten => unlisten());
     };
   }, []);
 
@@ -149,13 +154,8 @@ export function useReviewQueue() {
     }
   }
 
-  const undoable =
-    queue?.undo && madeBatches.includes(queue.undo.batch) ? queue.undo : null;
-
   return {
     queue,
-    /** The latest change this visit made and can still undo, if any. */
-    undoable,
     isBusy,
     problem,
     outcome,
@@ -173,9 +173,6 @@ export function useReviewQueue() {
           items,
           seen: true,
         });
-        if (result.applied.length > 0) {
-          setMadeBatches(batches => [...batches, result.batch]);
-        }
         return {
           outcome:
             result.applied.length > 0
@@ -233,9 +230,6 @@ export function useReviewQueue() {
             items.length > 0
               ? await send('categorization-approve', { items })
               : null;
-          if (result && result.applied.length > 0) {
-            setMadeBatches(batches => [...batches, result.batch]);
-          }
           return {
             outcome: {
               kind: 'auto',
@@ -275,9 +269,6 @@ export function useReviewQueue() {
         const result = await send('categorization-approve', {
           items: items.map(({ id }) => ({ id, category: added.id })),
         });
-        if (result.applied.length > 0) {
-          setMadeBatches(batches => [...batches, result.batch]);
-        }
         return {
           // One they had already was not added, only used.
           outcome:
@@ -315,20 +306,7 @@ export function useReviewQueue() {
         if ('error' in result) {
           return { outcome: null, failed: [{ error: result.error }] };
         }
-        setMadeBatches(batches => [...batches, result.batch]);
         return { outcome: { kind: 'split' }, failed: result.failed };
-      });
-    },
-    undo() {
-      const batch = undoable?.batch;
-      if (!batch) return Promise.resolve();
-      return run(async () => {
-        const result = await send('categorization-undo', { batch });
-        return {
-          outcome:
-            result.undone > 0 ? { kind: 'undone', count: result.undone } : null,
-          failed: result.error ? [{ error: result.error }] : [],
-        };
       });
     },
   };

@@ -130,14 +130,16 @@ export type CategorizationHandlers = {
   'categorization-decline-category': typeof declineCategory;
 };
 
-// Not `undoable`: these changes have their own journaled undo, which checks
-// that nothing changed the transaction since.
 export const app = createApp<CategorizationHandlers>();
 app.method('categorization-queue', mutator(getQueue));
-app.method('categorization-approve', mutator(approve));
-app.method('categorization-reject', mutator(reject));
+// Choices, dismissals and splits are on the app's undo and redo, like any
+// other change to a transaction (owner's decision, 2026-12-18). The journal
+// in the budget folder follows them (journal-undo.ts).
+app.method('categorization-approve', mutator(undoable(approve)));
+app.method('categorization-reject', mutator(undoable(reject)));
+// The CLI's and older clients' own undo of a batch; the app no longer offers it.
 app.method('categorization-undo', mutator(undo));
-app.method('categorization-split', mutator(split));
+app.method('categorization-split', mutator(undoable(split)));
 app.method('categorization-decline-category', declineCategory);
 // Not a mutator: it changes no transaction, and a mutator would hold up every
 // change in the app while a model thinks.
@@ -153,9 +155,11 @@ app.method(
   'categorization-automatic-confirm',
   mutator(undoable(confirmAutomatic)),
 );
-// Not undoable: Change is a queue choice, kept in Review's own journal on this
-// device, which the app's undo cannot reach.
-app.method('categorization-automatic-change', mutator(changeAutomatic));
+// Change takes the applied category off and makes a choice: one step to undo.
+app.method(
+  'categorization-automatic-change',
+  mutator(undoable(changeAutomatic)),
+);
 // For pages whose Undo is the app's own, such as an account: Review's reaches
 // only what Review did.
 app.method(

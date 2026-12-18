@@ -3,9 +3,15 @@ import { useEffect, useRef, useState } from 'react';
 import { listen, send } from '@actual-app/core/platform/client/connection';
 import type { HeldReview } from '@actual-app/core/types/models';
 
-// A budget the financial server does not serve has nothing held: the
-// section stays hidden rather than reporting a problem.
-const NOT_SERVED = new Set(['unauthorized', 'budget-not-synced', 'no-server']);
+// A budget the financial server does not serve, or a server with no bank
+// connections set up, has nothing held: the section stays hidden rather
+// than reporting a problem.
+const NOT_SERVED = new Set([
+  'unauthorized',
+  'budget-not-synced',
+  'no-server',
+  'financial-not-configured',
+]);
 
 // `local`: the budget's own engine failed or gave nothing, not the server.
 export type HeldState =

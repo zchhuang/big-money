@@ -14,7 +14,7 @@ import {
 } from '#mocks';
 import { mergeSyncedPrefs } from '#prefs/prefsSlice';
 
-import { ReviewQueuePage } from './ReviewQueuePage';
+import { ReviewLane } from './ReviewLane';
 
 // The held list in Review (W2.3 slice 2), inside the real page and router.
 // Only the budget's engine (`send`) is stood in for.
@@ -310,7 +310,7 @@ function renderPage(
     <TestProviders store={store} queryClient={queryClient}>
       <MemoryRouter initialEntries={['/review']}>
         <Routes>
-          <Route path="/review" element={<ReviewQueuePage />} />
+          <Route path="/review" element={<ReviewLane />} />
           <Route path="/accounts/:id" element={<Landed />} />
           <Route path="/transactions/:id" element={<Landed />} />
         </Routes>
@@ -486,7 +486,7 @@ describe('The held list in Review', () => {
     [
       'an error from the server',
       () => ({ error: 'internal-error' }),
-      'Could not read what bank sync holds back: the server answered with an error (internal-error).',
+      'Could not read what bank sync holds back. Try again in a moment.',
     ],
     [
       'a failure in this budget',
@@ -501,12 +501,26 @@ describe('The held list in Review', () => {
 
     expect(await screen.findByText(text)).toBeInTheDocument();
     expect(screen.queryByText(/cannot be reached/)).not.toBeInTheDocument();
+    // The server's code is for the log, not the person.
+    expect(screen.queryByText(/internal-error/)).not.toBeInTheDocument();
+  });
+
+  it('says a problem below the lane title, not ahead of it', async () => {
+    serve(() => ({ error: 'internal-error' }));
+    renderPage();
+
+    const problem = await screen.findByRole('alert');
+    const title = screen.getByRole('heading', { name: 'Needs you' });
+    expect(
+      title.compareDocumentPosition(problem) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it.each([
     ['nothing is held', { data: { asOf, rows: [] } }],
     ['the budget is not served', { error: 'unauthorized' }],
     ['the budget is not synced', { error: 'budget-not-synced' }],
+    ['no bank connections are set up', { error: 'financial-not-configured' }],
   ])('shows nothing when %s', async (_, answer) => {
     const calls = serve(answer);
     renderPage();

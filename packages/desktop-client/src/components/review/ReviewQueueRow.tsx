@@ -13,6 +13,7 @@ import { Checkbox } from '#components/forms';
 import { PrivateFigure } from '#components/PrivateFigure';
 
 import { hasSuggestion, signedAmount } from './reviewQueueModel';
+import { useIsTouch } from './useIsTouch';
 
 type ReviewQueueRowProps = {
   item: ReviewQueueItem;
@@ -46,6 +47,10 @@ type ReviewQueueRowProps = {
    * server).
    */
   onPaysBack?: () => void;
+  /** The table beside the lane points at this transaction. */
+  isPaired?: boolean;
+  /** The pointer came onto the row, or left it. */
+  onHover?: (isOver: boolean) => void;
   /** Under the row: what Categorize did, a split editor or purchase picker. */
   children?: ReactNode;
 };
@@ -76,10 +81,13 @@ export function ReviewQueueRow({
   onDismiss,
   onSplit,
   onPaysBack,
+  isPaired = false,
+  onHover,
   children,
 }: ReviewQueueRowProps) {
+  const isTouch = useIsTouch(isNarrow);
   const { t } = useTranslation();
-  const size = isNarrow ? 'large' : 'small';
+  const size = isTouch ? 'large' : 'small';
   const payee = item.merchant || t('No payee');
   const suggestion = hasSuggestion(item) ? item.suggestion : undefined;
 
@@ -262,8 +270,8 @@ export function ReviewQueueRow({
       style={{
         alignItems: 'center',
         justifyContent: 'center',
-        width: isNarrow ? 40 : 24,
-        minHeight: isNarrow ? 40 : 24,
+        width: isTouch ? 40 : 24,
+        minHeight: isTouch ? 40 : 24,
         flexShrink: 0,
       }}
     >
@@ -286,7 +294,10 @@ export function ReviewQueueRow({
       role="option"
       aria-selected={isSelected}
       data-focused={isFocused || undefined}
+      data-paired={isPaired || undefined}
       onPointerDownCapture={onPointAt}
+      onPointerEnter={() => onHover?.(true)}
+      onPointerLeave={() => onHover?.(false)}
       onClick={onFocus}
       style={{
         borderBottom: `1px solid ${theme.tableBorder}`,
@@ -294,7 +305,10 @@ export function ReviewQueueRow({
           ? theme.tableRowBackgroundHighlight
           : theme.tableBackground,
         // The keyboard cursor: a 1px Bullion ring that does not shift text.
-        boxShadow: isFocused ? `inset 0 0 0 1px ${theme.brand}` : undefined,
+        // The same ring marks the row the table points at, so the two read
+        // as one transaction.
+        boxShadow:
+          isFocused || isPaired ? `inset 0 0 0 1px ${theme.brand}` : undefined,
       }}
     >
       {isNarrow ? (
@@ -311,7 +325,9 @@ export function ReviewQueueRow({
                 gap: 10,
               }}
             >
-              <TextOneLine style={{ color: theme.tableText, fontSize: 15 }}>
+              <TextOneLine
+                style={{ color: theme.tableText, fontSize: isTouch ? 15 : 14 }}
+              >
                 {payee}
               </TextOneLine>
               {amount}

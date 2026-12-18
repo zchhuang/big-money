@@ -57,13 +57,12 @@ describe('getNavigationModel', () => {
     expect(paths(model.phoneTabs)).toEqual([
       '/wealth',
       '/budget',
-      '/review',
+      '/accounts',
       '/more',
     ]);
     expect(paths(model.phoneMore)).toEqual([
       '/transactions/new',
       '/rules',
-      '/accounts',
       '/schedules',
       '/settings/payees',
       '/settings',

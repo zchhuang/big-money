@@ -5,7 +5,10 @@ import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { css } from '@emotion/css';
 
+import { useReviewAttention } from '#components/review/useReviewAttention';
+
 import { ALL_ACCOUNTS_ID } from './allAccountsId';
+import { TO_REVIEW_PATH } from './toReviewPath';
 
 const tabClass = css({
   flex: 1,
@@ -23,16 +26,29 @@ const tabClass = css({
   },
 });
 
-/** The two sides of Accounts on a phone: what they hold, and what moved. */
+/**
+ * The sides of Accounts on a phone: what they hold, what moved, and what
+ * waits for review, with its count.
+ */
 export function AccountsTabs() {
   const { t } = useTranslation();
-  const isList = useLocation().pathname === '/accounts';
+  const { pathname } = useLocation();
+  const isList = pathname === '/accounts';
+  const isReview = pathname === TO_REVIEW_PATH;
+  const review = useReviewAttention();
   const tabs = [
     { to: '/accounts', label: t('Accounts'), isCurrent: isList },
     {
       to: `/accounts/${ALL_ACCOUNTS_ID}`,
       label: t('Transactions'),
-      isCurrent: !isList,
+      isCurrent: !isList && !isReview,
+    },
+    {
+      to: TO_REVIEW_PATH,
+      label: t('To review'),
+      count: review.count,
+      countLabel: review.label,
+      isCurrent: isReview,
     },
   ];
   return (
@@ -44,7 +60,7 @@ export function AccountsTabs() {
         borderBottom: `1px solid ${theme.tableBorder}`,
       }}
     >
-      {tabs.map(({ to, label, isCurrent }) => (
+      {tabs.map(({ to, label, count, countLabel, isCurrent }) => (
         <Link
           key={to}
           to={to}
@@ -52,6 +68,18 @@ export function AccountsTabs() {
           className={tabClass}
         >
           {label}
+          {!!count && (
+            <span
+              style={{
+                ...styles.tnum,
+                marginLeft: 6,
+                color: theme.warningText,
+              }}
+            >
+              <span aria-hidden="true">{count}</span>
+              <span style={styles.visuallyHidden}>{countLabel}</span>
+            </span>
+          )}
         </Link>
       ))}
     </nav>

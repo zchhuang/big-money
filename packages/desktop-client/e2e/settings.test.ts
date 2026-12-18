@@ -92,10 +92,10 @@ test.describe('Settings', () => {
   test('moves tabs that do not fit into the … menu', async () => {
     const bar = page.getByTestId('app-navigation');
     const tabs = bar.getByRole('link');
-    await expect(tabs).toHaveCount(5);
+    await expect(tabs).toHaveCount(4);
     await page.setViewportSize({ width: 520, height: 800 });
     await expect(async () => {
-      expect(await tabs.count()).toBeLessThan(5);
+      expect(await tabs.count()).toBeLessThan(4);
     }).toPass();
 
     const more = await navigation.openMorePages();
@@ -106,20 +106,15 @@ test.describe('Settings', () => {
         ...(await shown.allTextContents()),
         ...(await more.getByRole('link').allTextContents()),
       ];
-      for (const name of [
-        'Wealth',
-        'Budget',
-        'Accounts',
-        'Portfolio',
-        'Review',
-      ]) {
+      for (const name of ['Wealth', 'Budget', 'Accounts', 'Portfolio']) {
         expect(all.filter(label => label === name)).toHaveLength(1);
       }
     }).toPass();
-    await more.getByRole('link', { name: 'Review' }).click();
-    await expect(page).toHaveURL(/\/review$/);
+    // The last tab is the first to move into the menu.
+    await more.getByRole('link', { name: 'Portfolio' }).click();
+    await expect(page).toHaveURL(/\/portfolio$/);
     await expect(
-      bar.getByRole('button', { name: /^Review\s*, current page/ }),
+      bar.getByRole('button', { name: /^Portfolio\s*, current page/ }),
     ).toBeInViewport({ ratio: 1 });
   });
 

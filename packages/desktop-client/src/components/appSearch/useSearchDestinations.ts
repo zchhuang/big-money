@@ -58,13 +58,10 @@ export function useSearchDestinations(): SearchDestinations {
       'spending, categories, monthly budget, budget over time, income, expenses',
     ),
     accounts: t(
-      'transactions, register, all accounts, bank accounts, credit cards, cash, loans',
+      'transactions, register, all accounts, bank accounts, credit cards, cash, loans, review, needs you, uncategorized, categorize, to review, suggestions, approve',
     ),
     portfolio: t(
       'investments, holdings, stocks, funds, shares, brokerage, retirement, allocation',
-    ),
-    review: t(
-      'uncategorized, categorize, to review, review queue, suggestions, approve',
     ),
     reports: t('charts'),
     schedules: t(
