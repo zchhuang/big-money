@@ -23,3 +23,14 @@ export function itemProducts(metadata: unknown): Set<string> | null {
   }
   return recorded ? found : null;
 }
+
+/**
+ * Whether the person allowed this product in Plaid's sign-in
+ * (`consented_products`), so its first read needs nothing more from them.
+ */
+export function isConsented(metadata: unknown, product: string): boolean {
+  if (typeof metadata !== 'object' || metadata === null) return false;
+  const consented =
+    'consented_products' in metadata ? metadata.consented_products : undefined;
+  return Array.isArray(consented) && consented.includes(product);
+}

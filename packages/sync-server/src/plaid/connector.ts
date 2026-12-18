@@ -10,7 +10,7 @@ import { COLLECTION_CONFLICT, INGESTION_FAILED } from '#connectors/models';
 import type { SourceIngestionResult } from '#financial/models';
 
 import type { PlaidConfig } from './config';
-import { itemProducts } from './item-products';
+import { isConsented, itemProducts } from './item-products';
 import type { PlaidService } from './service';
 import { plaidErrorCode, plaidErrorType, PRODUCT_UNAVAILABLE } from './service';
 
@@ -132,7 +132,7 @@ export function createPlaidConnector({
     provider: 'plaid',
     async collect(itemId, signal) {
       // One Item only: another Item that cannot be read must not stop this one.
-      const products = itemProducts(service.metadata(scope, itemId));
+      let products = itemProducts(service.metadata(scope, itemId));
       // Left by a Link completion that stopped before reading the Item.
       // Update mode completes it again and records the products.
       if (!products) throw new Error('plaid-metadata-missing');
@@ -150,6 +150,31 @@ export function createPlaidConnector({
         product: 'accounts',
         updated: accounts.updated,
       });
+
+      // Investments the person allowed when signing in, at a bank with an
+      // investment account: added by the first holdings read, which starts
+      // Plaid's charge for them (owner's decision, 2026-12-17), rather than
+      // waiting for Add investments while Wealth has no value for them.
+      if (
+        service.investmentsState(scope, itemId) === 'can_add' &&
+        isConsented(service.metadata(scope, itemId), 'investments')
+      ) {
+        signal.throwIfAborted();
+        try {
+          await service.addInvestments(scope, itemId);
+          products = itemProducts(service.metadata(scope, itemId)) ?? products;
+        } catch (error) {
+          if (signal.aborted) throw error;
+          outcome.skipped.push({
+            product: 'investments',
+            reason:
+              error instanceof Error &&
+              error.message === 'plaid-product-not-supported'
+                ? 'not_supported'
+                : 'failed',
+          });
+        }
+      }
 
       for (const product of refreshed) {
         if (!products.has(product)) continue;
