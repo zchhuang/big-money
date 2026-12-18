@@ -2,7 +2,6 @@
 import { Children, useLayoutEffect, useRef } from 'react';
 import type { ComponentPropsWithRef, ReactNode } from 'react';
 
-import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { View } from '@actual-app/components/view';
 import { css } from '@emotion/css';
 
@@ -40,21 +39,15 @@ export function ConditionalPrivacyFilter({
 
 type PrivacyFilterProps = ComponentPropsWithRef<typeof View> & {
   activationFilters?: (boolean | (() => boolean))[];
-  /** Hides the content on a phone too. */
-  isOnPhones?: boolean;
 };
 export function PrivacyFilter({
   activationFilters,
-  isOnPhones = false,
   children,
   ...props
 }: PrivacyFilterProps) {
   const privacyMode = usePrivacyMode();
-  // Limit mobile support for now: a page opts in with `isOnPhones`.
-  const { isNarrowWidth } = useResponsive();
   const activate =
     privacyMode &&
-    (isOnPhones || !isNarrowWidth) &&
     (!activationFilters ||
       activationFilters.every(value =>
         typeof value === 'boolean' ? value : value(),

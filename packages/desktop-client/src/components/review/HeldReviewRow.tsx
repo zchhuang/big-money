@@ -8,7 +8,7 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { HeldFigures, HeldRow } from '@actual-app/core/types/models';
 
-import { FinancialText } from '#components/FinancialText';
+import { PrivateFigure } from '#components/PrivateFigure';
 import { useSyncedPref } from '#hooks/useSyncedPref';
 
 import { describeHeld } from './heldMessages';
@@ -88,7 +88,7 @@ export function HeldReviewRow({
               {formatDate(value.date)}
               {value.pending ? ` · ${t('pending')}` : ''}
             </Text>
-            <FinancialText
+            <PrivateFigure
               style={{
                 ...styles.tnum,
                 fontWeight: 500,
@@ -97,7 +97,7 @@ export function HeldReviewRow({
               }}
             >
               {signedAmount(value.amount, format)}
-            </FinancialText>
+            </PrivateFigure>
           </>
         ) : (
           <Text style={{ fontSize: 12, color: theme.tableTextSubdued }}>

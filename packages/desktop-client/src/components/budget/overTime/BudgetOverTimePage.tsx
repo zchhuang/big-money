@@ -45,7 +45,11 @@ export function BudgetOverTimePage() {
     <Page
       width="columns"
       header={
-        isNarrowWidth ? <MobilePageHeader title={t('Budget')} /> : t('Budget')
+        isNarrowWidth ? (
+          <MobilePageHeader title={t('Budget')} privacyToggle />
+        ) : (
+          t('Budget')
+        )
       }
     >
       <View

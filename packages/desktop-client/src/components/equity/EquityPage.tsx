@@ -195,6 +195,7 @@ export function EquityPage() {
           <MobilePageHeader
             title={t('Equity')}
             leftContent={<MobileBackButton />}
+            privacyToggle
           />
         ) : (
           t('Equity')

@@ -9,8 +9,8 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { ReviewQueueItem } from '@actual-app/core/server/categorization/app';
 
-import { FinancialText } from '#components/FinancialText';
 import { Checkbox } from '#components/forms';
+import { PrivateFigure } from '#components/PrivateFigure';
 
 import { hasSuggestion, signedAmount } from './reviewQueueModel';
 import { useIsTouch } from './useIsTouch';
@@ -92,7 +92,7 @@ export function ReviewQueueRow({
   const suggestion = hasSuggestion(item) ? item.suggestion : undefined;
 
   const amount = (
-    <FinancialText
+    <PrivateFigure
       style={{
         ...styles.tnum,
         fontWeight: 500,
@@ -102,7 +102,7 @@ export function ReviewQueueRow({
       }}
     >
       {signedAmount(item.amount, format)}
-    </FinancialText>
+    </PrivateFigure>
   );
 
   const choice = suggestion ? (

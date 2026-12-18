@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "design-system-font",
+        "value": "redacted script",
+        "createdAt": "2026-12-18T18:25:59.865Z",
+        "reason": "Agent judgment: privacy mode's redaction font, inherited from Actual and used by PrivacyFilter; it draws hidden amounts, not text"
+      }
+    ]
+  }
+}

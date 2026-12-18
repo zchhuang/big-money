@@ -8,7 +8,7 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { AutomaticItem } from '@actual-app/core/server/categorization/app';
 
-import { FinancialText } from '#components/FinancialText';
+import { PrivateFigure } from '#components/PrivateFigure';
 
 import { appliedReason } from './appliedMessages';
 import { signedAmount } from './reviewQueueModel';
@@ -88,7 +88,7 @@ export function AutomaticReviewRow({
   );
 
   const amount = (
-    <FinancialText
+    <PrivateFigure
       style={{
         ...styles.tnum,
         fontWeight: 500,
@@ -99,7 +99,7 @@ export function AutomaticReviewRow({
       }}
     >
       {signedAmount(item.amount, format)}
-    </FinancialText>
+    </PrivateFigure>
   );
 
   const actions = (

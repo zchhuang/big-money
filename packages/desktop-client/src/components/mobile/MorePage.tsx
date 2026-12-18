@@ -2,6 +2,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { NavLink } from 'react-router';
 
 import { Button } from '@actual-app/components/button';
+import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { SvgSearchAlternate } from '@actual-app/components/icons/v2';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
@@ -10,7 +11,7 @@ import { css } from '@emotion/css';
 import { useAppSearch } from '#components/appSearch/AppSearchProvider';
 import { LinkCount } from '#components/navigation/LinkCount';
 import { useNavigationModel } from '#components/navigation/useNavigationModel';
-import { Page } from '#components/Page';
+import { MobilePageHeader, Page } from '#components/Page';
 import { EditableBudgetName } from '#components/sidebar/BudgetName';
 import { Wordmark } from '#components/Wordmark';
 
@@ -18,8 +19,17 @@ export function MorePage() {
   const { t } = useTranslation();
   const { phoneMore } = useNavigationModel();
   const { openSearch } = useAppSearch();
+  const { isNarrowWidth } = useResponsive();
   return (
-    <Page header={t('More')}>
+    <Page
+      header={
+        isNarrowWidth ? (
+          <MobilePageHeader title={t('More')} privacyToggle />
+        ) : (
+          t('More')
+        )
+      }
+    >
       <View style={{ padding: 20, paddingBottom: 80, gap: 24 }}>
         <Wordmark />
         <EditableBudgetName />

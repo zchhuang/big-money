@@ -13,9 +13,9 @@ import { format as formatDate } from '@actual-app/core/shared/months';
 import type { MoneyOwedItem } from '@actual-app/core/types/models';
 import { useQuery } from '@tanstack/react-query';
 
-import { FinancialText } from '#components/FinancialText';
 import { MobileBackButton } from '#components/mobile/MobileBackButton';
 import { MobilePageHeader, Page } from '#components/Page';
+import { PrivateFigure } from '#components/PrivateFigure';
 import { useDateFormat } from '#hooks/useDateFormat';
 import { useFormat } from '#hooks/useFormat';
 import { pushModal } from '#modals/modalsSlice';
@@ -86,6 +86,7 @@ export function MoneyOwedPage() {
     <MobilePageHeader
       title={t('Owed to me')}
       leftContent={<MobileBackButton />}
+      privacyToggle
     />
   ) : (
     t('Owed to me')
@@ -126,9 +127,9 @@ export function MoneyOwedPage() {
         <Text>
           <Trans>Still owed to you</Trans>
         </Text>
-        <FinancialText style={{ fontSize: 22, fontWeight: 600 }}>
+        <PrivateFigure style={{ fontSize: 22, fontWeight: 600 }}>
           {money(total)}
-        </FinancialText>
+        </PrivateFigure>
       </View>
     );
   }
@@ -169,9 +170,9 @@ export function MoneyOwedPage() {
               <Text style={{ flex: 1, fontWeight: 600, fontSize: 15 }}>
                 {person}
               </Text>
-              <FinancialText style={{ fontWeight: 600, fontSize: 15 }}>
+              <PrivateFigure style={{ fontWeight: 600, fontSize: 15 }}>
                 {money(left)}
-              </FinancialText>
+              </PrivateFigure>
             </View>
             {records.map(renderRow)}
           </View>

@@ -122,7 +122,11 @@ export function WealthPage({
     <Page
       width="columns"
       header={
-        isNarrowWidth ? <MobilePageHeader title={t('Wealth')} /> : t('Wealth')
+        isNarrowWidth ? (
+          <MobilePageHeader title={t('Wealth')} privacyToggle />
+        ) : (
+          t('Wealth')
+        )
       }
     >
       <View

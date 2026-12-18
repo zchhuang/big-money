@@ -27,7 +27,10 @@ export function ToReviewPage() {
     );
   }
   return (
-    <Page header={<MobilePageHeader title={t('Accounts')} />} padding={0}>
+    <Page
+      header={<MobilePageHeader title={t('Accounts')} privacyToggle />}
+      padding={0}
+    >
       <AccountsTabs />
       <View style={{ flex: 1, minHeight: 0, padding: '0 10px' }}>
         <ReviewLane

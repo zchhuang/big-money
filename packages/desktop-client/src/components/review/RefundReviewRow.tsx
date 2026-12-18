@@ -8,7 +8,7 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { RefundReviewItem } from '@actual-app/core/server/financial-sync/refunds';
 
-import { FinancialText } from '#components/FinancialText';
+import { PrivateFigure } from '#components/PrivateFigure';
 
 import { describeRefundHeld, describeShare } from './refundMessages';
 import { needsDecision } from './refundReviewModel';
@@ -190,7 +190,7 @@ export function RefundReviewRow({
     </Text>
   );
   const amount = (
-    <FinancialText
+    <PrivateFigure
       style={{
         ...styles.tnum,
         fontWeight: 500,
@@ -200,7 +200,7 @@ export function RefundReviewRow({
       }}
     >
       {signedAmount(inflow.amount, format)}
-    </FinancialText>
+    </PrivateFigure>
   );
 
   return (

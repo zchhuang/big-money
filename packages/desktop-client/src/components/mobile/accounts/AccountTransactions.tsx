@@ -241,6 +241,7 @@ export function AccountTransactions({
       header={
         <MobilePageHeader
           title={t('Accounts')}
+          privacyToggle
           leftContent={
             (view !== undefined || location.state?.goBack) && (
               <MobileBackButton />
