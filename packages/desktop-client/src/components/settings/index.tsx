@@ -27,6 +27,7 @@ import { useGlobalPref } from '#hooks/useGlobalPref';
 import { useMetadataPref } from '#hooks/useMetadataPref';
 import { loadPrefs, saveSyncedPrefs } from '#prefs/prefsSlice';
 import { useDispatch, useSelector } from '#redux';
+import { ACTUAL_BASE_VERSION } from '#util/versions';
 
 import { AiSuggestions } from './AiSuggestions';
 import { AssistantAccess } from './AssistantAccess';
@@ -85,6 +86,16 @@ function About() {
         control={
           <Text data-vrt-mask style={styles.tnum}>
             {`v${window.Actual?.ACTUAL_VERSION}`}
+          </Text>
+        }
+      />
+      <SettingsRow
+        title={t('Based on')}
+        control={
+          <Text style={styles.tnum}>
+            <Trans values={{ version: ACTUAL_BASE_VERSION }}>
+              Actual Budget v{'{{version}}'}
+            </Trans>
           </Text>
         }
       />
