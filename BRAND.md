@@ -40,8 +40,10 @@ be published for Big Money, independent of upstream Actual releases.
 ## Assets
 
 `packages/component-library/src/icons/logo/logo.svg` is the in-app source;
-`packages/desktop-client/public/brand-icon.svg` is the installed-app icon source.
-Run `node bin/generate-brand-assets.mjs` to regenerate web/native raster assets.
+`design/app-icon/icon.svg` is the installed-app icon source (DESIGN.md, App
+icon). Run `yarn generate:brand-assets` (`bin/generate-brand-assets.mjs`) to
+regenerate `brand-icon.svg` and every web, desktop, Windows Store and mobile
+icon and splash file from it.
 Regenerate the React logo through the component library's SVG generator rather
 than editing generated icon components by hand.
 
@@ -50,7 +52,7 @@ than editing generated icon components by hand.
 The 2026-11-14 Night Shift/Bullion direction in `DESIGN.md` supersedes the
 forest/mint styling. Normal and Late modes, Figtree typography,
 flat bordered surfaces, and the Big Money wordmark are implemented.
-Late is selected manually in Settings. K icons use the same carbon/bullion
+Late is selected manually in Settings. The oversized-dollar app icon uses the same carbon/bullion
 identity across web and native assets. Custom themes and user-defined data
 colors remain supported. Planned Review Queue and Source Health workflows
 remain separate roadmap work; the product name remains Big Money.

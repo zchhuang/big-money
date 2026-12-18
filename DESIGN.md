@@ -94,8 +94,6 @@ and every later load agree.
 
 Where the code differs from this document, this document is the target:
 
-- **App icon.** It is still the open K of an earlier name. The owner is choosing
-  a new one; do not design around the K.
 - **Stat Strip** (section 5) is built (`components/portfolio/StatStrip.tsx`)
   and used on What it's made of. **Portfolio** (section 5) is built
   (`components/portfolio/`, route `/portfolio`); so are its account page
@@ -263,6 +261,20 @@ Korean, Arabic and Hebrew fall back to the system's text font.
 **Wordmark:** "Big Money" in Figtree 700, -0.02em tracking, Chalk. No monogram,
 no `$` prefix, no cursor. It is the same in the top bar, on the phone and at
 sign-in.
+
+**App icon:** "the oversized dollar", chosen by the owner on 2026-12-18. A
+Figtree 800 `$` in Bullion on Carbon, set so large that the tile crops it top
+and bottom: the name's joke, money too big to fit. It is flat, one gold, with no
+gradient or gloss. The source is
+[design/app-icon/icon.svg](design/app-icon/icon.svg), a full-bleed 1024 square
+with the glyph as a path; `yarn generate:brand-assets` renders every
+platform's files from it (web favicons and PWA icons, Electron's `icon.png` and
+`icon.icns`, the Windows Store tiles, iOS and Android launchers and splash
+screens). Each platform's shape is applied there: a rounded square for favicons,
+Linux and Windows, an opaque square for iOS and maskable icons, macOS's 824-unit
+tile with a soft shadow, and Android's adaptive foreground. The `$` belongs to
+the icon only; the wordmark still has none. The candidates that were compared
+are listed in the agent ledger entry of 2026-12-18.
 
 ### Hierarchy
 
