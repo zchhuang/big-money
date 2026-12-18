@@ -244,6 +244,99 @@ describe('Plaid connector collect', () => {
     },
   );
 
+  describe('a default Link with an investment account', () => {
+    const brokerage = {
+      ...checking,
+      account_id: 'account-2',
+      name: 'Fixture brokerage',
+      type: 'investment',
+      subtype: 'brokerage',
+    };
+    function seedConsented(consented: string[]) {
+      createPlaidStore(db, key, 'sandbox').saveItem(
+        profileId,
+        itemId,
+        'access-fixture',
+        {
+          item_id: itemId,
+          products: ['transactions'],
+          billed_products: ['transactions'],
+          consented_products: consented,
+        },
+      );
+    }
+    beforeEach(() => {
+      applyFinancialSchema(db);
+      respond = path => {
+        if (path === '/accounts/get') {
+          return { accounts: [checking, brokerage] };
+        }
+        // Plaid adds Investments to the Item on the first holdings call.
+        if (path === '/item/get') {
+          return {
+            item: {
+              item_id: itemId,
+              products: ['transactions', 'investments'],
+              billed_products: ['transactions', 'investments'],
+              consented_products: ['investments'],
+            },
+          };
+        }
+        return defaults(path);
+      };
+    });
+
+    it('adds the Investments the person allowed, and collects them in the same run', async () => {
+      seedConsented(['investments']);
+      const { plaid, service } = connector(profileId, {
+        PLAID_OPTIONAL_PRODUCTS: '',
+      });
+      expect(await plaid.collect(itemId, signal)).toMatchObject({
+        collected: expect.arrayContaining([
+          { product: 'investments', updated: 0 },
+          { product: 'investment_activity', updated: 0 },
+        ]),
+        skipped: [],
+      });
+      expect(paths).toContain('/investments/holdings/get');
+      expect(service.investmentsState(profileId, itemId)).toBe('collected');
+    });
+
+    it('leaves Investments the person did not allow to the Add investments button', async () => {
+      seedConsented([]);
+      const { plaid, service } = connector(profileId, {
+        PLAID_OPTIONAL_PRODUCTS: '',
+      });
+      await plaid.collect(itemId, signal);
+      expect(paths).not.toContain('/investments/holdings/get');
+      expect(service.investmentsState(profileId, itemId)).toBe('can_add');
+    });
+
+    it('still collects the rest when Plaid refuses the first holdings read', async () => {
+      seedConsented(['investments']);
+      const refusal = plaidError('ADDITIONAL_CONSENT_REQUIRED');
+      const answer = respond;
+      respond = path => {
+        if (path === '/investments/holdings/get') throw refusal;
+        if (path === '/item/get') {
+          return { item: { item_id: itemId, products: ['transactions'] } };
+        }
+        return answer(path);
+      };
+      const { plaid, service } = connector(profileId, {
+        PLAID_OPTIONAL_PRODUCTS: '',
+      });
+      expect(await plaid.collect(itemId, signal)).toMatchObject({
+        collected: [
+          { product: 'accounts', updated: 2 },
+          { product: 'transactions', updated: 1 },
+        ],
+        skipped: [{ product: 'investments', reason: 'failed' }],
+      });
+      expect(service.investmentsState(profileId, itemId)).toBe('can_add');
+    });
+  });
+
   it('skips a product the server does not have configured', async () => {
     applyFinancialSchema(db);
     seed(['transactions', 'liabilities']);

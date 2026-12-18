@@ -193,10 +193,16 @@ The user approved calling investment activity. Only `/item/remove` ends
 billing.
 
 **What a refresh calls.** It collects only the products an Item was
-initialized with (its `products` or `billed_products`). A default-Link Item
-therefore never calls holdings or liabilities on its own, even with consent.
-A brokerage Link (`{"product":"investments"}`) initializes Investments, so its
-refresh reads holdings.
+initialized with (its `products` or `billed_products`), with one exception:
+Investments the person consented to in Link (`consented_products`) at a bank
+with an investment account. **Decision (owner, 2026-12-17):** a refresh then
+adds them itself, as **Add investments** does (below), so a newly connected
+brokerage has its value without a press; that first holdings read starts
+Plaid's Investments billing. If it fails, the rest is still collected, the
+run lists `investments` as skipped, and the next refresh tries again.
+Liabilities are never added this way. A brokerage Link
+(`{"product":"investments"}`) initializes Investments, so its refresh reads
+holdings.
 
 The manual routes refuse the same calls. `POST /items/:id/snapshot/investments`
 or `/snapshot/liabilities`, and `/investment-transactions`, answer 409
@@ -213,7 +219,9 @@ asks consent for that one product (`additional_consented_products`, and no
 connection `investments`: `collected` when the Item has the product, `can_add`
 when it does not but one of its accounts is an investment account, otherwise
 null (also null when the server does not collect Investments). Connections shows
-**Add investments** for `can_add`, and `POST /items/:id/investments` does it:
+**Add investments** for `can_add` (an Item whose consent covers Investments
+does this by itself at its next refresh), and `POST /items/:id/investments`
+does it:
 
 1. One `/investments/holdings/get` call, after the person asks. Plaid adds
    the product, and starts its billing, on that first call. Its holdings are
@@ -231,7 +239,8 @@ Investments, they are recorded and the answer is
 Otherwise the error stands and nothing is recorded.
 
 The other routes keep refusing an Item without the product
-(`plaid-product-not-initialized`), so nothing else starts the billing.
+(`plaid-product-not-initialized`), so nothing else starts the billing
+(apart from a refresh adding consented Investments, above).
 Failures answer 409 and change nothing:
 
 - `plaid-consent-required` (Plaid's `ADDITIONAL_CONSENT_REQUIRED`): the Item
