@@ -3,4 +3,4 @@ category: Bugfix
 authors: [zchhuang]
 ---
 
-Accept a Bark push URL pasted with spaces, line breaks or invisible characters when adding a phone for notifications
+Add a phone for notifications from the Mac and iPhone apps, and accept a Bark push URL pasted with spaces or invisible characters
