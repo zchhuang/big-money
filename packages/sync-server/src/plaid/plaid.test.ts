@@ -20,6 +20,7 @@ import {
 import { applyFinancialSchema } from '#financial/schema';
 import { createFinancialStore } from '#financial/store';
 import { createJobs, RetryableJobError } from '#jobs/index';
+import type { Jobs } from '#jobs/index';
 import { applyJobsSchema } from '#jobs/schema';
 import { createProfileService } from '#profiles/service';
 import { addPerson, createOwnerTables } from '#profiles/testing';
@@ -29,6 +30,7 @@ import { activityBackfillJob } from './backfill';
 import { readPlaidConfig } from './config';
 import type { PlaidConfig } from './config';
 import { historyView } from './connections';
+import { LINK_FINISH_JOB, linkFinishJob } from './link-finish';
 import { createPlaidRouter, createPlaidWebhookRouter } from './router';
 import { applyPlaidSchema, dropPlaidSchema } from './schema';
 import { createPlaidService } from './service';
@@ -1380,6 +1382,86 @@ describe('HTTP authorization', () => {
       .expect(200);
     expect(system.unschedule(`refresh:${key}`, owner)).toBe(false);
     expect(system.getJob(queued.id, owner)?.state).toBe('cancelled');
+  });
+  describe('finishing a sign-in on the server', () => {
+    // On an iPhone the app sleeps while the person is at their bank, so
+    // only the server's own check is left to finish the connection.
+    function setup() {
+      applyJobsSchema(db);
+      const current = {
+        config: configuration(),
+        client: client(),
+        store,
+        service: service(),
+      };
+      let system: Jobs | null = null;
+      const finish = linkFinishJob({
+        service: current.service,
+        jobs: () => system,
+      });
+      system = createJobs({
+        db,
+        definitions: [connectorRefreshJob(() => null), finish],
+      });
+      const app = express()
+        .use(express.json())
+        .use(
+          createPlaidRouter(
+            () => current,
+            () => system,
+          ),
+        );
+      return { system, finish, app };
+    }
+    const owner = { kind: 'profile', id: profileId } as const;
+
+    it('connects the bank while the app is away', async () => {
+      const { system, finish, app } = setup();
+      const link = await request(app)
+        .post('/link')
+        .set('x-actual-token', 'valid-token')
+        .expect(200);
+      const sessionId: string = link.body.data.sessionId;
+      const [queued] = system.listJobs(owner, { type: LINK_FINISH_JOB });
+      expect(queued).toMatchObject({ key: sessionId, state: 'queued' });
+
+      await finish.run({
+        jobId: queued.id,
+        payload: finish.parsePayload({
+          sessionId,
+          expiresAt: Date.now() + 60_000,
+        }),
+        owner,
+        attempt: 1,
+        signal: new AbortController().signal,
+      });
+      expect(store.list(profileId).map(item => item.id)).toEqual([itemId]);
+      expect(
+        system.status(owner, 'connectors.refresh', `plaid:${itemId}`),
+      ).toMatchObject({ state: 'queued', nextRunAt: expect.any(String) });
+
+      // The app comes back later and is told the same connection.
+      const later = await request(app)
+        .post(`/sessions/${sessionId}/complete`)
+        .set('x-actual-token', 'valid-token')
+        .expect(200);
+      expect(later.body.data.itemId).toBe(itemId);
+    });
+
+    it('stops checking once the app finishes the sign-in', async () => {
+      const { system, app } = setup();
+      const link = await request(app)
+        .post('/link')
+        .set('x-actual-token', 'valid-token')
+        .expect(200);
+      await request(app)
+        .post(`/sessions/${link.body.data.sessionId}/complete`)
+        .set('x-actual-token', 'valid-token')
+        .expect(200);
+      expect(
+        system.listJobs(owner, { type: LINK_FINISH_JOB }).map(job => job.state),
+      ).toEqual(['cancelled']);
+    });
   });
   describe('removing an Item whose stored token is unusable', () => {
     function setup() {

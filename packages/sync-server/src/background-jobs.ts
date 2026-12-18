@@ -38,6 +38,7 @@ import {
 import { activityBackfillJob } from '#plaid/backfill';
 import { plaidConnections } from '#plaid/connections';
 import { createPlaidConnector } from '#plaid/connector';
+import { linkFinishJob } from '#plaid/link-finish';
 import { getPlaidRuntime } from '#plaid/router';
 import type { PlaidRuntime } from '#plaid/router';
 import type { PlaidStore } from '#plaid/store';
@@ -171,6 +172,7 @@ export function registerBackgroundJobs(
   }
   if (!plaid) return { alertsOn: alertsKey !== null };
   registerJob(activityBackfillJob(plaid));
+  registerJob(linkFinishJob({ service: plaid.service, jobs: getServerJobs }));
   registerJob(
     connectorRefreshJob(
       (profileId, provider) =>

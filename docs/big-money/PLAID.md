@@ -142,6 +142,12 @@ server process, not a replicated deployment.
    obtains the one-time public token directly from Plaid for this session,
    exchanges it, encrypts the access token, and retrieves Item/account data.
    HTTP 409 means Link is still pending; retry after the session completes.
+   The server also completes the session by itself: `POST /link` queues a
+   `plaid.link-finish` job that does the same thing every 20 seconds (every
+   minute after the first ten), until it succeeds, Link is left
+   (`plaid-link-exited`) or the session expires. A connection therefore does
+   not depend on the app staying open, which an iPhone does not allow while
+   the person is at their bank. Completing it from the app cancels the job.
 4. `GET /items` lists connection metadata, consented/available products, and status.
 5. Reconnect with `POST /link` and `{"itemId":"..."}`, then complete that session.
    Update mode keeps the existing access token. Adding a product to an
@@ -637,7 +643,8 @@ keeping their query.
     first connection with nothing in this budget. Elsewhere it is Normal, since
     an account left out beside others may be left out on purpose.
 - **The wait:** the app asks the server to complete the session every 3
-  seconds until the session's expiration, through `plaid-link-pending`. A
+  seconds until the session's expiration, and at once when the page becomes
+  visible again (back from the bank, on a phone), through `plaid-link-pending`. A
   failed request or a Plaid failure doubles the wait (up to a minute) and
   stops after five in a row. A session that ended (`unauthorized`,
   `token-expired`) stops asking. Both keep the stored wait, so the next visit

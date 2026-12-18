@@ -6,7 +6,6 @@ import { enqueueEvaluation } from '#alerts/index';
 import {
   cancelRefreshes,
   enqueueRefresh,
-  scheduleRefresh,
   stopRefreshing,
 } from '#connectors/refresh';
 import type { Jobs } from '#jobs/index';
@@ -23,6 +22,7 @@ import { logPlaidCalls } from './call-log';
 import { createPlaidClient } from './client';
 import { readPlaidConfig } from './config';
 import { connectionFreshness, plaidConnections } from './connections';
+import { completeLink, enqueueLinkFinish } from './link-finish';
 import { createPlaidService, plaidErrorCode } from './service';
 import { createPlaidIngestion } from './source';
 import { createPlaidStore } from './store';
@@ -295,7 +295,7 @@ export function createPlaidRouter(
     }
     return result;
   });
-  route('post', '/link', (req, service, profileId) => {
+  route('post', '/link', async (req, service, profileId) => {
     const itemId: unknown = req.body?.itemId;
     if (
       itemId !== undefined &&
@@ -307,29 +307,23 @@ export function createPlaidRouter(
     if (product !== undefined && typeof product !== 'string') {
       throw new Error('invalid-product');
     }
-    return service.createLink(
+    const link = await service.createLink(
       profileId,
       typeof itemId === 'string' ? itemId : undefined,
       typeof product === 'string' ? product : undefined,
     );
-  });
-  route('post', '/sessions/:id/complete', async (req, service, profileId) => {
-    const result = await service.complete(profileId, String(req.params.id));
-    withLogContext({ conn: logIdOf(result.itemId) }, () =>
-      log.info('bank.linked', {}),
-    );
+    // The server finishes the sign-in itself if the app is not open to ask.
     const jobs = resolveJobs();
     if (jobs) {
-      scheduleQuietly(() => {
-        const payload = plaidPayload(result.itemId);
-        scheduleRefresh(jobs, profileId, payload);
-        // Collect now rather than at the next run. After re-authorization a
-        // run that started before it must run again, not be joined.
-        enqueueRefresh(jobs, profileId, payload, { rerunIfRunning: true });
-      });
+      scheduleQuietly(() =>
+        enqueueLinkFinish(jobs, profileId, link.sessionId, link.expiration),
+      );
     }
-    return result;
+    return link;
   });
+  route('post', '/sessions/:id/complete', (req, service, profileId) =>
+    completeLink(service, resolveJobs(), profileId, String(req.params.id)),
+  );
   route('post', '/items/:id/accounts', (req, service, profileId) =>
     service.refreshAccounts(profileId, String(req.params.id)),
   );
