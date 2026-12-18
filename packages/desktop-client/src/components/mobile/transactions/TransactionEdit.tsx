@@ -82,6 +82,7 @@ import {
   ToggleField,
 } from '#components/mobile/MobileForms';
 import { getPrettyPayee } from '#components/mobile/utils';
+import { OwedToMeField } from '#components/money-owed/OwedToMeField';
 import { MobilePageHeader, Page } from '#components/Page';
 import {
   propagateRuleChangeToSubtransactions,
@@ -1550,6 +1551,16 @@ const TransactionEditInner = memo<TransactionEditInnerProps>(
             />
             <NoteTagAutocomplete inputRef={noteRef} />
           </View>
+
+          {!isAdding && !isTemporary(transaction) && (
+            <View>
+              <OwedToMeField
+                transaction={transaction}
+                amount={amountToInteger(transaction.amount || 0)}
+                isDisabled={!!editingField}
+              />
+            </View>
+          )}
 
           {!isAdding && (
             <View style={{ alignItems: 'center' }}>

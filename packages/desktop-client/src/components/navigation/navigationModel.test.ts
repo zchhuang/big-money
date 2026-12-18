@@ -14,6 +14,7 @@ const titles = {
   review: 'Review',
   reports: 'Reports',
   schedules: 'Schedules',
+  owed: 'Owed to me',
   alerts: 'Alerts',
   payees: 'Payees',
   tags: 'Tags',

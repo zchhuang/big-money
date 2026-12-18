@@ -70,6 +70,9 @@ export function useSearchDestinations(): SearchDestinations {
     schedules: t(
       'recurring, bills, subscriptions, upcoming, expected payments, due, calendar',
     ),
+    owed: t(
+      'needs repayment, owes me, IOU, pay back, repaid, Venmo, lent, split the bill',
+    ),
     alerts: t('inbox, warnings, unusual, notify'),
     payees: t('merchants, vendors, stores, merge payees'),
     tags: t('labels, hashtags'),

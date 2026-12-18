@@ -42,6 +42,7 @@ import { useCategories } from '#hooks/useCategories';
 import { useDisplayPayee } from '#hooks/useDisplayPayee';
 import { useLocale } from '#hooks/useLocale';
 import { usePayee } from '#hooks/usePayee';
+import { useOwedLabel } from '#money-owed/useOwedLabel';
 import { NotesTagFormatter } from '#notes/NotesTagFormatter';
 import { useSelector } from '#redux';
 import { formatSignedAmount } from '#util/formatSignedAmount';
@@ -96,6 +97,7 @@ export function TransactionListItem({
   const { schedules = [] } = useCachedSchedules();
   const locale = useLocale();
   const suggestedCategory = useSuggestedCategory(transaction?.id ?? '');
+  const owedLabel = useOwedLabel(transaction?.id);
 
   const newTransactions = useSelector(
     state => state.transactions.newTransactions,
@@ -177,6 +179,7 @@ export function TransactionListItem({
   }
   if (showAccount && account) details.push(account.name);
   if (isPending) details.push(<em>{t('pending')}</em>);
+  if (owedLabel) details.push(owedLabel);
   if (displayedNotes) {
     details.push(<NotesTagFormatter notes={displayedNotes} />);
   }

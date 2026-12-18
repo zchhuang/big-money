@@ -18,6 +18,7 @@ import {
   scheduleSuggestionQueries,
 } from './components/schedules/queries';
 import { pushModal } from './modals/modalsSlice';
+import { moneyOwedQueries } from './money-owed/queries';
 import { addNotification } from './notifications/notificationsSlice';
 import type { Notification } from './notifications/notificationsSlice';
 import { payeeQueries } from './payees';
@@ -185,6 +186,13 @@ export function listenForSyncEvent(store: AppStore, queryClient: QueryClient) {
         tables.includes('payee_mapping')
       ) {
         void queryClient.invalidateQueries({ queryKey: overdueQueries.all() });
+      }
+
+      // A deleted transaction takes what is owed on it off the list
+      if (tables.includes('money_owed') || tables.includes('transactions')) {
+        void queryClient.invalidateQueries({
+          queryKey: moneyOwedQueries.all(),
+        });
       }
     } else if (event.type === 'error') {
       let notif: Notification | null = null;

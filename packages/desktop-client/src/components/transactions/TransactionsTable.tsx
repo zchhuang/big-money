@@ -139,6 +139,7 @@ import { useSplitsExpanded } from '#hooks/useSplitsExpanded';
 import type { SplitsExpandedContextValue } from '#hooks/useSplitsExpanded';
 import { useSyncedPref } from '#hooks/useSyncedPref';
 import { pushModal } from '#modals/modalsSlice';
+import { useOwedLabel } from '#money-owed/useOwedLabel';
 import { NotesTagFormatter } from '#notes/NotesTagFormatter';
 import { addNotification } from '#notifications/notificationsSlice';
 import { getPayeesById } from '#payees';
@@ -1160,6 +1161,7 @@ const Transaction = memo(function Transaction({
   );
   const isPreview = isPreviewId(transaction.id);
   const suggestedCategory = useSuggestedCategory(transaction.id);
+  const owedLabel = useOwedLabel(isPreview ? undefined : transaction.id);
 
   if (
     originalTransaction !== prevTransaction ||
@@ -2244,6 +2246,13 @@ const Transaction = memo(function Transaction({
             name="pending"
             value={t('pending')}
             valueStyle={{ fontStyle: 'italic', color: theme.pageTextSubdued }}
+          />
+        )}
+        {owedLabel && (
+          <Cell
+            name="owed"
+            value={owedLabel}
+            valueStyle={{ color: theme.pageTextSubdued }}
           />
         )}
         {renderColumnCell('notes')}

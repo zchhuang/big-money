@@ -17,6 +17,7 @@ type UseAccountQueryProps = {
   filters: PageFilters;
   hidesReconciled: boolean;
   suggestedIds: readonly string[];
+  owedIds: readonly string[];
 };
 
 /** The transactions that an account page's filters leave. */
@@ -25,6 +26,7 @@ export function useAccountQuery({
   filters,
   hidesReconciled,
   suggestedIds,
+  owedIds,
 }: UseAccountQueryProps) {
   const { filterConditions, filterConditionsOp, check, search } = filters;
   const dateFormat = useDateFormat() || 'MM/dd/yyyy';
@@ -55,7 +57,9 @@ export function useAccountQuery({
       : queries.transactionsSearch(query, searched, dateFormat);
   }
   function narrowByCheck(query: Query) {
-    return check ? query.filter(checkFilter(check, suggestedIds)) : query;
+    return check
+      ? query.filter(checkFilter(check, suggestedIds, owedIds))
+      : query;
   }
 
   const isReady = filterConditions.length === 0 || filter !== undefined;

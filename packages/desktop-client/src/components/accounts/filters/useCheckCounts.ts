@@ -14,6 +14,7 @@ import type { Check } from './checks';
 export function useCheckCounts(
   query: Query | null,
   suggestedIds: readonly string[],
+  owedIds: readonly string[],
 ): Record<Check, number> | undefined {
   const filterExpressions = query?.serialize().filterExpressions;
   const { data } = useQuery({
@@ -22,6 +23,7 @@ export function useCheckCounts(
       'checks',
       filterExpressions,
       suggestedIds,
+      owedIds,
     ],
     enabled: query !== null,
     // The old numbers stay until the new ones are known.
@@ -31,16 +33,17 @@ export function useCheckCounts(
       const count = async (check: Check) => {
         const { data } = await aqlQuery(
           rowsOf(query)
-            .filter(checkFilter(check, suggestedIds))
+            .filter(checkFilter(check, suggestedIds, owedIds))
             .calculate({ $count: '$id' }),
         );
         return Number(data);
       };
-      const [category, review] = await Promise.all([
+      const [category, review, owed] = await Promise.all([
         count('category'),
         count('review'),
+        count('owed'),
       ]);
-      return { category, review };
+      return { category, review, owed };
     },
   });
   return data;

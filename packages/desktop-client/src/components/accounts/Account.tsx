@@ -92,6 +92,7 @@ import {
   replaceModal,
 } from '#modals/modalsSlice';
 import type { ConfirmTransactionEditReason } from '#modals/modalsSlice';
+import { useMoneyOwed } from '#money-owed/useMoneyOwed';
 import { addNotification } from '#notifications/notificationsSlice';
 import { useCreatePayeeMutation } from '#payees';
 import * as queries from '#queries';
@@ -257,6 +258,7 @@ type AccountInternalProps = {
   savedFilters: TransactionFilterEntity[];
   /** Transactions with a suggested category. Undefined until known. */
   suggestedIds: string[] | undefined;
+  owedIds: readonly string[];
   onCategorize: ReturnType<typeof useCategorizeTransactions>['categorize'];
   isCategorizing: boolean;
   onBatchEdit: ReturnType<typeof useTransactionBatchActions>['onBatchEdit'];
@@ -470,6 +472,12 @@ class AccountInternal extends PureComponent<
     ) {
       this.runQuery();
     }
+    if (
+      this.state.check === 'owed' &&
+      !isEqual(prevProps.owedIds, this.props.owedIds)
+    ) {
+      this.runQuery();
+    }
   }
 
   componentWillUnmount() {
@@ -554,7 +562,9 @@ class AccountInternal extends PureComponent<
         ? query
         : queries.transactionsSearch(query, search, this.props.dateFormat);
     return check
-      ? found.filter(checkFilter(check, this.props.suggestedIds ?? []))
+      ? found.filter(
+          checkFilter(check, this.props.suggestedIds ?? [], this.props.owedIds),
+        )
       : found;
   };
 
@@ -2143,6 +2153,7 @@ function AccountView({ typeAccounts }: { typeAccounts?: string }) {
   const savedFiters = useTransactionFilters();
 
   const { ids: suggestedIds, names: suggestedNames } = useSuggestedCategories();
+  const { outstanding: owedIds } = useMoneyOwed();
 
   const typeAccountIds = useMemo(
     () => typeAccounts?.split(','),
@@ -2210,6 +2221,7 @@ function AccountView({ typeAccounts }: { typeAccounts?: string }) {
               location={location}
               savedFilters={savedFiters}
               suggestedIds={suggestedIds}
+              owedIds={owedIds}
               onReopenAccount={onReopenAccount}
               onUpdateAccount={onUpdateAccount}
               onSyncAndDownload={onSyncAndDownload}

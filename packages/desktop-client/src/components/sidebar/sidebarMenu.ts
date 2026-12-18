@@ -8,6 +8,7 @@ export const SIDEBAR_MENU_ITEM_IDS = [
   'review',
   'reports',
   'schedules',
+  'owed',
   'alerts',
   'payees',
   'tags',

@@ -44,6 +44,7 @@ import {
   useTransactions,
 } from '#hooks/useTransactions';
 import { pushModal } from '#modals/modalsSlice';
+import { useMoneyOwed } from '#money-owed/useMoneyOwed';
 import { useDispatch } from '#redux';
 import * as bindings from '#spreadsheet/bindings';
 
@@ -107,12 +108,14 @@ export function AccountTransactions({
     onClearAll,
     keepForBack,
   } = useAccountFilters(savedFilters);
+  const moneyOwed = useMoneyOwed();
   const { query, uncheckedQuery, isNarrowed, getQueryWithout } =
     useAccountQuery({
       accountId: typeAccountIds ?? view,
       filters,
       hidesReconciled: hideReconciled === 'true' && !isReconciling,
       suggestedIds: suggested.ids ?? NO_IDS,
+      owedIds: moneyOwed.outstanding,
     });
 
   const balance = useSheetValue<'account', 'balance' | 'accounts-balance'>(

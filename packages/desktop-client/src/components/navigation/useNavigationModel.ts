@@ -18,6 +18,7 @@ export function useNavigationModel(): NavigationModel {
     review: details.review.title,
     reports: details.reports.title,
     schedules: details.schedules.title,
+    owed: details.owed.title,
     alerts: details.alerts.title,
     payees: details.payees.title,
     tags: details.tags.title,

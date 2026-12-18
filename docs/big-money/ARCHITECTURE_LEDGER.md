@@ -1854,3 +1854,26 @@ W3). Amends L046, which left existing payees alone.
   nothing else of the budget, reach the server, sealed.
 - **Consequence:** changes to `buildOverTime` or `isSpendingDue` change what is
   told as well as what the page shows.
+
+### L060 — Money owed back is a record beside the transaction, for tracking only
+
+- **Decision (2026-12-17, the owner chose "a repayment record" of three):** a
+  transaction can be marked as owed to the owner: who owes it, how much (all of
+  it or a share), what has been paid back and how (Venmo unless changed). Only
+  money owed _to_ the owner; nothing the owner owes.
+- **Storage:** the synced budget table `money_owed` (migration
+  `1797508800000_add_money_owed.sql`). Its `id` is the transaction's id, so a
+  transaction has one record at most, and marking it again after "Not owed"
+  brings the row back. A record whose transaction is deleted is left in the
+  table and never listed.
+- **Contract:** handlers in `server/money-owed/` (`money-owed-get`, `-list`,
+  `-set`, `-repay`, `-delete`), all undoable; the sums and grouping are pure, in
+  `shared/money-owed.ts`. Repayments add up in one total with the date of the
+  last, so a part payment is not a row of its own.
+- **Not money:** balances, net worth, the budget and Review never read it. The
+  Accounts filter "Owed to me" matches the transactions with money still owed by
+  their ids, as "Needs category" does with the suggested ones.
+- **Rejected:** a `#owed` tag in the note (no amounts or people to total), and
+  columns on `transactions` (every importer and bank sync writes that table).
+  Linking a Venmo payment as the repayment waits until Venmo is connected; W2.2's
+  "Pays back…" matching is a separate thing and does not settle these.

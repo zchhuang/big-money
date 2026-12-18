@@ -107,7 +107,10 @@ describe('Reports while it is hidden', () => {
         .filter((id: string) => savedOrder.includes(id)),
     ).toEqual(savedOrder);
     expect(saved[1]).toEqual({ id: 'reports', hidden: false });
-    expect(saved[2]).toEqual({ id: 'payees', hidden: true });
+    expect(saved.find(({ id }: { id: string }) => id === 'payees')).toEqual({
+      id: 'payees',
+      hidden: true,
+    });
     expect(synced['sidebar-start-page']).toBe('reports');
   });
 
