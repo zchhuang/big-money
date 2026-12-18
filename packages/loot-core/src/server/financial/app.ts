@@ -93,6 +93,16 @@ import {
   startBankConnectionLink,
 } from './connections';
 import {
+  addEquityDocument,
+  getEquityDocument,
+  getEquityOverview,
+  removeEquityCompany,
+  removeEquityDocument,
+  removeEquityGrant,
+  saveEquityCompany,
+  saveEquityGrant,
+} from './equity';
+import {
   getPortfolioAccount,
   getPortfolioHolding,
   getPortfolioHoldings,
@@ -127,6 +137,14 @@ export type FinancialHandlers = {
   'portfolio-account-get': typeof getPortfolioAccount;
   'portfolio-holding-get': typeof getPortfolioHolding;
   'portfolio-fixture-load': typeof loadPortfolioFixture;
+  'equity-overview-get': typeof getEquityOverview;
+  'equity-company-save': typeof saveEquityCompany;
+  'equity-company-remove': typeof removeEquityCompany;
+  'equity-grant-save': typeof saveEquityGrant;
+  'equity-grant-remove': typeof removeEquityGrant;
+  'equity-document-add': typeof addEquityDocument;
+  'equity-document-get': typeof getEquityDocument;
+  'equity-document-remove': typeof removeEquityDocument;
   'alerts-get': typeof getAlerts;
   'alerts-mark-read': typeof markAlertsRead;
   'alerts-dismiss': typeof dismissAlerts;
@@ -1324,6 +1342,14 @@ app.method('portfolio-holdings-get', getPortfolioHoldings);
 app.method('portfolio-account-get', getPortfolioAccount);
 app.method('portfolio-holding-get', getPortfolioHolding);
 app.method('portfolio-fixture-load', loadPortfolioFixture);
+app.method('equity-overview-get', getEquityOverview);
+app.method('equity-company-save', saveEquityCompany);
+app.method('equity-company-remove', removeEquityCompany);
+app.method('equity-grant-save', saveEquityGrant);
+app.method('equity-grant-remove', removeEquityGrant);
+app.method('equity-document-add', addEquityDocument);
+app.method('equity-document-get', getEquityDocument);
+app.method('equity-document-remove', removeEquityDocument);
 app.method('alerts-get', getAlerts);
 app.method('alerts-mark-read', markAlertsRead);
 app.method('alerts-dismiss', dismissAlerts);

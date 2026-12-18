@@ -83,6 +83,12 @@ export function AccountsByType({ accounts }: { accounts: AccountEntity[] }) {
           </View>
         );
       })}
+      {/* A private company's stock, kept by hand: grants and vesting. */}
+      <AccountsHeading
+        to="/accounts/equity"
+        label={t('Equity')}
+        figure={null}
+      />
       {wealth?.kind === 'failed' && (
         <>
           <View style={{ padding: `0 ${spacing.lg}px ${spacing.md}px` }}>

@@ -34,6 +34,7 @@ import {
 import { backupStatusHealth } from './backups/health';
 import { createBackupsRouter } from './backups/router';
 import { backupJobDepsFromEnv, currentBackupSetup } from './backups/runtime';
+import { createEquity, createEquityRouter } from './equity/index';
 import { allowsFixtureData, createFinancialRouter } from './financial/router';
 import { createFinancialStore } from './financial/store';
 import { createInference, createInferenceRouter } from './inference/index';
@@ -128,21 +129,53 @@ app.use(
   '/financial',
   createFinancialRouter(
     profileId => {
-      const plaid = readPlaidConfig();
-      return plaid
-        ? createFinancialStore(
-            getAccountDb().db,
-            createVault(plaid.encryptionKey),
-            profileId,
-            {
-              isConnected: plaidConnectionCheck(getAccountDb().db, profileId),
-            },
-          )
-        : null;
+      const store = openFinancialStore(profileId);
+      if (!store) return null;
+      // Equity entered by hand is sent again when its batch changed (an
+      // edit, or a new day of vesting), so every read sees today's.
+      openEquity(profileId, store)?.refresh();
+      return store;
     },
     { fixtureData: allowsFixtureData() },
   ),
 );
+// Equity entered by hand (stock plans held at Carta), sealed with the same
+// key as the financial records it feeds.
+app.use(
+  '/equity',
+  createEquityRouter(profileId => {
+    const store = openFinancialStore(profileId);
+    return store ? openEquity(profileId, store) : null;
+  }),
+);
+
+function openFinancialStore(profileId: string) {
+  const plaid = readPlaidConfig();
+  return plaid
+    ? createFinancialStore(
+        getAccountDb().db,
+        createVault(plaid.encryptionKey),
+        profileId,
+        {
+          isConnected: plaidConnectionCheck(getAccountDb().db, profileId),
+        },
+      )
+    : null;
+}
+function openEquity(
+  profileId: string,
+  store: NonNullable<ReturnType<typeof openFinancialStore>>,
+) {
+  const plaid = readPlaidConfig();
+  return plaid
+    ? createEquity(
+        getAccountDb().db,
+        createVault(plaid.encryptionKey),
+        profileId,
+        store,
+      )
+    : null;
+}
 
 function openAlertDelivery(profileId: string) {
   const vaultKey = alertsVaultKey();

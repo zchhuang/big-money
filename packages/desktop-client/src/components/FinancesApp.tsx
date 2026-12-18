@@ -40,6 +40,7 @@ import { SuggestedBudgetPage } from './budget/suggest/SuggestedBudgetPage';
 import { CommandBar } from './CommandBar';
 import { ContextMenu } from './ContextMenu';
 import { EnableBankingCallback } from './EnableBankingCallback';
+import { EquityPage } from './equity/EquityPage';
 import { FeatureErrorFallback } from './FeatureErrorFallback';
 import { Find } from './find/Find';
 import { GlobalKeys } from './GlobalKeys';
@@ -629,6 +630,18 @@ export function FinancesApp() {
                                   key={location.state?.searchKey}
                                   name="Accounts"
                                 />
+                              </ErrorBoundary>
+                            }
+                          />
+
+                          <Route
+                            path="/accounts/equity"
+                            element={
+                              <ErrorBoundary
+                                FallbackComponent={FeatureErrorFallback}
+                                resetKeys={[location.pathname]}
+                              >
+                                <EquityPage />
                               </ErrorBoundary>
                             }
                           />

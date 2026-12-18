@@ -6,6 +6,7 @@ export type * from './bank-sync';
 export type * from './alert';
 export type * from './server-backup';
 export type * from './bank-connection';
+export type * from './equity';
 export type * from './financial-account';
 export type * from './category';
 export type * from './category-group';

@@ -13,6 +13,7 @@ type ServerConfig = {
   FINANCIAL_SERVER: string;
   PLAID_SERVER: string;
   ALERTS_SERVER: string;
+  EQUITY_SERVER: string;
 };
 
 let config: ServerConfig | null = null;
@@ -55,6 +56,7 @@ export function getServer(url?: string): ServerConfig | null {
         FINANCIAL_SERVER: joinURL(url, '/financial'),
         PLAID_SERVER: joinURL(url, '/plaid'),
         ALERTS_SERVER: joinURL(url, '/alerts'),
+        EQUITY_SERVER: joinURL(url, '/equity'),
       };
     } catch (error) {
       logger.warn(

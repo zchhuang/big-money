@@ -155,6 +155,12 @@ export function AccountList({ wealth }: { wealth: WealthState }) {
               }
             />
           ))}
+          {/* A private company's stock, kept by hand: grants and vesting. */}
+          <AccountListLink
+            to="/accounts/equity"
+            label={t('Equity')}
+            figure={null}
+          />
           {wealth.kind === 'failed' && (
             <View style={{ padding: spacing.sm }}>
               <WealthAlert onRetry={wealth.retry}>
