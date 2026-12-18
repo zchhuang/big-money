@@ -18,7 +18,16 @@ type MessagesMessage = {
   oldData;
   undoTag;
 };
-let MESSAGE_HISTORY: Array<MarkerMessage | MessagesMessage> = [
+/**
+ * Work kept outside the budget's tables that must follow undo and redo, such
+ * as Review's journal in the budget folder. Run after the step's messages.
+ */
+export type UndoAction = {
+  undo: () => Promise<void>;
+  redo: () => Promise<void>;
+};
+type ActionMessage = { type: 'action'; action: UndoAction };
+let MESSAGE_HISTORY: Array<MarkerMessage | MessagesMessage | ActionMessage> = [
   { type: 'marker' },
 ];
 let CURSOR = 0;
@@ -64,6 +73,19 @@ export function appendMessages(messages, oldData) {
     // values over it, so there is nothing left to redo.
     MESSAGE_HISTORY = MESSAGE_HISTORY.slice(0, CURSOR + 1);
   }
+}
+
+/**
+ * Adds work to the change being recorded, so undo and redo take it back and
+ * forth with the change's messages. Outside an undoable change it does
+ * nothing: there is no step to join.
+ */
+export function appendUndoAction(action: UndoAction) {
+  const context = getMutatorContext();
+  if (!context.undoListening) return;
+  trimHistory();
+  MESSAGE_HISTORY.push({ type: 'action', action });
+  CURSOR++;
 }
 
 export function clearUndo() {
@@ -125,6 +147,10 @@ async function applyUndoAction(messages, meta, undoTag) {
     return acc;
   }, []);
 
+  sendUndoEvent(messages, meta, undoTag, tables);
+}
+
+function sendUndoEvent(messages, meta, undoTag, tables: string[] = []) {
   connection.send('undo-event', {
     messages,
     tables,
@@ -144,8 +170,12 @@ export async function undo() {
 
   const meta = MESSAGE_HISTORY[CURSOR].meta;
   const start = Math.max(CURSOR, 0);
-  const entries = MESSAGE_HISTORY.slice(start, end + 1).filter(
+  const step = MESSAGE_HISTORY.slice(start, end + 1);
+  const entries = step.filter(
     (entry): entry is MessagesMessage => entry.type === 'messages',
+  );
+  const actions = step.filter(
+    (entry): entry is ActionMessage => entry.type === 'action',
   );
 
   if (entries.length > 0) {
@@ -160,6 +190,10 @@ export async function undo() {
       .reverse();
 
     await applyUndoAction(toApply, meta, entries[0].undoTag);
+  }
+  if (actions.length > 0) {
+    for (const { action } of [...actions].reverse()) await action.undo();
+    if (entries.length === 0) sendUndoEvent([], meta, undefined);
   }
 }
 
@@ -226,8 +260,12 @@ export async function redo() {
   }
 
   const end = CURSOR;
-  const entries = MESSAGE_HISTORY.slice(start + 1, end + 1).filter(
+  const step = MESSAGE_HISTORY.slice(start + 1, end + 1);
+  const entries = step.filter(
     (entry): entry is MessagesMessage => entry.type === 'messages',
+  );
+  const actions = step.filter(
+    (entry): entry is ActionMessage => entry.type === 'action',
   );
 
   if (entries.length > 0) {
@@ -238,6 +276,10 @@ export async function redo() {
     }, []);
 
     await applyUndoAction(toApply, meta, entries[entries.length - 1].undoTag);
+  }
+  if (actions.length > 0) {
+    for (const { action } of actions) await action.redo();
+    if (entries.length === 0) sendUndoEvent([], meta, undefined);
   }
 }
 

@@ -14,7 +14,7 @@ import {
   insertRule,
   loadRules,
 } from '#server/transactions/transaction-rules';
-import { redo, undo } from '#server/undo';
+import { clearUndo, redo, undo, withUndo } from '#server/undo';
 import { TO_REVIEW_FILTER } from '#shared/categorization/to-review';
 import { q } from '#shared/query';
 import type {
@@ -1452,5 +1452,100 @@ describe('asking the AI', () => {
     expect(
       (await review.approve([{ id: 't1', category: 'food' }])).applied,
     ).toEqual(['t1']);
+  });
+});
+
+describe("the app's undo and redo", () => {
+  beforeEach(() => clearUndo());
+
+  // As the app's handlers run them: one undoable change each.
+  const step = <T>(work: () => Promise<T>) => runMutator(() => withUndo(work));
+  const journal = () =>
+    JSON.parse(readFileSync(reviewStatePath(budgetDir, scope), 'utf8')) as {
+      decisions: { transactionId: string; status: string }[];
+    };
+  const decided = () =>
+    journal()
+      .decisions.filter(d => d.status === 'applied')
+      .map(d => d.transactionId)
+      .sort();
+
+  it('takes a choice back, journal and all, and redo makes it again', async () => {
+    await step(() =>
+      service().approve([
+        { id: 't1', category: 'food' },
+        { id: 't2', category: 'food' },
+      ]),
+    );
+    expect(decided()).toEqual(['t1', 't2']);
+    expect((await service().queue()).items[0]).toMatchObject({
+      id: 't3',
+      state: 'suggested',
+    });
+
+    await undo();
+    expect(await categoryOf('t1')).toBeNull();
+    expect(await categoryOf('t2')).toBeNull();
+    expect(decided()).toEqual([]);
+    const undone = await service().queue();
+    expect(undone.items.map(item => item.id).sort()).toEqual([
+      't1',
+      't2',
+      't3',
+    ]);
+    // Two choices taken back no longer suggest the third.
+    expect(undone.items.find(item => item.id === 't3')?.suggestion).toBe(
+      undefined,
+    );
+
+    await redo();
+    expect(await categoryOf('t1')).toBe('food');
+    expect(decided()).toEqual(['t1', 't2']);
+    expect((await service().queue()).items[0]).toMatchObject({
+      id: 't3',
+      state: 'suggested',
+    });
+  });
+
+  it('brings a dismissed suggestion back, and redo dismisses it again', async () => {
+    await service().approve([
+      { id: 't1', category: 'food' },
+      { id: 't2', category: 'food' },
+    ]);
+    await service().queue();
+    await step(() => service().reject([{ id: 't3', shown: 'food' }]));
+    expect((await service().queue()).items[0]).toMatchObject({
+      state: 'rejected',
+    });
+
+    await undo();
+    expect((await service().queue()).items[0]).toMatchObject({
+      id: 't3',
+      state: 'suggested',
+      suggestion: { category: 'food' },
+    });
+    // The suggestion can be accepted again, as before the dismissal.
+    await redo();
+    expect((await service().queue()).items[0]).toMatchObject({
+      state: 'rejected',
+    });
+  });
+
+  it('joins a split back together as one step', async () => {
+    const result = await step(() =>
+      service().split('t1', [
+        { amount: -1000, category: 'food' },
+        { amount: -250, category: 'travel' },
+      ]),
+    );
+    expect('batch' in result).toBe(true);
+    expect((await db.getTransaction('t1'))?.is_parent).toBeTruthy();
+
+    await undo();
+    expect((await db.getTransaction('t1'))?.is_parent).toBeFalsy();
+    expect(decided()).toEqual([]);
+    expect((await service().queue()).items.map(item => item.id).sort()).toEqual(
+      ['t1', 't2', 't3'],
+    );
   });
 });

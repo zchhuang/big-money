@@ -5,6 +5,7 @@ import { aqlQuery } from '#server/aql';
 import * as db from '#server/db';
 import { runMutator } from '#server/mutators';
 import { batchUpdateTransactions } from '#server/transactions';
+import { appendUndoAction } from '#server/undo';
 import { createCategorizationReview } from '#shared/categorization/review';
 import { sha256Hex } from '#shared/categorization/sha256';
 import type {
@@ -25,6 +26,8 @@ import type {
 
 import { isAutomaticOn, recordRun, undoAutomatic } from './automatic';
 import type { AppliedKind, AppliedReason } from './automatic';
+import { recordJournal, restoreJournal } from './journal-undo';
+import type { JournalRecord } from './journal-undo';
 import { createAppReviewLedger } from './ledger';
 import type { AppReviewTransaction } from './ledger';
 import { createOwnerRules } from './owner-rules';
@@ -181,7 +184,38 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
       ...ids,
     ]);
     const engine = createCategorizationReview(ledger, persistence);
-    return { engine, ledger, persistence, scope };
+    return { engine, ledger, persistence, scope, budgetDir };
+  }
+
+  /**
+   * Makes the app's undo and redo take what the journal holds about these
+   * transactions back and forth with their categories, so a choice undone
+   * is not still counted, and a suggestion dismissed comes back. Only for
+   * the budget and person it was recorded for.
+   */
+  function followAppUndo(
+    where: { budgetDir: string; scope: string },
+    ids: ReadonlySet<string>,
+    before: JournalRecord,
+    after: JournalRecord,
+  ) {
+    const put = (record: JournalRecord) =>
+      serialize(async () => {
+        const current = await location();
+        if (
+          current.scope !== where.scope ||
+          current.budgetDir !== where.budgetDir
+        ) {
+          return;
+        }
+        const persistence = await openAppReviewState(
+          current.budgetDir,
+          current.scope,
+        );
+        restoreJournal(persistence.state, ids, record);
+        await persistence.save();
+      });
+    appendUndoAction({ undo: () => put(before), redo: () => put(after) });
   }
 
   async function groupedTransaction(id: string) {
@@ -603,7 +637,10 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
       { seen = false } = {},
     ): Promise<ReviewBatchResult> {
       return serialize(async () => {
-        const { engine, persistence } = await open(items.map(item => item.id));
+        const opened = await open(items.map(item => item.id));
+        const { engine, persistence } = opened;
+        const ids = new Set(items.map(item => item.id));
+        const before = recordJournal(persistence.state, ids);
         const batch = uuidv4();
         if (!seen) {
           // Suggestions accepted unseen (Categorize, Categorize all) are
@@ -656,6 +693,12 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
           // The transactions are categorized all the same.
           logger.error('Could not save a category for a payee', error);
         }
+        followAppUndo(
+          opened,
+          ids,
+          before,
+          recordJournal(persistence.state, ids),
+        );
         return result;
       });
     },
@@ -666,10 +709,12 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
      */
     applySuggestions(ids: string[]): Promise<{ count: number; left: number }> {
       return serialize(async () => {
-        const { engine } = await open(ids);
+        const opened = await open(ids);
+        const { engine, persistence } = opened;
         await engine.recover();
         await suggestCorrections(engine);
         const wanted = new Set(ids);
+        const before = recordJournal(persistence.state, wanted);
         const waiting = (await engine.queue()).filter(t => wanted.has(t.id));
         const batch = uuidv4();
         await recordApplied(
@@ -688,6 +733,12 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
           count++;
         }
         const left = waiting.length - count;
+        followAppUndo(
+          opened,
+          wanted,
+          before,
+          recordJournal(persistence.state, wanted),
+        );
         ai?.report?.({
           step: 'applied',
           trigger: 'chosen',
@@ -790,7 +841,10 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
 
     reject(items: ReviewShown[]) {
       return serialize(async () => {
-        const { engine } = await open();
+        const opened = await open();
+        const { engine, persistence } = opened;
+        const ids = new Set(items.map(item => item.id));
+        const before = recordJournal(persistence.state, ids);
         const failed: { id: string; error: ReviewErrorCode }[] = [];
         for (const { id, shown } of items) {
           try {
@@ -799,6 +853,12 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
             failed.push({ id, error: reviewErrorCode(error) });
           }
         }
+        followAppUndo(
+          opened,
+          ids,
+          before,
+          recordJournal(persistence.state, ids),
+        );
         return { failed };
       });
     },
@@ -850,7 +910,8 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
       lines: ReviewSplitLine[],
     ): Promise<ReviewBatchResult | { error: ReviewErrorCode }> {
       return serialize(async () => {
-        const { engine, ledger, persistence } = await open();
+        const opened = await open();
+        const { engine, ledger, persistence } = opened;
         const target = (await ledger.transactions()).find(t => t.id === id);
         const categories = await ledger.categories();
         if (!target?.eligible || target.parentId) {
@@ -876,6 +937,8 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
         const existing = transactions.find(t => t.id === id);
         if (!existing) return { error: 'not-eligible' };
         const childIds = lines.map(() => uuidv4());
+        const ids = new Set([id, ...childIds]);
+        const before = recordJournal(persistence.state, ids);
         const { diff } = updateTransaction(transactions, {
           ...existing,
           // Parts start uncategorized; each category below is a journaled
@@ -923,6 +986,12 @@ export function createReviewService({ location, ai }: ReviewServiceDeps) {
           if (children) await joinSplit(id, children);
           return { error: result.failed[0].error };
         }
+        followAppUndo(
+          opened,
+          ids,
+          before,
+          recordJournal(persistence.state, ids),
+        );
         return result;
       });
     },

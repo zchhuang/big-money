@@ -3,7 +3,7 @@ import { app as budgetApp } from './budget/app';
 import * as db from './db';
 import { loadMappings } from './db/mappings';
 import { runMutator } from './mutators';
-import { redo, undo } from './undo';
+import { appendUndoAction, clearUndo, redo, undo, withUndo } from './undo';
 
 const month = '2017-01';
 let food: string;
@@ -45,5 +45,57 @@ describe('undo and redo', () => {
     // Undo still reaches what came before
     await undo();
     expect(budgeted()).toBe(0);
+  });
+});
+
+describe('work outside the tables', () => {
+  it('runs with its step, after the messages on undo and redo', async () => {
+    const log: string[] = [];
+    clearUndo();
+    await runMutator(() =>
+      withUndo(async () => {
+        await setBudget(500);
+        appendUndoAction({
+          undo: async () => void log.push(`undo at ${budgeted()}`),
+          redo: async () => void log.push(`redo at ${budgeted()}`),
+        });
+      }),
+    );
+    await undo();
+    await redo();
+    expect(log).toEqual(['undo at 0', 'redo at 500']);
+  });
+
+  it('is a step of its own when the change wrote nothing', async () => {
+    const log: string[] = [];
+    clearUndo();
+    await setBudget(500);
+    await runMutator(() =>
+      withUndo(async () => {
+        appendUndoAction({
+          undo: async () => void log.push('undo'),
+          redo: async () => void log.push('redo'),
+        });
+      }),
+    );
+    await undo();
+    expect(log).toEqual(['undo']);
+    // The budgeted amount is the step before, still there.
+    expect(budgeted()).toBe(500);
+    await redo();
+    expect(log).toEqual(['undo', 'redo']);
+  });
+
+  it('is left out when nothing is recording', async () => {
+    const log: string[] = [];
+    clearUndo();
+    await runMutator(async () =>
+      appendUndoAction({
+        undo: async () => void log.push('undo'),
+        redo: async () => void log.push('redo'),
+      }),
+    );
+    await undo();
+    expect(log).toEqual([]);
   });
 });
