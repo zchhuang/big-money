@@ -81,6 +81,15 @@ test.describe('Owed to me', () => {
     await expect(sam).toContainText('their share of 60.00');
     await sam.getByRole('button', { name: /^Paid back/ }).click();
     await expect(page.getByText('Nobody owes you anything')).toBeVisible();
+    // The message's Undo brings it back
+    await page
+      .getByRole('alert')
+      .filter({ hasText: 'Marked as paid back.' })
+      .getByRole('button', { name: 'Undo' })
+      .click();
+    await expect(sam).toContainText('30.00');
+    await sam.getByRole('button', { name: /^Paid back/ }).click();
+    await expect(page.getByText('Nobody owes you anything')).toBeVisible();
     await page.getByRole('button', { name: 'Paid back (1)' }).click();
     await expect(page.getByTestId('money-owed-row')).toContainText('paid back');
 

@@ -17,7 +17,7 @@ test.describe('Undo', () => {
     await page?.close();
   });
 
-  test('takes back a budgeted amount with one press', async () => {
+  test('takes back a budgeted amount with one press, and redoes it', async () => {
     const cell = page
       .getByTestId('budget-table')
       .getByTestId('row')
@@ -40,6 +40,12 @@ test.describe('Undo', () => {
     await expect(page.getByTestId('budget-table').locator('input')).toHaveCount(
       0,
     );
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(cell).toHaveText(before);
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await expect(cell).toHaveText('4,321.00');
+    // Undo is taken at most once in 100ms (`#undo`): a person is slower.
+    await page.waitForTimeout(150);
     await page.keyboard.press('ControlOrMeta+z');
     await expect(cell).toHaveText(before);
   });
