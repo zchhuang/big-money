@@ -107,6 +107,7 @@ describe('the desktop top bar', () => {
       'Portfolio',
       'Review',
       'Schedules',
+      'Owed to me',
       'Alerts',
       'Payees',
       'Tags',

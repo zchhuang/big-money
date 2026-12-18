@@ -29,6 +29,7 @@ import { app as forecastApp } from './forecast/app';
 import { app as formulasApp } from './formulas/app';
 import { app as inferenceApp } from './inference/app';
 import { app } from './main-app';
+import { app as moneyOwedApp } from './money-owed/app';
 import { mutator, runHandler } from './mutators';
 import { app as notesApp } from './notes/app';
 import { app as payeesApp } from './payees/app';
@@ -156,6 +157,7 @@ app.combine(
   serverBackupsApp,
   inferenceApp,
   categorizationApp,
+  moneyOwedApp,
 );
 
 export function getDefaultDocumentDir() {

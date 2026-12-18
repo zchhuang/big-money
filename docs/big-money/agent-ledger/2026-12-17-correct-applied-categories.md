@@ -21,7 +21,7 @@
     run, and keys (j/k, Enter/c, a, d). The category menu gives focus back to
     the list it was opened from.
   - Docs: CATEGORIZATION.md (Categorized for You), DESIGN.md (Review Queue),
-    ARCHITECTURE_LEDGER L059, release note.
+    ARCHITECTURE_LEDGER L062, release note.
 - **Checks:** `vitest --run src/server/categorization src/shared/categorization`
   in core (99 passed, before the last UI change); `vitest --run
   src/components/review` in web (111 passed); `yarn typecheck`, `yarn lint:fix`

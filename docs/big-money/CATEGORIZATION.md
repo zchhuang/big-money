@@ -107,7 +107,7 @@ does to each transaction bank sync adds, right after the sync and with no press
 ### Categorized for You
 
 Above the queue, folded to its count, Review lists every category applied
-without anyone seeing it in the last 30 days, on every device (L044, L059):
+without anyone seeing it in the last 30 days, on every device (L044, L062):
 after a bank sync (above), by **Categorize** or **Categorize all** (in Review or
 Accounts), and by a saved category as a bank transaction arrived. It is listed a
 run at a time, and each row says why: "suggested by AI (model)", "from your

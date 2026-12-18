@@ -610,6 +610,18 @@ export type Modal =
       };
     }
   | {
+      name: 'money-owed';
+      options: {
+        transactionId: string;
+        /** The transaction's own amount, in cents. */
+        transactionAmount: number;
+        /** The payee's id. */
+        payee?: string | null;
+        /** The payee's name, when it is known already. */
+        payeeName?: string | null;
+      };
+    }
+  | {
       name: 'confirm-delete';
       options: {
         message: string;
