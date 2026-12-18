@@ -30,6 +30,7 @@ function staleness(
   collections: readonly AccountCollection[],
   currencyCode: string,
   now: Date,
+  isEstimateOnly: boolean,
 ): PortfolioStale | null {
   const collection = collections.find(
     c =>
@@ -44,8 +45,28 @@ function staleness(
     now.toISOString().slice(0, 10),
     currencyCode,
   );
+  // A private company's shares have no market close: their price is an
+  // estimate with its own date, never an old close.
+  if (isEstimateOnly) return null;
   const pricedOn = priceAsOf ?? snapshot.confirmedAt.slice(0, 10);
   return pricedOn < lastClose ? { reason: 'price-old', lastSeenAt } : null;
+}
+
+/** The subtype a source gives a private company's shares (equity by hand). */
+export const PRIVATE_COMPANY_SUBTYPE = 'private company';
+
+function isPrivateOnly(
+  snapshot: HoldingSnapshot,
+  securities: ReadonlyMap<string, Security>,
+) {
+  return (
+    snapshot.positions.length > 0 &&
+    snapshot.positions.every(
+      position =>
+        securities.get(position.securityId)?.subtype ===
+        PRIVATE_COMPANY_SUBTYPE,
+    )
+  );
 }
 
 /** One account's summary, and its valuation when it has holdings. */
@@ -109,6 +130,7 @@ export function summarizeAccount(
         collections,
         account.currency.code,
         now,
+        isPrivateOnly(snapshot, securities),
       ),
       reconciliation: reconcileValue(
         {

@@ -1878,6 +1878,42 @@ W3). Amends L046, which left existing payees alone.
   Linking a Venmo payment as the repayment waits until Venmo is connected; W2.2's
   "Pays back…" matching is a separate thing and does not settle these.
 
+### L061 — Equity entered by hand is a source of its own, sealed on the server
+
+- **Decision (2026-12-17, the owner's, [plan](../../plans/carta-equity.md)):**
+  stock in a private company (a plan at Carta: options, RSUs, shares owned) is
+  entered by hand on the Equity page under Accounts. The server turns it into a
+  `SourceBatch` of the `manual-equity` provider and ingests it like any source,
+  so the company is an investment account with holdings, in Portfolio, value
+  history and Wealth like a brokerage account.
+- **What counts:** vested shares at the owner's price per share; options less
+  their strike, never below zero. Unvested shares are shown beside the total,
+  never in it. The app never values a company: no price, no estimate is ever
+  suggested.
+- **Storage:** `src/equity/` owns three tables in `account.sqlite`
+  (`equity_companies`, `equity_grants`, `equity_documents`), scoped to a
+  financial profile and removed with it. Every payload, and every document's
+  name and bytes, is sealed with the vault key (`PLAID_ENCRYPTION_KEY`), its
+  context bound to the profile and row. They are in whole-server backups and
+  never in the budget file or the log.
+- **Documents:** a grant keeps up to 10 files of at most 10 MB, PDF, PNG or
+  JPEG, checked by their first bytes. They are kept and given back, never read:
+  no model or other service sees them.
+- **Versions:** a batch's version is the company's revision × 1,000,000 plus
+  the UTC day, so a new vest day is a new version without a job. The server
+  refreshes equity whenever a profile's financial store is opened and skips a
+  company whose version it already ingested.
+- **Staleness:** holdings whose securities all have the subtype
+  `private company` are never marked as an old price; the estimate's date is
+  shown instead. The rule is generic (`financial/portfolio/overview.ts`), not
+  equity's.
+- **Budget:** a company added on the Equity page goes into the open budget at
+  once, off budget, through `financial-account-map-new` with `onlyUndecided`
+  (the person made it here, so L055's automatic add is not waited for). In
+  another budget the page says it is not there, with a button to add it.
+- **Consequence:** removing a company deletes its grants and documents and
+  leaves its account holding nothing, as a removed bank account does.
+
 ### L062 — Every category applied unseen is listed, with why
 
 **Status:** implemented on `claude/correct-applied-categories` (2026-12-17, W3).

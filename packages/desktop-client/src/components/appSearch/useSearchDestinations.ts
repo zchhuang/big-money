@@ -111,6 +111,17 @@ export function useSearchDestinations(): SearchDestinations {
       Icon: details.wealth.Icon,
     },
     {
+      id: 'equity',
+      name: t('Equity'),
+      keywords: words(
+        t(
+          'carta, stock options, rsu, shares, grants, vesting, private company, startup equity',
+        ),
+      ),
+      path: '/accounts/equity',
+      Icon: details.accounts.Icon,
+    },
+    {
       id: 'budget-table',
       name: t('Budget table'),
       keywords: words(

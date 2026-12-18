@@ -123,6 +123,10 @@ const MOUNTS: [string, unknown?][] = [
   ['/financial'],
   ['/alerts'],
   ['/inference'],
+  // Closed to read keys: the overview refreshes what it shows, and readers
+  // see equity's value through /financial/portfolio. Documents stay the
+  // owner's.
+  ['/equity'],
 ];
 
 function stackOf(mounted: unknown) {
@@ -348,6 +352,9 @@ describe('what a read key opens', () => {
       'POST /financial/accounts/some-id/map',
       'PATCH /inference/settings',
       'POST /backups/key',
+      'POST /equity/overview',
+      'POST /equity/documents/get',
+      'POST /equity/companies/save',
     ]) {
       expect(routes).toContain(known);
     }
