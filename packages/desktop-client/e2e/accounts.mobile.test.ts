@@ -139,6 +139,12 @@ test.describe('Mobile Accounts', () => {
 
     await accountPage.createReconciliationTransaction();
     await expect(accountPage.reconcilingBannerAllReconciled).toBeVisible();
+    // The new transaction needs a category: Review counts it a moment later.
+    await expect(
+      page
+        .getByRole('navigation', { name: 'Accounts views' })
+        .getByRole('link', { name: /^To review/ }),
+    ).toContainText('1');
     await expect(page).toMatchThemeScreenshots();
 
     await expect(accountPage.transactions.first()).toContainText('+10.00');
