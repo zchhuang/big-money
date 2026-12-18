@@ -98,7 +98,12 @@ function _runMutator<T extends () => Promise<unknown>>(
 export const runMutator = sequential(_runMutator) as typeof _runMutator;
 
 export function withMutatorContext<T>(
-  context: { undoListening: boolean; undoTag?: unknown },
+  context: {
+    undoListening: boolean;
+    undoTag?: unknown;
+    /** Undo or redo is writing: it is on the stack already. */
+    applyingUndo?: boolean;
+  },
   func: () => Promise<T>,
 ): Promise<T> {
   if (currentContext == null && !globalMutationsEnabled) {

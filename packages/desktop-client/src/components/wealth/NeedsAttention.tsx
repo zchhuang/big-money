@@ -21,6 +21,7 @@ import { useFormat } from '#hooks/useFormat';
 import { useLocale } from '#hooks/useLocale';
 
 import { wealthQueries } from './queries';
+import { isEstimated, UpdateValueButton } from './UpdateValueButton';
 import { needsAction, withMinus } from './wealthLabels';
 import { WealthPanel } from './WealthPanel';
 
@@ -175,7 +176,7 @@ export function NeedsAttention({
       account.isLinked !== false ||
       account.continuedBy !== null ||
       account.closed ||
-      account.class !== 'other' ||
+      !isEstimated(account) ||
       account.lastChangedOn === null ||
       account.lastChangedOn > oldest
     ) {
@@ -187,11 +188,7 @@ export function NeedsAttention({
         name: account.name,
         date: monthUtils.format(account.lastChangedOn, 'MMM d', locale),
       }),
-      action: (
-        <Link variant="internal" to={`/accounts/${account.id}`}>
-          <Trans>Update</Trans>
-        </Link>
-      ),
+      action: <UpdateValueButton account={account} variant="link" />,
     });
   }
 

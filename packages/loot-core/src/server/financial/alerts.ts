@@ -87,8 +87,23 @@ export async function addAlertChannel({
 }) {
   return alerts<{ channel: AlertChannel; secret: AlertChannelSecret }>(
     (url, headers) =>
-      post(`${url}/channels`, { target, label, appUrl }, headers),
+      post(
+        `${url}/channels`,
+        { target, label, appUrl: openingUrl(appUrl, url) },
+        headers,
+      ),
   );
+}
+
+/**
+ * Where a tap on a push opens Big Money. The Mac and iPhone apps live at an
+ * address of their own (`app://`, `capacitor://`) that a phone cannot open,
+ * so a push from them opens the server, which serves the web app.
+ */
+function openingUrl(appUrl: string, alertsUrl: string): string {
+  return /^https?:\/\//.test(appUrl)
+    ? appUrl
+    : alertsUrl.replace(/\/alerts\/?$/, '');
 }
 
 /** A new AES key; the old one stops working until a test push succeeds. */

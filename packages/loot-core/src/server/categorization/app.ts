@@ -148,7 +148,13 @@ app.method('categorization-ask-ai', askAi);
 app.method('categorization-arrivals', categorizeArrivals);
 app.method('categorization-automatic', getAutomatic);
 app.method('categorization-automatic-undo', mutator(undoable(undoAutomatic)));
-app.method('categorization-automatic-confirm', mutator(confirmAutomatic));
+// Looks right only takes rows off a list: the app's undo can put them back.
+app.method(
+  'categorization-automatic-confirm',
+  mutator(undoable(confirmAutomatic)),
+);
+// Not undoable: Change is a queue choice, kept in Review's own journal on this
+// device, which the app's undo cannot reach.
 app.method('categorization-automatic-change', mutator(changeAutomatic));
 // For pages whose Undo is the app's own, such as an account: Review's reaches
 // only what Review did.

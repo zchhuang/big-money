@@ -2,7 +2,12 @@ import * as monthUtils from '#shared/months';
 import type { AccountEntity, FinancialAccountEntity } from '#types/models';
 
 /** The groups of the balance sheet, assets first. */
-export const ASSET_CLASSES = ['cash', 'investment', 'other'] as const;
+export const ASSET_CLASSES = [
+  'cash',
+  'investment',
+  'property',
+  'other',
+] as const;
 export const LIABILITY_CLASSES = ['card', 'loan'] as const;
 export const WEALTH_CLASSES = [...ASSET_CLASSES, ...LIABILITY_CLASSES] as const;
 export type WealthClass = (typeof WEALTH_CLASSES)[number];
@@ -101,13 +106,17 @@ const INVESTMENT_NAMES = [
   /\b(?:IRA|HSA)\b/,
 ];
 const BANK_NAMES = /\b(?:checking|savings)\b/i;
+// Property is off budget, so only an off-budget account's name counts.
+const PROPERTY_NAMES =
+  /\b(?:house|home|condo|apartment|townhouse|property|real estate|land|rental)\b/i;
 
 /**
  * Where an account goes. The bank says what a connected account is. For one
  * kept by hand, the person's choice, else a guess from what the budget knows:
  * a name that says it is an investment and not checking or savings, whether it is on budget, and whether
  * it started out owed, as a loan from a 401(k) does. A checking account that
- * is overdrawn today started with money, so it stays cash.
+ * is overdrawn today started with money, so it stays cash. Off budget, a name
+ * such as house, condo or land says it is property.
  */
 export function classifyAccount({
   linkedTypes,
@@ -131,8 +140,11 @@ export function classifyAccount({
   ) {
     return 'investment';
   }
-  if (isOffBudget) return startedOwed ? 'loan' : 'other';
-  return startedOwed ? 'card' : 'cash';
+  if (startedOwed) return isOffBudget ? 'loan' : 'card';
+  if (!isOffBudget) return 'cash';
+  return !BANK_NAMES.test(name) && PROPERTY_NAMES.test(name)
+    ? 'property'
+    : 'other';
 }
 
 /**

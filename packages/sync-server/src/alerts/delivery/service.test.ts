@@ -906,6 +906,26 @@ describe('phone delivery', () => {
     ).toBe('pending');
   });
 
+  it('takes a push URL pasted with invisible characters and line breaks', async () => {
+    for (const [target, deviceKey] of [
+      [`​${FAKE}/DEVICEZ1​`, 'DEVICEZ1'],
+      [`${FAKE}/DEVI­CEZ2﻿`, 'DEVICEZ2'],
+      [`${FAKE}/\nDEVICEZ3 ⁠/title`, 'DEVICEZ3'],
+      ['​DEVICEZ4 ', 'DEVICEZ4'],
+    ]) {
+      const made = delivery().create('user-a', { target, appUrl: APP });
+      bark.devices.set(deviceKey, {
+        key: made.secret.key,
+        iv: made.secret.iv,
+      });
+      bark.received = [];
+      await delivery().test('user-a', made.channel.id);
+      expect(bark.received.map(push => push.raw.device_key)).toEqual([
+        deviceKey,
+      ]);
+    }
+  });
+
   it("stops a person's own Bark server once they no longer own the server", async () => {
     ownServer('user-a');
     const made = delivery().create('user-a', {

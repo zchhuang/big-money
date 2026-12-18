@@ -21,6 +21,7 @@ import { ChangeFigure } from './ChangeFigure';
 import { ClassPicker } from './ClassPicker';
 import { TotalFigure } from './TotalFigure';
 import { UnknownCount } from './UnknownCount';
+import { isEstimated, UpdateValueButton } from './UpdateValueButton';
 import { accountFreshness, classLabel } from './wealthLabels';
 
 const tableClass = css({
@@ -170,6 +171,9 @@ export function BalanceSheet({
                         </Link>
                         {account.isLinked === false && (
                           <ClassPicker account={account} />
+                        )}
+                        {isEstimated(account) && (
+                          <UpdateValueButton account={account} />
                         )}
                         {freshness && (
                           <span

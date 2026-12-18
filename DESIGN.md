@@ -206,7 +206,7 @@ the same role. Tokens: `theme.chartSeries1` to `theme.chartSeries6`.
 | ----- | ----- | --------- | --------- | ------------ |
 | 1     | Sky   | `#8fb8e8` | `#8aa6c4` | Cash         |
 | 2     | Steel | `#5e86b8` | `#5e7da0` | Investments  |
-| 3     | Teal  | `#3fa7a3` | `#4f9a94` | (not used)   |
+| 3     | Teal  | `#3fa7a3` | `#4f9a94` | Property     |
 | 4     | Rose  | `#c9829b` | `#b88497` | Loans        |
 | 5     | Lilac | `#9c8fd0` | `#9387b8` | Credit cards |
 | 6     | Slate | `#8792a2` | `#8a8478` | Other        |
@@ -427,7 +427,11 @@ home.
   accounts. A connected account shows its age, or its failure in Outflow; one
   kept by hand says so, and that label chooses its class. Until then a name such
   as 401k, IRA or brokerage puts it under Investments, unless it also says
-  checking or savings.
+  checking or savings, and an off-budget house, condo, land or rental goes
+  under Property (L063). A property or other asset kept by hand has a Bare
+  "Update" after its label: the Update value dialog takes the estimate and its
+  day and, for property, what was paid and when, and shows the gain since in
+  the money colors.
 - **Unknown:** a balance the app does not know reads "unknown", never zero. A
   total that leaves an account out shows the count beside the figure, the
   headline included, and a note names it. When the server cannot be read, an
