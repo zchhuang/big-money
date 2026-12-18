@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { cmpSemanticVersion, computeClientVersion } from './versions';
+import {
+  cmpSemanticVersion,
+  computeClientVersion,
+  isNewerRelease,
+} from './versions';
 
 describe('cmpSemanticVersion', () => {
   it('compares major, minor and patch numerically', () => {
@@ -69,5 +73,28 @@ describe('computeClientVersion', () => {
     });
     expect(cmpSemanticVersion(withCommit, '26.9.0')).toBe(0);
     expect(cmpSemanticVersion(withCommit, '26.10.0')).toBeLessThan(0);
+  });
+});
+
+describe('isNewerRelease', () => {
+  it('reports a later Big Money release as newer', () => {
+    expect(isNewerRelease('1.10.0', 'v1.11.0')).toBe(true);
+    expect(isNewerRelease('1.10.0', 'v1.10.1')).toBe(true);
+    expect(isNewerRelease('1.10.0+e18c8ad', 'v1.11.0')).toBe(true);
+  });
+
+  it('does not report the same or an older Big Money release', () => {
+    expect(isNewerRelease('1.10.0', 'v1.10.0')).toBe(false);
+    expect(isNewerRelease('1.11.0', 'v1.10.0')).toBe(false);
+  });
+
+  it("never reports Actual's year.month releases as newer than Big Money", () => {
+    expect(isNewerRelease('1.10.0', 'v26.11.0')).toBe(false);
+    expect(isNewerRelease('1.10.0', 'v27.1.0')).toBe(false);
+  });
+
+  it('ignores an unknown or malformed latest version', () => {
+    expect(isNewerRelease('1.10.0', 'unknown')).toBe(false);
+    expect(isNewerRelease('1.10.0', 'big-money-base-v26.11.0')).toBe(false);
   });
 });

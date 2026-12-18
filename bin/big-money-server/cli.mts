@@ -272,6 +272,16 @@ async function nightly(setting: string | undefined, time = '04:00') {
   }
 }
 
+/** Big Money's own version (1.x), as the running release's package says. */
+function bigMoneyVersion(release: string | null) {
+  try {
+    const file = path.join(release ?? '', 'package.json');
+    return String(JSON.parse(readFileSync(file, 'utf8')).version);
+  } catch {
+    return 'unknown';
+  }
+}
+
 async function status() {
   const port = readPort();
   const { releases } = openReleases();
@@ -281,7 +291,9 @@ async function status() {
       ? `Server:   running at http://localhost:${port}`
       : `Server:   NOT answering. See ${logFile}`,
   );
-  console.log(`Version:  ${running?.slice(0, 9)}`);
+  console.log(
+    `Version:  ${bigMoneyVersion(releases.currentRelease())} (${running?.slice(0, 9)})`,
+  );
   try {
     const latest = releases.resolveCommit('main');
     console.log(

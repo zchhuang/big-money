@@ -1,11 +1,10 @@
 # AGENTS.md — Guide for AI Agents Working on Big Money
 
 **Big Money** is a personal-finance fork of
-[Actual Budget](https://github.com/actualbudget/actual) (stable `v26.11.0`), a
-local-first budgeting tool in TypeScript and React. The fork keeps Actual's
-budgeting engine, storage, and sync, and adds bank connectors, a canonical
+[Actual Budget](https://github.com/actualbudget/actual) (based on `v26.11.0`):
+Actual's budgeting engine, storage, and sync, plus bank connectors, a canonical
 financial data model, categorization review, recurring-activity discovery, and
-its own visual identity. It is a Yarn 4 monorepo.
+its own visual identity and version line, from 1.10.0. A Yarn 4 monorepo.
 
 This file holds only what applies everywhere; keep it under 200 lines. Package
 rules go in that package's own `AGENTS.md`, which loads when you work there, new
@@ -20,6 +19,7 @@ procedures in a skill, and product or architecture detail in `docs/big-money/`.
 | What previous agents changed and verified            | [docs/big-money/agent-ledger/](docs/big-money/agent-ledger/README.md)          |
 | Plaid setup, flows, and limitations                  | [docs/big-money/PLAID.md](docs/big-money/PLAID.md)                             |
 | Canonical financial model and ledger projection      | [docs/big-money/FINANCIAL_DATA.md](docs/big-money/FINANCIAL_DATA.md)           |
+| Versions, bumping, and cutting a release             | [docs/big-money/RELEASES.md](docs/big-money/RELEASES.md)                       |
 | The owner's real server: updates, undo, test server  | [docs/big-money/SERVER.md](docs/big-money/SERVER.md)                           |
 | "X isn't working" in the app: read the log first     | [docs/big-money/LOGS.md](docs/big-money/LOGS.md)                               |
 | `actual categorize`; any AI model (`INFERENCE.md`)   | [docs/big-money/CATEGORIZATION.md](docs/big-money/CATEGORIZATION.md)           |
