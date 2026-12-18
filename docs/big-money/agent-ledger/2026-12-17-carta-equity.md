@@ -6,7 +6,7 @@
 - **Owner's choices:** all grant kinds (options with a strike, RSUs, shares
   owned); net worth counts vested shares, options less their strike (never
   below zero); documents are kept only, never read; approach A, a manual
-  source through the financial module (L060).
+  source through the financial module (L061).
 - **Server:** `packages/sync-server/src/equity/` (vesting, schema and
   migration `1798650000000-equity`, repository sealed with the vault key,
   source batch, service, router at `/equity`), refreshed when a profile's

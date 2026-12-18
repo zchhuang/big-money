@@ -166,6 +166,7 @@
     "#budgetfiles/*": "./src/budgetfiles/*.ts",
     "#financial/*": "./src/financial/*.ts",
     "#modals/*": "./src/modals/*.ts",
+    "#money-owed/*": "./src/money-owed/*.ts",
     "#news/*": "./src/news/*.ts",
     "#notifications/*": "./src/notifications/*.ts",
     "#payees/*": "./src/payees/*.ts",

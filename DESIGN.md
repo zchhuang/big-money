@@ -481,7 +481,8 @@ Layout B, decided by the owner on 2026-12-15 (W9.1).
   An account with transactions in Review says "2 to review" in Bullion under
   its balance.
 - **Filters:** a row of outlined buttons over the table: Account, Date,
-  Category, Amount, "Needs category" and "To review" with their counts, More
+  Category, Amount, "Needs category", "To review" and "Owed to me" with their
+  counts, More
   filters (every other field and the saved ones), then the search. A set one
   has a Bullion border, says what it is set to and has its own ×. Counts follow
   the other filters. Filters without a button, "all" or "any", and "Clear all
@@ -688,7 +689,7 @@ with its full detail, under a short summary. `components/portfolio/`.
 
 ### Equity
 
-Private-company stock entered by hand (L060), under Accounts as "Equity".
+Private-company stock entered by hand (L061), under Accounts as "Equity".
 `components/equity/`. It follows Portfolio's language.
 
 - **Companies** are tabs. Under the name, the price per share with where it
@@ -730,6 +731,25 @@ line in place, in Chalk; a refused account is in Outflow with the reason.
 An account the app adds by itself is announced in a notification that stays
 until closed, with "Take it back" and a link to Connections. No question comes
 first, and an account kept out on purpose is not named on the row again.
+
+### Owed to Me
+
+Money someone owes the owner back for a transaction, for their tracking only
+(owner's decision, 2026-12-17, L060). Nothing is in Bullion: it waits on another
+person, not on the owner.
+
+- **Marking:** right-click a transaction on desktop, "Owed to me…"; on a phone,
+  the "Owed to me" field on the transaction's page. A dialog asks who, how much
+  ("All" or "Half" fill it), and how they pay back (Venmo to start). Once
+  marked it also has "Paid back so far" and a "Not owed" button.
+- **On the row:** in Chalk Dim words beside "pending", like it: "Sam owes
+  30.00", then "Sam paid back".
+- **`/owed`** (`components/money-owed/`), in "…" and app search, one `reading`
+  column: "Still owed to you" and the total, then a panel per person with what
+  they owe on its heading and a row per transaction (date, payee, account,
+  "their share of 60.00" or "10.00 of 30.00 paid back via Venmo", what is left,
+  Normal "Paid back", Bare "Edit"). What was paid back is folded under
+  "Paid back (n)". On a phone each row is two lines with the buttons under them.
 
 ### Signature Component: The Review Queue
 

@@ -48,6 +48,7 @@ import { MobileDashboardNavTabs } from './mobile/MobileDashboardNavTabs';
 import { MobileNavTabs } from './mobile/MobileNavTabs';
 import { MorePage } from './mobile/MorePage';
 import { TransactionEdit } from './mobile/transactions/TransactionEdit';
+import { MoneyOwedPage } from './money-owed/MoneyOwedPage';
 import { NotificationsPage } from './news/NotificationsPage';
 import { Notifications } from './Notifications';
 import { MobilePageHeaderProvider, MobilePageHeaderSlot } from './Page';
@@ -395,6 +396,18 @@ export function FinancesApp() {
                         />
 
                         <Route
+                          path="/owed"
+                          element={
+                            <ErrorBoundary
+                              FallbackComponent={FeatureErrorFallback}
+                              resetKeys={[location.pathname]}
+                            >
+                              <MoneyOwedPage />
+                            </ErrorBoundary>
+                          }
+                        />
+
+                        <Route
                           path="/schedules"
                           element={
                             <SidebarMenuRoute
@@ -734,6 +747,7 @@ export function FinancesApp() {
                       />
                       <Route path="/schedules" element={<MobileNavTabs />} />
                       <Route path="/review" element={<MobileNavTabs />} />
+                      <Route path="/owed" element={<MobileNavTabs />} />
                       <Route path="/portfolio/*" element={<MobileNavTabs />} />
                       <Route path="*" element={null} />
                     </Routes>

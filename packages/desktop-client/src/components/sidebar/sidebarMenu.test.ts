@@ -103,6 +103,7 @@ describe('a menu saved before every page could be moved', () => {
       ...added.filter(id => defaults.tabs.includes(id)),
     ]);
     expect(more).toEqual([
+      'owed',
       'tags',
       'rules',
       'connections',

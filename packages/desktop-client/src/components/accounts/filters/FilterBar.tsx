@@ -11,6 +11,7 @@ import type { RuleConditionEntity } from '@actual-app/core/types/models';
 
 import { Search } from '#components/common/Search';
 import { FilterButton } from '#components/filters/FiltersMenu';
+import { useMoneyOwed } from '#money-owed/useMoneyOwed';
 
 import { AccountFilter } from './AccountFilter';
 import { AmountFilter } from './AmountFilter';
@@ -67,7 +68,8 @@ export function FilterBar({
   const { isNarrowWidth } = useResponsive();
   const { filterConditions, filterConditionsOp, check, search } = filters;
   const { quick } = splitConditions(filterConditions, filterConditionsOp);
-  const counts = useCheckCounts(uncheckedQuery, suggestedIds);
+  const { outstanding: owedIds } = useMoneyOwed();
+  const counts = useCheckCounts(uncheckedQuery, suggestedIds, owedIds);
 
   function change(field: QuickField, next: RuleConditionEntity | null) {
     const current = quick[field];
@@ -97,6 +99,7 @@ export function FilterBar({
     <>
       {renderCheck('category', t('Needs category'))}
       {renderCheck('review', t('To review'))}
+      {renderCheck('owed', t('Owed to me'))}
     </>
   );
   const buttons = (

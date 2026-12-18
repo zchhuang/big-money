@@ -2360,7 +2360,7 @@ Known limits:
 
 Private-company stock has no bank connection, so it is entered by hand on the
 Equity page (Accounts → Equity, `/accounts/equity`) and becomes a source like
-any other ([L060](ARCHITECTURE_LEDGER.md)). `packages/sync-server/src/equity/`
+any other ([L061](ARCHITECTURE_LEDGER.md)). `packages/sync-server/src/equity/`
 holds it; `financial/` knows nothing of it.
 
 - **Company:** a name and, when the owner has one, a price per share with
