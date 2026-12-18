@@ -46,8 +46,8 @@ import {
 import { closeBudget } from '#budgetfiles/budgetfilesSlice';
 import { BudgetTabs } from '#components/budget/BudgetTabs';
 import { prewarmMonth } from '#components/budget/util';
-import { FinancialText } from '#components/FinancialText';
 import { MobilePageHeader, Page } from '#components/Page';
+import { PrivateFigure } from '#components/PrivateFigure';
 import { SyncRefresh } from '#components/SyncRefresh';
 import { useCategories } from '#hooks/useCategories';
 import { useFeatureFlag } from '#hooks/useFeatureFlag';
@@ -559,6 +559,7 @@ export function BudgetPage() {
               />
             </Button>
           }
+          privacyToggle
           rightContent={
             !monthUtils.isCurrentMonth(startMonth) && (
               <Button
@@ -690,13 +691,13 @@ function UncategorizedTransactionsBanner(props) {
             <Trans count={transactions.length}>
               You have {{ count: transactions.length }} uncategorized
               transactions (
-              <FinancialText>
+              <PrivateFigure>
                 {
                   {
                     amount: format(totalUncategorizedAmount, 'financial'),
                   } as TransObjectLiteral
                 }
-              </FinancialText>
+              </PrivateFigure>
               )
             </Trans>
           </Text>
@@ -936,13 +937,13 @@ function OverspendingBanner({ month, onBudgetAction, budgetType, ...props }) {
             <Trans count={numberOfOverspentCategories}>
               You have {{ count: numberOfOverspentCategories }} overspent
               categories (
-              <FinancialText>
+              <PrivateFigure>
                 {
                   {
                     amount: format(totalOverspending, 'financial'),
                   } as TransObjectLiteral
                 }
-              </FinancialText>
+              </PrivateFigure>
               )
             </Trans>
           </Text>

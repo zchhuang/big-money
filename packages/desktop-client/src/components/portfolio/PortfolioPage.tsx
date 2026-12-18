@@ -100,7 +100,7 @@ export function PortfolioPage() {
       width="columns"
       header={
         isNarrowWidth ? (
-          <MobilePageHeader title={t('Portfolio')} />
+          <MobilePageHeader title={t('Portfolio')} privacyToggle />
         ) : (
           t('Portfolio')
         )

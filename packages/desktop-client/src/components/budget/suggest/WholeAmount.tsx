@@ -7,7 +7,7 @@ import { useFormat } from '#hooks/useFormat';
 export function WholeAmount({ value }: { value: number }) {
   const format = useFormat();
   return (
-    <PrivacyFilter isOnPhones style={{ display: 'inline' }}>
+    <PrivacyFilter style={{ display: 'inline' }}>
       <FinancialText>
         {withMinus(format(value, 'financial-no-decimals'))}
       </FinancialText>

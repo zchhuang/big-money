@@ -10,6 +10,7 @@ import { isPaidBack, owedLeft } from '@actual-app/core/shared/money-owed';
 import type { MoneyOwedItem } from '@actual-app/core/types/models';
 
 import { FinancialText } from '#components/FinancialText';
+import { PrivacyFilter } from '#components/PrivacyFilter';
 
 type MoneyOwedRowProps = {
   item: MoneyOwedItem;
@@ -43,6 +44,8 @@ export function MoneyOwedRow({
     : '';
 
   let detail: string;
+  // The detail names amounts only when part was paid back or shared.
+  let isDetailMoney = false;
   if (isDone) {
     detail = t('paid back {{date}} {{via}}', {
       date: item.repaid_date ? formatDate(item.repaid_date) : '',
@@ -50,6 +53,7 @@ export function MoneyOwedRow({
       interpolation: { escapeValue: false },
     });
   } else if (item.repaid > 0) {
+    isDetailMoney = true;
     detail = t('{{repaid}} of {{amount}} paid back {{via}}', {
       repaid: format(item.repaid),
       amount: format(item.amount),
@@ -57,6 +61,7 @@ export function MoneyOwedRow({
       interpolation: { escapeValue: false },
     });
   } else if (item.amount !== Math.abs(item.transactionAmount)) {
+    isDetailMoney = true;
     detail = t('their share of {{whole}}', {
       whole: format(Math.abs(item.transactionAmount)),
       interpolation: { escapeValue: false },
@@ -102,16 +107,18 @@ export function MoneyOwedRow({
     </View>
   );
   const figure = (
-    <FinancialText
-      style={{
-        flexShrink: 0,
-        textAlign: 'right',
-        minWidth: 90,
-        color: isDone ? theme.pageTextSubdued : theme.pageText,
-      }}
-    >
-      {format(isDone ? item.amount : owedLeft(item))}
-    </FinancialText>
+    <PrivacyFilter style={{ flexGrow: 0, flexShrink: 0 }}>
+      <FinancialText
+        style={{
+          flexShrink: 0,
+          textAlign: 'right',
+          minWidth: 90,
+          color: isDone ? theme.pageTextSubdued : theme.pageText,
+        }}
+      >
+        {format(isDone ? item.amount : owedLeft(item))}
+      </FinancialText>
+    </PrivacyFilter>
   );
   const where = [formatDate(item.date), item.account].filter(Boolean);
 
@@ -131,9 +138,11 @@ export function MoneyOwedRow({
           </TextOneLine>
           {figure}
         </View>
-        <TextOneLine style={{ color: theme.pageTextSubdued, fontSize: 13 }}>
-          {[...where, detail].join(' · ')}
-        </TextOneLine>
+        <PrivacyFilter activationFilters={[isDetailMoney]}>
+          <TextOneLine style={{ color: theme.pageTextSubdued, fontSize: 13 }}>
+            {[...where, detail].join(' · ')}
+          </TextOneLine>
+        </PrivacyFilter>
         <View style={{ marginTop: spacing.xs }}>{actions}</View>
       </View>
     );
@@ -163,9 +172,11 @@ export function MoneyOwedRow({
       </Text>
       <View style={{ flex: 1, minWidth: 0 }}>
         <TextOneLine style={{ fontWeight: 500 }}>{payee}</TextOneLine>
-        <TextOneLine style={{ color: theme.pageTextSubdued, fontSize: 13 }}>
-          {[item.account, detail].filter(Boolean).join(' · ')}
-        </TextOneLine>
+        <PrivacyFilter activationFilters={[isDetailMoney]}>
+          <TextOneLine style={{ color: theme.pageTextSubdued, fontSize: 13 }}>
+            {[item.account, detail].filter(Boolean).join(' · ')}
+          </TextOneLine>
+        </PrivacyFilter>
       </View>
       {figure}
       {actions}

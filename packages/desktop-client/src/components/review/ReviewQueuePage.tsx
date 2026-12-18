@@ -13,7 +13,7 @@ import type { ReviewQueueItem } from '@actual-app/core/server/categorization/app
 import { format as formatDate } from '@actual-app/core/shared/months';
 
 import { MOBILE_NAV_HEIGHT } from '#components/mobile/MobileNavTabs';
-import { Page } from '#components/Page';
+import { MobilePageHeader, Page } from '#components/Page';
 import { useAccounts } from '#hooks/useAccounts';
 import { useCategories } from '#hooks/useCategories';
 import { useDateFormat } from '#hooks/useDateFormat';
@@ -411,7 +411,16 @@ export function ReviewQueuePage() {
   );
 
   return (
-    <Page width="reading" header={t('Review')}>
+    <Page
+      width="reading"
+      header={
+        isNarrowWidth ? (
+          <MobilePageHeader title={t('Review')} privacyToggle />
+        ) : (
+          t('Review')
+        )
+      }
+    >
       <View
         style={{
           // Grow with the rows; the page scrolls, the queue never squeezes.

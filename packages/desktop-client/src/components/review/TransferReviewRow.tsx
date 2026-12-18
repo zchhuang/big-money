@@ -8,7 +8,7 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { TransferReviewItem } from '@actual-app/core/server/financial-sync/transfers';
 
-import { FinancialText } from '#components/FinancialText';
+import { PrivateFigure } from '#components/PrivateFigure';
 
 import { describeHeldReason } from './transferMessages';
 import { needsDecision } from './transferReviewModel';
@@ -250,7 +250,7 @@ export function TransferReviewRow({
   );
   // The amount moved: a transfer is neither money in nor money out.
   const amount = (
-    <FinancialText
+    <PrivateFigure
       style={{
         ...styles.tnum,
         fontWeight: 500,
@@ -260,7 +260,7 @@ export function TransferReviewRow({
       }}
     >
       {format(moved)}
-    </FinancialText>
+    </PrivateFigure>
   );
 
   return (

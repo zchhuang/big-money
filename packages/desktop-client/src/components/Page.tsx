@@ -8,6 +8,7 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 
+import { MobilePrivacyButton } from './mobile/MobilePrivacyButton';
 import { PageFrame } from './PageFrame';
 import type { PageWidth } from './PageFrame';
 
@@ -47,6 +48,8 @@ type MobilePageHeaderProps = {
   style?: CSSProperties;
   leftContent?: ReactNode;
   rightContent?: ReactNode;
+  /** Ends the right side with the privacy switch: set on the main pages. */
+  privacyToggle?: boolean;
 };
 
 export function MobilePageHeader({
@@ -54,6 +57,7 @@ export function MobilePageHeader({
   style,
   leftContent,
   rightContent,
+  privacyToggle = false,
 }: MobilePageHeaderProps) {
   return (
     <View
@@ -112,6 +116,7 @@ export function MobilePageHeader({
         }}
       >
         {rightContent}
+        {privacyToggle && <MobilePrivacyButton />}
       </View>
     </View>
   );
