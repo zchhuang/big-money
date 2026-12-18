@@ -35,6 +35,37 @@ test.describe('Wealth', () => {
     await expect(page).toMatchThemeScreenshots();
   });
 
+  test('keeps a house under Property at the value the owner gives it', async () => {
+    const assets = wealthPage.side('Assets');
+    const house = wealthPage.row('House Asset');
+    await expect(wealthPage.row('Property')).toBeVisible();
+    await expect(assets.getByRole('rowheader', { name: /^Other/ })).toHaveCount(
+      0,
+    );
+
+    await house
+      .getByRole('button', { name: 'Update the value of House Asset' })
+      .click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Worth about').fill('500000');
+    await dialog.getByLabel('You paid').fill('400000');
+    await dialog.getByLabel('Bought on').fill('2014-06-14');
+    await expect(dialog).toContainText('+100,000.00 (+25%)');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog).toHaveCount(0);
+
+    await expect(house).toContainText('500,000.00');
+    await expect(wealthPage.row('Property')).toContainText('500,000.00');
+
+    // It opens again at the new value, with what was paid.
+    await house
+      .getByRole('button', { name: 'Update the value of House Asset' })
+      .click();
+    await expect(dialog.getByLabel('Worth about')).toHaveValue('500,000.00');
+    await expect(dialog.getByLabel('You paid')).toHaveValue('400,000.00');
+    await expect(dialog.getByLabel('Bought on')).toHaveValue('2014-06-14');
+  });
+
   test('puts the balance sheet beside the chart on a wide window', async () => {
     await page.setViewportSize({ width: 2560, height: 1000 });
     const left = async (locator: Locator) => (await locator.boundingBox())!.x;

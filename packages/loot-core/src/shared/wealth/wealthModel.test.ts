@@ -122,11 +122,52 @@ describe('classifyAccount', () => {
     ['Mirage', 'other'],
     ['Philip Roth Checking', 'other'],
     ['Roth family savings', 'other'],
-    ['Growth fund house', 'other'],
+    ['Growth fund shares', 'other'],
   ])('reads the name %s as %s', (name, expected) => {
     const account = { ...byHand, name, isOffBudget: true, startedOwed: false };
     expect(classifyAccount(account)).toBe(expected);
     expect(classifyAccount({ ...account, chosen: 'cash' })).toBe('cash');
+  });
+  it.each([
+    ['House Asset', 'property'],
+    ['Lake home', 'property'],
+    ['Downtown condo', 'property'],
+    ['Rental property', 'property'],
+    ['Real estate', 'property'],
+    ['Land in Vermont', 'property'],
+    ['Townhouse', 'property'],
+    // Words that only hold the letters, and a bank account.
+    ['Homestead fund', 'other'],
+    ['Landscaping budget', 'other'],
+    ['Home savings', 'other'],
+  ])('reads the off-budget name %s as %s', (name, expected) => {
+    const account = { ...byHand, name, isOffBudget: true, startedOwed: false };
+    expect(classifyAccount(account)).toBe(expected);
+    expect(classifyAccount({ ...account, chosen: 'other' })).toBe('other');
+  });
+  it('keeps a home loan a loan and a house fund on budget cash', () => {
+    const home = { ...byHand, name: 'Home equity line' };
+    expect(
+      classifyAccount({ ...home, isOffBudget: true, startedOwed: true }),
+    ).toBe('loan');
+    expect(
+      classifyAccount({
+        ...home,
+        name: 'House fund',
+        isOffBudget: false,
+        startedOwed: false,
+      }),
+    ).toBe('cash');
+  });
+  it('takes property as a choice', () => {
+    expect(
+      classifyAccount({
+        ...byHand,
+        chosen: 'property',
+        isOffBudget: false,
+        startedOwed: false,
+      }),
+    ).toBe('property');
   });
   it('keeps a loan from a 401(k) a loan', () => {
     expect(
