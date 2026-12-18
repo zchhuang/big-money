@@ -23,7 +23,7 @@ import { undo as appUndo } from '#undo';
 
 import { AutomaticReviewSection } from './AutomaticReviewSection';
 import { FewCategoriesNotice } from './FewCategoriesNotice';
-import { HeldReviewSection } from './HeldReviewSection';
+import { HeldReviewProblem, HeldReviewSection } from './HeldReviewSection';
 import { NewCategorySuggestions } from './NewCategorySuggestions';
 import { PaysBackPicker } from './PaysBackPicker';
 import { isBankRow } from './refundReviewModel';
@@ -44,6 +44,7 @@ import { ReviewQueueRow } from './ReviewQueueRow';
 import { ReviewRowResult } from './ReviewRowResult';
 import { ReviewSplitEditor } from './ReviewSplitEditor';
 import { TransferReviewSection } from './TransferReviewSection';
+import { useHeldReview } from './useHeldReview';
 import { useRefundReview } from './useRefundReview';
 import { useReviewQueue } from './useReviewQueue';
 
@@ -86,6 +87,7 @@ export function ReviewLane({
   const { data: accounts = [] } = useAccounts();
   const review = useReviewQueue();
   const refunds = useRefundReview();
+  const held = useHeldReview();
   const allItems = review.queue?.items;
   const items = useMemo(() => {
     const listed = allItems ?? [];
@@ -479,6 +481,7 @@ export function ReviewLane({
           regionRef={refundRegionRef}
         />
         <HeldReviewSection
+          held={held}
           accountName={accountName}
           formatDate={date => formatDate(date, dateFormat)}
           format={money}
@@ -508,6 +511,7 @@ export function ReviewLane({
         >
           {statusText}
         </Text>
+        <HeldReviewProblem held={held} isNarrow={isNarrow} />
         {items.length > 0 && (
           <ReviewAiNotice
             stopped={review.aiStopped}

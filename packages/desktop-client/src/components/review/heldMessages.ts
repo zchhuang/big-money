@@ -292,10 +292,8 @@ export function describeHeldProblem(t: TFunction, error: string) {
       'Could not read what bank sync holds back: the server cannot be reached.',
     );
   }
-  return t(
-    'Could not read what bank sync holds back: the server answered with an error ({{error}}).',
-    { error },
-  );
+  // The server's code means nothing to a person; it is in the log.
+  return t('Could not read what bank sync holds back. Try again in a moment.');
 }
 
 /** When the list was read: the time, with the date unless it is today. */

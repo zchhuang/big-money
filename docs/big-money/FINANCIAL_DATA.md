@@ -2293,7 +2293,8 @@ them, so the list comes out the same; matching the order would need a dry
 run of `undoTransfers`.
 
 Review shows the list as "Held back by bank sync" (M2,
-`components/review/HeldReviewSection.tsx`), after Refunds and repayments.
+`components/review/HeldReviewSection.tsx`), after Refunds and repayments in
+the review lane.
 It reads the list when Review opens and after each sync, and says the time
 and that it is what bank sync would leave alone as the bank last reported
 it (with the date when it was not read today). Each row gives the reason in a sentence, what would end it, the
@@ -2305,11 +2306,13 @@ transactions, a reconciled (`locked`) row says so on a wide screen, since
 the filtered account would not show it. A hold that waits for another
 device's rows says it ends once this budget syncs: bank sync itself
 writes nothing here. Nothing in the list writes. When the list cannot be
-read, the section says so with "Try again", telling an unreachable server
-(`network-failure`), an error the server answered with, and a failure in
-this budget apart; it is hidden
-when nothing is held and for a budget the server does not serve
-(`unauthorized`, `budget-not-synced`, `no-server`).
+read, the lane says so with "Try again" below its "Needs you" title, so it
+does not lead the lane, telling an unreachable server (`network-failure`),
+an error the server answered with (in a plain sentence, without its code),
+and a failure in this budget apart; it is hidden when nothing is held, for
+a budget the server does not serve (`unauthorized`, `budget-not-synced`,
+`no-server`), and when the server has no bank connections set up
+(`financial-not-configured`).
 
 Two links lead to it (M3). The bank sync warning counts the rows the list
 would show, openings held for a listed reason included

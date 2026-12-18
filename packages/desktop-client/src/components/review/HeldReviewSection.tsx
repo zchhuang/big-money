@@ -11,10 +11,13 @@ import { useNavigate } from '#hooks/useNavigate';
 
 import { describeCheckedAt, describeHeldProblem } from './heldMessages';
 import { HeldReviewRow } from './HeldReviewRow';
-import { useHeldReview } from './useHeldReview';
+import type { useHeldReview } from './useHeldReview';
 import { useIsTouch } from './useIsTouch';
 
+type HeldReview = ReturnType<typeof useHeldReview>;
+
 type HeldReviewSectionProps = {
+  held: HeldReview;
   accountName: (id: string) => string;
   formatDate: (date: string) => string;
   format: (value: number) => string;
@@ -26,10 +29,11 @@ type HeldReviewSectionProps = {
  * leave alone if it ran now, because the change would undo something the
  * user did. Read from the bank's latest data when Review opens and after
  * each sync, and said so; a list that cannot be read says that, never
- * "nothing held". Hidden when nothing is held, and for a budget the
- * financial server does not serve.
+ * "nothing held" (`HeldReviewProblem`, below the lane's title). Hidden when
+ * nothing is held, and for a budget the financial server does not serve.
  */
 export function HeldReviewSection({
+  held,
   accountName,
   formatDate,
   format,
@@ -38,10 +42,9 @@ export function HeldReviewSection({
   const isTouch = useIsTouch(isNarrow);
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { state, reload } = useHeldReview();
+  const { state } = held;
 
-  if (state.kind === 'loading' || state.kind === 'hidden') return null;
-  if (state.kind === 'ready' && state.review.rows.length === 0) return null;
+  if (state.kind !== 'ready' || state.review.rows.length === 0) return null;
 
   function opener(row: HeldRow) {
     const { rowId, budget, account } = row;
@@ -72,34 +75,6 @@ export function HeldReviewSection({
       <Trans>Held back by bank sync</Trans>
     </Text>
   );
-
-  if (state.kind === 'problem') {
-    return (
-      <View style={{ gap: 8, marginBottom: 18, paddingTop: 4 }}>
-        {heading}
-        <View
-          role="alert"
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 10,
-            fontSize: 13,
-            color: theme.errorText,
-          }}
-        >
-          <Text>{describeHeldProblem(t, state.error)}</Text>
-          <Button
-            variant="normal"
-            size={isTouch ? 'large' : 'small'}
-            onPress={() => void reload()}
-          >
-            <Trans>Try again</Trans>
-          </Button>
-        </View>
-      </View>
-    );
-  }
 
   const { rows, asOf } = state.review;
   const time = describeCheckedAt(asOf);
@@ -148,6 +123,55 @@ export function HeldReviewSection({
             onShow={opener(row)}
           />
         ))}
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Why what bank sync holds back could not be read, with Try again. It sits
+ * below the lane's title, so a problem with the bank's side does not lead.
+ */
+export function HeldReviewProblem({
+  held,
+  isNarrow,
+}: {
+  held: HeldReview;
+  isNarrow: boolean;
+}) {
+  const isTouch = useIsTouch(isNarrow);
+  const { t } = useTranslation();
+  const { state, reload } = held;
+  if (state.kind !== 'problem') return null;
+
+  const heading = (
+    <Text style={{ fontSize: 15, fontWeight: 600, color: theme.pageText }}>
+      <Trans>Held back by bank sync</Trans>
+    </Text>
+  );
+
+  return (
+    <View style={{ gap: 8, marginBottom: 18, paddingTop: 4 }}>
+      {heading}
+      <View
+        role="alert"
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 10,
+          fontSize: 13,
+          color: theme.errorText,
+        }}
+      >
+        <Text>{describeHeldProblem(t, state.error)}</Text>
+        <Button
+          variant="normal"
+          size={isTouch ? 'large' : 'small'}
+          onPress={() => void reload()}
+        >
+          <Trans>Try again</Trans>
+        </Button>
       </View>
     </View>
   );
