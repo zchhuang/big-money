@@ -897,47 +897,192 @@ describe('categories an AI would add', () => {
   });
 });
 
-describe('what was categorized automatically', () => {
+describe('what was categorized for the person', () => {
   const batches = [
     {
       run: 'run-1',
       at: '2026-11-14T09:30:00.000Z',
-      items: ['Fixture Grocer', 'Fixture Rail'].map((payee, i) => ({
-        id: `auto-${i}`,
-        date: '2026-11-13',
-        payee,
-        account: 'checking',
-        amount: -2500,
-        category: i === 0 ? 'food' : 'travel',
-      })),
+      kind: 'automatic',
+      items: [
+        {
+          id: 'auto-0',
+          date: '2026-11-13',
+          payee: 'Fixture Grocer',
+          account: 'checking',
+          amount: -2500,
+          category: 'food',
+          source: 'ai',
+          model: 'fixture-model',
+        },
+        {
+          id: 'auto-1',
+          date: '2026-11-13',
+          payee: 'Fixture Rail',
+          account: 'checking',
+          amount: -4000,
+          category: 'travel',
+          source: 'correction',
+          model: null,
+        },
+      ],
+    },
+    {
+      run: 'run-2',
+      at: '2026-11-12T09:30:00.000Z',
+      kind: 'saved',
+      items: [
+        {
+          id: 'saved-0',
+          date: '2026-11-12',
+          payee: 'Fixture Cafe',
+          account: 'checking',
+          amount: -700,
+          category: 'food',
+          source: 'rule',
+          model: null,
+        },
+      ],
     },
   ];
-  const served = { 'categorization-automatic': async () => batches };
-  const undone = (calls: Calls) =>
-    calls
-      .filter(call => call.name === 'categorization-automatic-undo')
-      .map(call => call.args);
+  const served = {
+    'categorization-automatic': async () => batches,
+    'categorization-automatic-undo': async () => ({ undone: 1 }),
+    'categorization-automatic-confirm': async () => ({ confirmed: 1 }),
+    'categorization-automatic-change': async () => ({
+      batch: 'b-change',
+      applied: ['auto-0'],
+      failed: [],
+      saved: [{ payee: 'Fixture Grocer', category: 'Travel' }],
+    }),
+  };
+  const sent = (calls: Calls, name: string) =>
+    calls.filter(call => call.name === name).map(call => call.args);
 
-  it('is folded until asked for, and undoes one or all', async () => {
-    const calls = serve({ items: [], undoable: null } as never, served);
+  async function openRegion() {
+    const region = await screen.findByRole('region', {
+      name: 'Categorized for you',
+    });
+    if (!within(region).queryByText('Fixture Grocer')) {
+      await userEvent.click(
+        within(region).getByRole('button', { name: 'Show' }),
+      );
+    }
+    return region;
+  }
+
+  it('is folded to its count until asked for, and says why each was applied', async () => {
+    serve({ items: [], undoable: null } as never, served);
     renderPage();
     const region = await screen.findByRole('region', {
-      name: 'Categorized automatically',
+      name: 'Categorized for you',
     });
+    expect(
+      within(region).getByText('3 to check from the last 30 days'),
+    ).toBeVisible();
     expect(within(region).queryByText('Fixture Grocer')).toBeNull();
-    await userEvent.click(within(region).getByRole('button', { name: 'Show' }));
-    expect(within(region).getByText('Groceries')).toBeVisible();
+    await openRegion();
+    expect(
+      within(region).getByText('suggested by AI (fixture-model)'),
+    ).toBeVisible();
+    expect(within(region).getByText('from your corrections')).toBeVisible();
+    expect(within(region).getByText('matches your rule')).toBeVisible();
+    expect(
+      within(region).getByRole('group', {
+        name: 'Saved categories, as they arrived',
+      }),
+    ).toHaveTextContent('Fixture Cafe');
+  });
+
+  it('undoes, confirms or changes one at a time, or a whole sync', async () => {
+    const calls = serve({ items: [], undoable: null } as never, served);
+    const store = renderPage();
+    const region = await openRegion();
 
     await userEvent.click(
       within(region).getByRole('button', { name: 'Undo: Fixture Rail' }),
     );
-    await waitFor(() => expect(undone(calls)).toEqual([{ ids: ['auto-1'] }]));
+    await waitFor(() =>
+      expect(sent(calls, 'categorization-automatic-undo')).toEqual([
+        { ids: ['auto-1'] },
+      ]),
+    );
     await userEvent.click(
-      await within(region).findByRole('button', { name: 'Undo all 2' }),
+      await within(region).findByRole('button', {
+        name: 'Looks right: Fixture Cafe',
+      }),
     );
     await waitFor(() =>
-      expect(undone(calls)[1]).toEqual({ ids: ['auto-0', 'auto-1'] }),
+      expect(sent(calls, 'categorization-automatic-confirm')).toEqual([
+        { ids: ['saved-0'] },
+      ]),
     );
+
+    await userEvent.click(
+      await within(region).findByRole('button', {
+        name: 'Groceries for Fixture Grocer. Change category',
+      }),
+    );
+    const modal = store.getState().modals.modalStack.at(-1);
+    if (modal?.name !== 'category-autocomplete') {
+      throw new Error('category menu not open');
+    }
+    act(() => modal.options.onSelect('travel', 'Travel'));
+    await waitFor(() =>
+      expect(sent(calls, 'categorization-automatic-change')).toEqual([
+        { id: 'auto-0', category: 'travel' },
+      ]),
+    );
+    expect(
+      await within(region).findByText(
+        'Changed. Fixture Grocer goes to Travel from now on. You can change this in Rules.',
+      ),
+    ).toBeVisible();
+
+    await userEvent.click(
+      within(region).getByRole('button', { name: 'Undo all 2' }),
+    );
+    await waitFor(() =>
+      expect(sent(calls, 'categorization-automatic-undo')[1]).toEqual({
+        ids: ['auto-0', 'auto-1'],
+      }),
+    );
+  });
+
+  it('goes through them from the keyboard', async () => {
+    const calls = serve({ items: [], undoable: null } as never, served);
+    const store = renderPage();
+    await openRegion();
+    const list = screen.getByRole('listbox', {
+      name: 'Categories applied for you',
+    });
+    act(() => list.focus());
+    // The cursor starts on the first row; j moves it to the next.
+    await userEvent.keyboard('j');
+    await userEvent.keyboard('a');
+    await waitFor(() =>
+      expect(sent(calls, 'categorization-automatic-confirm')).toEqual([
+        { ids: ['auto-1'] },
+      ]),
+    );
+    act(() => list.focus());
+    await userEvent.keyboard('j');
+    await userEvent.keyboard('d');
+    await waitFor(() =>
+      expect(sent(calls, 'categorization-automatic-undo')).toEqual([
+        { ids: ['saved-0'] },
+      ]),
+    );
+    act(() => list.focus());
+    await userEvent.keyboard('k');
+    await userEvent.keyboard('{Enter}');
+    const modal = store.getState().modals.modalStack.at(-1);
+    if (modal?.name !== 'category-autocomplete') {
+      throw new Error('category menu not open');
+    }
+    // Closing the menu gives the keys back to this list, not the queue's.
+    act(() => list.blur());
+    act(() => modal.options.onClose?.());
+    expect(list).toHaveFocus();
   });
 
   it('is open when the person came to see it', async () => {

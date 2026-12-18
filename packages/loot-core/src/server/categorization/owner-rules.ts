@@ -24,7 +24,11 @@ export function createOwnerRules() {
      */
     async decide(id: string): Promise<OwnerRule | null> {
       const transaction = await db.getTransaction(id);
-      const after = transaction && (await runRules(transaction, accounts));
+      // Without its category, so that what the rules set is not mistaken
+      // for what the transaction already had.
+      const after =
+        transaction &&
+        (await runRules({ ...transaction, category: null }, accounts));
       if (after?.subtransactions?.length) return { category: null };
       return after?.category ? { category: after.category } : null;
     },

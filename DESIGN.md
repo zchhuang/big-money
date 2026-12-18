@@ -751,9 +751,13 @@ beside its prompt, and the header's primary button is "Categorize all"; while
 either works, its label is "Categorizing…". When AI has stopped, one Chalk Dim line above the list says why.
 A row that Categorize leaves uncategorized says why in one line under its payee,
 until the next action.
-What was categorized automatically is its own list above the queue, folded to its
-count since nothing in it waits for the person, with a Bare "Undo" on each row
-and one for each sync.
+What was categorized without the person seeing it is its own list above the
+queue, "Categorized for you", folded to its count, a run at a time. Its rows
+use the queue's grammar: the category is a Bare button that changes it, its
+reason follows in Label Chalk Dim in the queue's words, then a Normal "Looks
+right" and a Bare "Undo"; each run has Bare "All N look right" and "Undo all N".
+Nothing in it is Bullion except the keyboard cursor, since the queue holds what
+waits for the person. Its own key legend sits under it on desktop.
 A split opens inline under its row, not in a modal, and so does "Pays
 back…", the purchase picker on money in. Transfers and Refunds and
 repayments sit above the queue as their own lists, in the same row
