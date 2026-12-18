@@ -10,6 +10,7 @@ import type { AutomaticItem } from '@actual-app/core/server/categorization/app';
 
 import { FinancialText } from '#components/FinancialText';
 
+import { appliedReason } from './appliedMessages';
 import { signedAmount } from './reviewQueueModel';
 
 type AutomaticReviewRowProps = {
@@ -20,10 +21,18 @@ type AutomaticReviewRowProps = {
   format: (value: number) => string;
   isNarrow: boolean;
   isBusy: boolean;
+  /** The keyboard cursor is on this row. */
+  isFocused: boolean;
+  onFocus: () => void;
+  onChange: () => void;
   onUndo: () => void;
+  onConfirm: () => void;
 };
 
-/** One transaction that was categorized automatically, with its Undo. */
+/**
+ * One transaction categorized without anyone seeing it, with why: change its
+ * category, undo it, or say it looks right.
+ */
 export function AutomaticReviewRow({
   item,
   accountName,
@@ -32,66 +41,148 @@ export function AutomaticReviewRow({
   format,
   isNarrow,
   isBusy,
+  isFocused,
+  onFocus,
+  onChange,
   onUndo,
+  onConfirm,
 }: AutomaticReviewRowProps) {
   const { t } = useTranslation();
   const payee = item.payee || t('No payee');
+  const size = isNarrow ? 'large' : 'small';
+  const reason = appliedReason(t, item);
   const subdued = { fontSize: 12, color: theme.tableTextSubdued };
-  return (
+
+  const category = (
     <View
-      role="listitem"
       style={{
-        display: 'grid',
-        gridTemplateColumns: isNarrow
-          ? 'minmax(0, 1fr) auto auto'
-          : '100px minmax(0, 1.4fr) minmax(0, 1fr) 110px 70px',
+        flexDirection: 'row',
         alignItems: 'center',
-        columnGap: isNarrow ? 10 : 16,
-        padding: isNarrow ? '10px' : '6px 12px',
-        minHeight: 44,
-        borderBottom: `1px solid ${theme.tableBorder}`,
+        gap: 6,
+        minWidth: 0,
       }}
     >
-      {!isNarrow && (
-        <Text style={{ ...styles.tnum, ...subdued, fontSize: 13 }}>
-          {dateText}
-        </Text>
-      )}
-      <View style={{ minWidth: 0, gap: 2 }}>
-        <TextOneLine style={{ color: theme.tableText }}>{payee}</TextOneLine>
-        <TextOneLine style={subdued}>
-          {isNarrow ? `${dateText} · ${accountName}` : accountName}
-        </TextOneLine>
-        {isNarrow && (
-          <TextOneLine style={{ fontSize: 13, color: theme.tableText }}>
-            {categoryName}
-          </TextOneLine>
-        )}
-      </View>
-      {!isNarrow && (
+      <Button
+        variant="bare"
+        size={size}
+        isDisabled={isBusy}
+        onPress={onChange}
+        aria-label={t('{{category}} for {{payee}}. Change category', {
+          category: categoryName ?? '',
+          payee,
+        })}
+        style={{ minWidth: 0, justifyContent: 'flex-start' }}
+      >
         <TextOneLine style={{ color: theme.tableText }}>
           {categoryName}
         </TextOneLine>
+      </Button>
+      {reason && (
+        <TextOneLine style={{ ...subdued, flexShrink: 1, minWidth: 0 }}>
+          {reason}
+        </TextOneLine>
       )}
-      <FinancialText
-        style={{
-          ...styles.tnum,
-          fontWeight: 500,
-          textAlign: 'right',
-          color: theme.tableText,
-        }}
+    </View>
+  );
+
+  const amount = (
+    <FinancialText
+      style={{
+        ...styles.tnum,
+        fontWeight: 500,
+        textAlign: 'right',
+        // As in the queue: money that moved, by its direction.
+        color: item.amount < 0 ? theme.numberNegative : theme.numberPositive,
+        whiteSpace: 'nowrap',
+      }}
+    >
+      {signedAmount(item.amount, format)}
+    </FinancialText>
+  );
+
+  const actions = (
+    <View style={{ flexDirection: 'row', gap: 4, flexShrink: 0 }}>
+      <Button
+        variant="normal"
+        size={size}
+        aria-label={t('Looks right: {{payee}}', { payee })}
+        isDisabled={isBusy}
+        onPress={onConfirm}
       >
-        {signedAmount(item.amount, format)}
-      </FinancialText>
+        <Trans>Looks right</Trans>
+      </Button>
       <Button
         variant="bare"
-        size={isNarrow ? 'large' : 'small'}
+        size={size}
         aria-label={t('Undo: {{payee}}', { payee })}
         isDisabled={isBusy}
         onPress={onUndo}
       >
         <Trans>Undo</Trans>
       </Button>
+    </View>
+  );
+
+  return (
+    <View
+      id={`applied-row-${item.id}`}
+      role="option"
+      aria-selected={isFocused}
+      data-focused={isFocused || undefined}
+      onClick={onFocus}
+      style={{
+        borderBottom: `1px solid ${theme.tableBorder}`,
+        // The keyboard cursor: a 1px Bullion ring that does not shift text.
+        boxShadow: isFocused ? `inset 0 0 0 1px ${theme.brand}` : undefined,
+      }}
+    >
+      {isNarrow ? (
+        <View style={{ padding: '10px', gap: 4 }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              justifyContent: 'space-between',
+              alignItems: 'baseline',
+              gap: 10,
+            }}
+          >
+            <TextOneLine style={{ color: theme.tableText, fontSize: 15 }}>
+              {payee}
+            </TextOneLine>
+            {amount}
+          </View>
+          <TextOneLine style={subdued}>
+            {dateText} · {accountName}
+          </TextOneLine>
+          {category}
+          {actions}
+        </View>
+      ) : (
+        <View
+          style={{
+            display: 'grid',
+            gridTemplateColumns:
+              '88px minmax(0, 1fr) minmax(0, 1.3fr) 110px auto',
+            alignItems: 'center',
+            columnGap: 12,
+            padding: '6px 12px',
+            minHeight: 44,
+          }}
+        >
+          <Text style={{ ...styles.tnum, ...subdued, whiteSpace: 'nowrap' }}>
+            {dateText}
+          </Text>
+          <View style={{ minWidth: 0 }}>
+            <TextOneLine style={{ color: theme.tableText }}>
+              {payee}
+            </TextOneLine>
+            <TextOneLine style={subdued}>{accountName}</TextOneLine>
+          </View>
+          {category}
+          {amount}
+          {actions}
+        </View>
+      )}
     </View>
   );
 }

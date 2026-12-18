@@ -23,7 +23,12 @@ import type {
   RuleConditionEntity,
 } from '#types/models';
 
-import { listAutomatic, recordRun, undoAutomatic } from './automatic';
+import {
+  confirmAutomatic,
+  listAutomatic,
+  recordRun,
+  undoAutomatic,
+} from './automatic';
 import { createReviewService } from './service';
 import { addNamedStandardCategory, addStandardCategory } from './standard-set';
 import { reviewScope, reviewStatePath } from './storage';
@@ -1168,12 +1173,130 @@ describe('asking the AI', () => {
       expect(await categoryOf('done')).toBe('travel');
       expect(getRules()).toEqual([]);
       expect(await listed()).toEqual([['t1', 't2']]);
-      expect((await listAutomatic())[0].items[0]).toMatchObject({
+      const [run] = await listAutomatic();
+      expect(run.kind).toBe('automatic');
+      expect(run.items[0]).toMatchObject({
         payee: 'Corner market',
         account: 'checking',
         amount: -1250,
         category: 'food',
+        source: 'ai',
+        model: 'fixture-model',
       });
+    });
+
+    it('lists what Categorize applied unseen, and never what was seen', async () => {
+      const review = aiService();
+      await review.askAi();
+      await review.approve([{ id: 't1', shown: 'food' }], { seen: true });
+      await review.approve([{ id: 't2', category: 'travel' }]);
+      expect(await listAutomatic()).toEqual([]);
+
+      await review.approve([{ id: 't3', shown: 'food' }]);
+      const [run] = await listAutomatic();
+      expect(run.kind).toBe('categorize');
+      expect(run.items.map(i => [i.id, i.source])).toEqual([['t3', 'ai']]);
+    });
+
+    it('lists what Categorize applied in an account', async () => {
+      const review = aiService();
+      await review.askAi();
+      expect(await review.applySuggestions(['t1'])).toEqual({
+        count: 1,
+        left: 0,
+      });
+      expect(await listAutomatic()).toMatchObject([
+        {
+          kind: 'categorize',
+          items: [{ id: 't1', category: 'food', source: 'ai' }],
+        },
+      ]);
+    });
+
+    it('lists arrivals a rule categorized, with automatic categorizing off', async () => {
+      await db.insertPayee({ id: 'ruled', name: 'Ruled shop' });
+      await insertRule({
+        stage: null,
+        conditionsOp: 'and',
+        conditions: [{ op: 'is', field: 'payee', value: 'ruled' }],
+        actions: [{ op: 'set', field: 'category', value: 'travel' }],
+      });
+      await db.updateTransaction({
+        id: 't1',
+        payee: 'ruled',
+        category: 'travel',
+      });
+      // Categorized as it came, but not as any rule says.
+      await db.updateTransaction({
+        id: 't2',
+        payee: 'ruled',
+        category: 'food',
+      });
+      await db.updateTransaction({ id: 't3', category: 'food' });
+
+      expect(await aiService().categorizeArrivals(['t1', 't2', 't3'])).toEqual({
+        count: 0,
+      });
+      expect(asked).toEqual([]);
+      const [run] = await listAutomatic();
+      expect(run.kind).toBe('saved');
+      expect(run.items).toMatchObject([
+        { id: 't1', category: 'travel', source: 'rule', model: null },
+      ]);
+      expect(run.items).toHaveLength(1);
+    });
+
+    it('drops what the owner confirms from the list, and leaves its category', async () => {
+      await turn('true');
+      await aiService().categorizeArrivals(['t1', 't2']);
+      expect(await confirmAutomatic({ ids: ['t1', 'done'] })).toEqual({
+        confirmed: 1,
+      });
+      expect(await listed()).toEqual([['t2']]);
+      expect(await categoryOf('t1')).toBe('food');
+      expect(await confirmAutomatic({ ids: ['t2'] })).toEqual({
+        confirmed: 1,
+      });
+      expect(await listAutomatic()).toEqual([]);
+      expect(await categoryOf('t2')).toBe('food');
+    });
+
+    it("changes one as the owner's choice, which can save the payee's category", async () => {
+      await turn('true');
+      const review = aiService();
+      await review.categorizeArrivals(['t1', 't2', 't3']);
+      // The payee's other transactions agree with the correction.
+      await db.updateTransaction({ id: 'child', category: 'travel' });
+      const first = await review.changeApplied('t1', 'travel');
+      expect(first).toMatchObject({ applied: ['t1'], saved: [] });
+      expect(await categoryOf('t1')).toBe('travel');
+      expect(await listed()).toEqual([['t2', 't3']]);
+
+      // Two choices that agree save the category, as in the queue.
+      const second = await review.changeApplied('t2', 'travel');
+      expect(second?.saved).toEqual([
+        { payee: 'Corner market', category: 'Travel' },
+      ]);
+      expect(getRules()).toHaveLength(1);
+
+      // Changed elsewhere since: nothing is done.
+      await db.updateTransaction({ id: 't3', category: 'travel' });
+      expect(await review.changeApplied('t3', 'food')).toBeNull();
+      expect(await categoryOf('t3')).toBe('travel');
+    });
+
+    it('reads records from before kinds and reasons were kept', async () => {
+      await db.updateTransaction({ id: 't1', category: 'food' });
+      await recordRun('old', {
+        at: new Date().toISOString(),
+        items: { t1: 'food' },
+      });
+      expect(await listAutomatic()).toMatchObject([
+        {
+          kind: 'automatic',
+          items: [{ id: 't1', source: null, model: null }],
+        },
+      ]);
     });
 
     it('stops if it is turned off while the AI thinks', async () => {

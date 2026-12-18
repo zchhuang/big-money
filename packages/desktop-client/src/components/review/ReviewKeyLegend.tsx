@@ -5,10 +5,15 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 
-/** The queue's keys, always visible on desktop so they are learned in use. */
-export function ReviewKeyLegend() {
+type ReviewKeyLegendProps = {
+  /** Key and what it does; the queue's own keys when left out. */
+  keys?: [string, string][];
+};
+
+/** A list's keys, always visible on desktop so they are learned in use. */
+export function ReviewKeyLegend({ keys: listKeys }: ReviewKeyLegendProps) {
   const { t } = useTranslation();
-  const keys = [
+  const keys = listKeys ?? [
     ['↑ ↓', t('move')],
     ['x', t('select')],
     ['⏎', t('categorize')],

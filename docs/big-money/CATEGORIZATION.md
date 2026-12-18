@@ -101,10 +101,41 @@ does to each transaction bank sync adds, right after the sync and with no press
   categorized until the daily limit, and the rest waits in Review, where
   Categorize all takes it on.
 - A message says how many, with **See them**. Review lists them under
-  **Categorized automatically** for 30 days, a sync at a time, on every device,
-  with **Undo** for one and for a whole sync. One given another category since
-  leaves the list.
+  **Categorized for you** (below) for 30 days, on every device.
 - It counts as unseen (below, Saved Categories).
+
+### Categorized for You
+
+Above the queue, folded to its count, Review lists every category applied
+without anyone seeing it in the last 30 days, on every device (L044, L059):
+after a bank sync (above), by **Categorize** or **Categorize all** (in Review or
+Accounts), and by a saved category as a bank transaction arrived. It is listed a
+run at a time, and each row says why: "suggested by AI (model)", "from your
+corrections" or "matches your rule". Each can be handled on its own:
+
+| Key                  | Button       | Does                                               |
+| -------------------- | ------------ | -------------------------------------------------- |
+| `↑` `↓` (or `j` `k`) |              | Move the cursor                                    |
+| Enter (or `c`)       | the category | Change the category; it leaves the list            |
+| `a`                  | Looks right  | Keep it; it leaves the list, on every device       |
+| `d`                  | Undo         | Take the category off; it waits in the queue again |
+
+Each run also has **All N look right** and **Undo all N**.
+
+- **Change counts as a choice**, as one made in the queue: two that agree save
+  the payee's category (Saved Categories). The queue's Undo takes the change
+  back to no category, not to the one applied before.
+- **Looks right** is no choice: it only takes the row off the list.
+- **Undo** takes the category off only where it is still the applied one. A
+  saved category's rule still matches, so the queue then offers it again
+  ("matches your rule"); Dismiss turns it down.
+- A row whose category changed or was undone elsewhere leaves the list; acting
+  on it then changes nothing and says so.
+- **Saved categories** are listed when the bank sync that added them asks
+  Review to look (whether or not Categorize new transactions automatically is
+  on): an arrival whose category is the one the owner's rules set now. One
+  typed in or imported from a file is not.
+- Runs recorded before reasons were kept are listed without one.
 
 ### Suggestions From AI
 
@@ -182,8 +213,8 @@ transactions are categorized as they arrive, with no question to an AI.
 - **What is saved** is the rule category learning makes, "payee is X, set the
   category". It shows under Rules, syncs, and can be changed or deleted there.
   Review says so when it saves one.
-- **What counts as a choice:** a category picked in Review, or a suggestion
-  accepted there. What Categorize or Categorize all applied does not count,
+- **What counts as a choice:** a category picked in Review, a suggestion
+  accepted there, or a category changed under Categorized for You. What Categorize or Categorize all applied does not count,
   nor does a part of a split.
 - **Mixed payees get none:** the payee's latest five categorized transactions
   must all agree, whoever categorized them. Those Categorize applied are left
