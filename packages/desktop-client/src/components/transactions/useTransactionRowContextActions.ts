@@ -216,6 +216,27 @@ export function useTransactionRowContextActions({
       hidden: linked,
     },
     {
+      name: 'money-owed',
+      text: t('Owed to me…'),
+      onClick: () => {
+        const owed = getTransaction(selectedIds[0]);
+        if (!owed) return;
+        dispatch(
+          pushModal({
+            modal: {
+              name: 'money-owed',
+              options: {
+                transactionId: owed.id,
+                transactionAmount: owed.amount,
+                payee: owed.payee,
+              },
+            },
+          }),
+        );
+      },
+      hidden: selectedIds.length !== 1 || types.preview,
+    },
+    {
       name: 'create-rule',
       text: t('Create rule'),
       onClick: () => onCreateRule(selectedIds),

@@ -85,6 +85,7 @@ import { TransactionTableColumnsModal } from './modals/TransactionTableColumnsMo
 import { TransferModal } from './modals/TransferModal';
 import { TransferOwnership } from './modals/TransferOwnership';
 import { UnmigrateBudgetAutomationsModal } from './modals/UnmigrateBudgetAutomationsModal';
+import { MoneyOwedModal } from './money-owed/MoneyOwedModal';
 import { CategoryLearning } from './payees/CategoryLearning';
 import { SuggestNamesModal } from './payees/SuggestNamesModal';
 import { DiscoverSchedules } from './schedules/DiscoverSchedules';
@@ -166,6 +167,9 @@ export function Modals() {
 
         case 'convert-to-schedule':
           return <ConvertToScheduleModal key={key} {...modal.options} />;
+
+        case 'money-owed':
+          return <MoneyOwedModal key={key} {...modal.options} />;
 
         case 'confirm-delete':
           return <ConfirmDeleteModal key={key} {...modal.options} />;
