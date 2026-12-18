@@ -15,6 +15,7 @@ import type { PlaidClient } from './client';
 import type { PlaidConfig } from './config';
 import { holdingsChanged } from './holdings-change';
 import { itemProducts } from './item-products';
+import { createLinkProgressLog } from './link-progress';
 import type { FinancialData } from './models';
 import { isShortHolding } from './normalize';
 import type { PlaidIngestion } from './source';
@@ -85,6 +86,7 @@ export function createPlaidService(
   // Serialize lifecycle operations per Item and Link completion per session.
   // SQLite revision checks also prevent stale commits across server processes.
   const pending = new Map<string, Promise<unknown>>();
+  const linkProgressLog = createLinkProgressLog();
   async function exclusive<T>(
     key: string,
     operation: () => Promise<T>,
@@ -422,6 +424,7 @@ export function createPlaidService(
     if (session.status === 'pending') {
       const result = await client.linkTokenGet({ link_token: session.token });
       const sessions = result.data.link_sessions ?? [];
+      linkProgressLog.report(sessionId, sessions);
       // Every attempt finished by leaving Link: nothing will complete, so
       // the app stops waiting rather than polling until the token expires.
       const exited =
@@ -466,6 +469,7 @@ export function createPlaidService(
     store.saveItem(profileId, itemId, token, metadata.data.item);
     const { ingestion } = await refreshAccounts(profileId, itemId);
     store.completeSession(sessionId, itemId);
+    linkProgressLog.forget(sessionId);
     return { itemId, ingestion };
   }
   async function revoke(access_token: string) {
