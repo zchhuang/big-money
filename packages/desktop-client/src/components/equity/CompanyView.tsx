@@ -9,6 +9,7 @@ import * as monthUtils from '@actual-app/core/shared/months';
 import type { EquityCompany } from '@actual-app/core/types/models';
 
 import { Amount } from '#components/portfolio/Amount';
+import { Private } from '#components/portfolio/Private';
 import { SummaryFigures } from '#components/portfolio/SummaryFigures';
 import { usePortfolioMoney } from '#components/portfolio/usePortfolioMoney';
 import { useLocale } from '#hooks/useLocale';
@@ -17,6 +18,7 @@ import { CompanyForm } from './CompanyForm';
 import { formatPerShare, formatShares, priceBasisLabel } from './equityText';
 import { GrantForm } from './GrantForm';
 import { GrantsTable } from './GrantsTable';
+import { NotInBudget } from './NotInBudget';
 import { useEquityChange } from './useEquityChange';
 import { VestingChart } from './VestingChart';
 
@@ -28,7 +30,7 @@ type CompanyViewProps = { company: EquityCompany; today: string };
 export function CompanyView({ company, today }: CompanyViewProps) {
   const { t } = useTranslation();
   const locale = useLocale();
-  const money = usePortfolioMoney(USD, null);
+  const money = usePortfolioMoney(USD, USD.code);
   const [editing, setEditing] = useState<'estimate' | 'grant' | null>(null);
   const [isRemoving, setIsRemoving] = useState(false);
   const change = useEquityChange();
@@ -115,6 +117,8 @@ export function CompanyView({ company, today }: CompanyViewProps) {
         )}
       </View>
 
+      <NotInBudget accountId={company.accountId} name={company.name} />
+
       <SummaryFigures
         label={t('{{name}} in figures', { name: company.name })}
         valueLabel={t('Vested, in your net worth')}
@@ -133,7 +137,7 @@ export function CompanyView({ company, today }: CompanyViewProps) {
           {
             key: 'shares',
             label: t('Shares vested'),
-            figure: formatShares(vested),
+            figure: <Private>{formatShares(vested)}</Private>,
             context: t('of {{total}}', { total: formatShares(shares) }),
           },
           {

@@ -107,7 +107,16 @@ export function GrantForm({
           />
         </EquityField>
         <EquityField label={t('Granted on')} width={150}>
-          <Input type="date" value={grantedOn} onChangeValue={setGrantedOn} />
+          <Input
+            type="date"
+            value={grantedOn}
+            onChangeValue={day => {
+              // Vesting usually starts on the grant date: follow it until the
+              // start is set apart.
+              if (start === grantedOn) setStart(day);
+              setGrantedOn(day);
+            }}
+          />
         </EquityField>
         <EquityField label={t('Shares')} width={120}>
           <Input

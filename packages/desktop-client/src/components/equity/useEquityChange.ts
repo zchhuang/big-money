@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useQueryClient } from '@tanstack/react-query';
 
-import { useSyncAndDownloadMutation } from '#accounts';
+import { accountQueries, useSyncAndDownloadMutation } from '#accounts';
 import { portfolioQueries } from '#components/portfolio/queries';
 import { WEALTH_KEY } from '#components/wealth/wealthKey';
 import { financialQueries } from '#financial/queries';
@@ -50,6 +50,8 @@ export function useEquityChange() {
         queryKey: financialQueries.all(),
       });
       void queryClient.invalidateQueries({ queryKey: WEALTH_KEY });
+      // A new company's account joins the budget's account list.
+      void queryClient.invalidateQueries({ queryKey: accountQueries.lists() });
       syncAndDownload({ notify: 'problems' });
       return result.data;
     } catch {

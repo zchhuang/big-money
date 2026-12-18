@@ -686,6 +686,25 @@ with its full detail, under a short summary. `components/portfolio/`.
   change on its row, and the total counts it as "priced later".
 - **Privacy mode** blurs money, quantities and differences here, on phones too.
 
+### Equity
+
+Private-company stock entered by hand (L060), under Accounts as "Equity".
+`components/equity/`. It follows Portfolio's language.
+
+- **Companies** are tabs. Under the name, the price per share with where it
+  comes from and its date, and "Change estimate" (Primary "Add a price per
+  share" while there is none). Forms open in place, in a Line-bordered panel.
+- **Summary:** the vested value in the Display size, "Vested, in your net
+  worth"; then not vested yet ("Not in your net worth"), shares vested, and
+  when the last share vests. All Chalk; nothing here is Bullion.
+- **Vesting chart:** one step line of vested value at today's estimate,
+  solid Chalk to today and dashed dim after it, a dotted "Today" line, named
+  under the chart. No area fill, no series color.
+- **Grants:** a real table; a grant's name, underlined, opens its form and its
+  documents under the row. Unknown values read "unknown", never 0.00.
+- **Not in this budget:** a bordered line with "Add to this budget".
+- Privacy mode blurs figures and shares.
+
 ### Stat Strip
 
 A row of equal cells divided by 1px Lines, directly under the nav: label in

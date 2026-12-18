@@ -31,7 +31,7 @@ account, and the grant document can be kept beside the grant, encrypted.
    account with one security per grant, ingested through `ingestBatch` like
    Plaid. Portfolio, valuation, monthly tracking rows and Wealth then work as
    for a broker.
-   Trade-off: vesting has to be re-read daily (a job) instead of worked out on
+   Trade-off: vesting has to be re-read each day instead of worked out on
    read; rejected an own read model (B, more screen code) and a hand-kept
    account (C, no vesting).
 2. **Storage**
@@ -50,16 +50,20 @@ account, and the grant document can be kept beside the grant, encrypted.
 
 ### 1. Server
 
-- Change: `financial/equity/` (models, vesting, repository, service, source,
-  router), migration, daily job, routes under `/financial/equity`.
+- Change: `src/equity/` beside the other sources (models, vesting,
+  repository, service, source, router), a migration, routes under `/equity`.
+  Done instead of a daily job: the server refreshes equity whenever a
+  profile's financial store opens, and skips a version it already ingested.
 - Acceptance: a grant entered over HTTP shows as a holding in
   `/financial/portfolio/overview` with the vested, net-of-strike value.
 - Verification: `yarn workspace @actual-app/sync-server run test equity`.
 
 ### 2. App
 
-- Change: an Equity page (companies, estimate, grants, document) reached from
-  Portfolio; the account joins the budget off-budget like other investments.
+- Change: an Equity page under Accounts (`/accounts/equity`, the owner's
+  choice on 2026-12-17) with companies, the estimate, a vesting chart over
+  time, the grants and their documents; a new company's account joins the open
+  budget off budget at once.
 - Acceptance: on a test server with demo data, Wealth and Portfolio show it.
 - Verification: unit tests, then the page exercised on port 5007+.
 
@@ -75,14 +79,20 @@ account, and the grant document can be kept beside the grant, encrypted.
 
 ## Risks
 
-- A daily job that fails leaves vesting a day behind: the page shows the
-  read's date.
+- A server nobody reads for days ingests the vests late: the next read, by
+  the page or a sync, catches up.
 - Large sealed documents grow `account.sqlite` and backups: capped at 10 MB.
 
 ## Progress
 
-- [ ] Milestone 1
-- [ ] Milestone 2
-- [ ] Milestone 3
+- [x] Milestone 1 — 17 tests in `src/equity` (vesting, service, router)
+- [x] Milestone 2 — exercised on a throwaway server with demo data
+- [x] Milestone 3
 
 ## Surprises
+
+- A tracked account's opening row is dated by the snapshot's UTC day, so in
+  the evening (US time) a new company's value counts in the budget only from
+  the next local day. Plaid investment accounts do the same; left as is.
+- Auto-add (L055) only looks at Plaid connections, so the Equity page adds
+  its own account, and offers a button in a budget that lacks it.

@@ -8,9 +8,11 @@ import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import { send } from '@actual-app/core/platform/client/connection';
+import * as monthUtils from '@actual-app/core/shared/months';
 import type { EquityCompanyInput } from '@actual-app/core/types/models';
 import { useQuery } from '@tanstack/react-query';
 
+import { MobileBackButton } from '#components/mobile/MobileBackButton';
 import { MOBILE_NAV_HEIGHT } from '#components/mobile/MobileNavTabs';
 import { MobilePageHeader, Page } from '#components/Page';
 import { OptionTabs } from '#components/portfolio/OptionTabs';
@@ -30,6 +32,31 @@ function utcToday() {
 }
 
 /**
+ * Puts a new company's investment account in the open budget, off budget:
+ * the person made it here, so nobody is asked (L055). Refused on the server
+ * if someone already decided about it. The company is saved either way, and
+ * its view offers to add the account when it is not in this budget.
+ */
+async function addToThisBudget(companyId: string, name: string) {
+  try {
+    const overview = await send('equity-overview-get');
+    if ('error' in overview) return;
+    const company = overview.data.companies.find(c => c.id === companyId);
+    if (!company?.accountId) return;
+    await send('financial-account-map-new', {
+      id: company.accountId,
+      name,
+      // The budget's day, not the server's: a row dated tomorrow would not
+      // count in today's balance.
+      importStartDate: monthUtils.currentDay(),
+      onlyUndecided: true,
+    });
+  } catch {
+    // Not added: the company's view says so, with a button to add it.
+  }
+}
+
+/**
  * Equity in a private company, entered by hand (a stock plan at Carta): the
  * grants, how they vest, and what the vested part is worth at the owner's
  * estimate. Under Accounts, beside the account list.
@@ -44,9 +71,12 @@ export function EquityPage() {
   const today = utcToday();
 
   async function addCompany(input: EquityCompanyInput) {
-    const saved = await change.run(() =>
-      send('equity-company-save', { company: input }),
-    );
+    const saved = await change.run(async () => {
+      const result = await send('equity-company-save', { company: input });
+      if ('error' in result) return result;
+      await addToThisBudget(result.data.id, input.name);
+      return result;
+    });
     if (saved) {
       setSelected(saved.id);
       setIsAdding(false);
@@ -161,7 +191,14 @@ export function EquityPage() {
   return (
     <Page
       header={
-        isNarrowWidth ? <MobilePageHeader title={t('Equity')} /> : t('Equity')
+        isNarrowWidth ? (
+          <MobilePageHeader
+            title={t('Equity')}
+            leftContent={<MobileBackButton />}
+          />
+        ) : (
+          t('Equity')
+        )
       }
     >
       <View

@@ -2356,6 +2356,41 @@ Known limits:
   transaction as `duplicate-rows` until one copy is deleted. The copy is not
   pending.
 
+## Equity entered by hand
+
+Private-company stock has no bank connection, so it is entered by hand on the
+Equity page (Accounts → Equity, `/accounts/equity`) and becomes a source like
+any other ([L060](ARCHITECTURE_LEDGER.md)). `packages/sync-server/src/equity/`
+holds it; `financial/` knows nothing of it.
+
+- **Company:** a name and, when the owner has one, a price per share with
+  where it comes from (409A value, preferred price, or their own estimate) and
+  its date. Without a price the company's value is unknown, never zero.
+- **Grant:** stock options (with a strike), RSUs, or shares owned; the grant
+  date, the number of shares, and, if it vests, a start, a length in months, a
+  cliff, and a period (every month, 3, 6 or 12 months). Shares vest in equal
+  whole parts each period (`floor(shares × k / periods)`); the cliff's periods
+  vest at once when it ends. A month that has no such day ends on its last.
+- **Batch:** provider `manual-equity`, connection = the company's ID, one
+  investment account named after the company. Each grant with vested shares
+  is a position in a security of its own (`derivative` for options, `equity`
+  otherwise, subtype `private company`) at the price per share, or the price
+  less the strike for options, floored at zero. Unvested shares are not
+  positions. The account's balance is the total vested value, or none without
+  a price. A removed company sends no positions and a zero balance.
+- **Version:** revision × 1,000,000 + the UTC day (days since 1970). Saving a
+  company or grant raises the revision; a new day raises the version, so the
+  next read after a vest day ingests again. The server refreshes when a
+  profile's financial store is opened and skips a company already ingested at
+  its version.
+- **Documents:** up to 10 per grant, 10 MB each, PDF, PNG or JPEG by their
+  first bytes. Sealed with the vault key; given back to the owner only.
+
+Routes (`POST`, session and profile, no budget): `/equity/overview`,
+`/companies/save`, `/companies/remove`, `/grants/save`, `/grants/remove`,
+`/documents/add`, `/documents/get`, `/documents/remove`. Read-only keys open
+none of them.
+
 ## Verification and Remaining Milestones
 
 Automated tests cover bank/card/Venmo/PayPal-shaped observations, exact replay,

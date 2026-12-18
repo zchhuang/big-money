@@ -15,14 +15,15 @@ stub only; a run against a real bucket is the owner's (below).
 
 ## What a backup holds
 
-| In the backup                                                                                                                                    | Not in the backup                              |
-| ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
-| `server-files/account.sqlite`: accounts, sessions, budgets list, profiles, Plaid connections, financial records, connector secrets, jobs, alerts | The **vault key** (`PLAID_ENCRYPTION_KEY`)     |
-| `user-files/`: every budget file and its sync messages                                                                                           | `config.json` and `.env` files                 |
-| `.migrate`: which migrations ran                                                                                                                 | The **backup private key**                     |
-|                                                                                                                                                  | `backup-history.log` and `.server.lock.sqlite` |
+| In the backup                                                                                                                                                                | Not in the backup                              |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `server-files/account.sqlite`: accounts, sessions, budgets list, profiles, Plaid connections, financial records, equity and grant documents, connector secrets, jobs, alerts | The **vault key** (`PLAID_ENCRYPTION_KEY`)     |
+| `user-files/`: every budget file and its sync messages                                                                                                                       | `config.json` and `.env` files                 |
+| `.migrate`: which migrations ran                                                                                                                                             | The **backup private key**                     |
+|                                                                                                                                                                              | `backup-history.log` and `.server.lock.sqlite` |
 
-Sealed values (Plaid tokens, connector secrets, financial payloads) stay
+Sealed values (Plaid tokens, connector secrets, financial payloads, equity
+grants and their documents) stay
 sealed with the vault key inside the backup. Everything else in
 `account.sqlite`, and every budget unless you turned on Actual's own
 encryption, is plain, which is why the whole backup is encrypted.
