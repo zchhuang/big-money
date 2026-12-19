@@ -2428,6 +2428,36 @@ Routes (`POST`, session and profile, no budget): `/equity/overview`,
 `/documents/add`, `/documents/get`, `/documents/remove`. Read-only keys open
 none of them.
 
+## Budget setup
+
+`budget/setup` (`packages/loot-core/src/server/budget/setup.ts`, W9.3, L064)
+writes what a person confirmed in budget setup, as one undoable change. It
+checks first and writes nothing, returning `{ error: 'changed' }`, when any
+amount differs from the `was` the person saw or a category in the amounts or
+the yearly costs is gone. Otherwise it writes:
+
+- **The group outside the month.** Found by the ids in the synced pref
+  `budget-outside-month-groups`, then by the name "Outside the month" (a
+  second group of that name cannot be made). Made when neither exists, with
+  the categories "One-offs" and "Moved to investments", each made when
+  missing. Its id is added to the pref. Running setup again makes nothing new.
+- **What was sorted.** The plan's choices are merged into the synced pref
+  `budget-sorted-spending`; a later choice for a payment replaces the earlier.
+- **Past payments, only with `moveExisting`** (D7, off unless the person ticks
+  it): each payment chosen `oneOff` or `moved` gets the matching category. For
+  a split only that part moves. Without it, nothing's category changes.
+- **Yearly schedules.** One per `YearlyCost`, named "<payee> (yearly)": payee,
+  the seen payment's account, the amount (approximate), a yearly date from
+  `nextDate`, and a rule action setting the category. Skipped when a running
+  schedule already has that payee and category.
+- **The month's amounts**, as `budget/set-amounts` does.
+
+The two prefs are written to the `preferences` table, which Undo cannot take a
+new row out of. So the first time setup writes one, it first stores the
+empty value (`[]`, `{}`) outside the undo stack, and Undo restores that. The
+schedule's category goes on its rule in a second batch, because a batch's
+writes are not readable until it ends; both are in the one undoable call.
+
 ## Verification and Remaining Milestones
 
 Automated tests cover bank/card/Venmo/PayPal-shaped observations, exact replay,

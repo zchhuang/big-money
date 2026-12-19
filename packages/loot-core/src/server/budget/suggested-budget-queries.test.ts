@@ -74,9 +74,45 @@ describe('the history a budget is suggested from', () => {
       schedule: null,
       transferId: null,
       isStartingBalance: false,
+      isToOffBudget: false,
     });
 
     const older = await aqlQuery(getOlderAccountsQuery('2016-12-01'));
     expect(older.data).toEqual([{ account: 'checking', count: 1 }]);
+  });
+
+  it('says which transfers go to an account off budget', async () => {
+    await db.insertAccount({ id: 'savings', name: 'Savings' });
+    await db.insertPayee({ id: 'to-loan', name: '', transfer_acct: 'loan' });
+    await db.insertPayee({
+      id: 'to-savings',
+      name: '',
+      transfer_acct: 'savings',
+    });
+    for (const [id, payee] of [
+      ['off', 'to-loan'],
+      ['on', 'to-savings'],
+      ['shop', 'shop'],
+    ]) {
+      await db.insertTransaction({
+        ...base,
+        id,
+        payee,
+        date: '2017-01-09',
+        amount: -5_000,
+      });
+    }
+
+    const { data } = await aqlQuery(
+      getHistoryQuery('2017-01-01', '2017-01-31'),
+    );
+    expect(
+      Object.fromEntries(
+        data.map((row: { id: string; isToOffBudget: unknown }) => [
+          row.id,
+          row.isToOffBudget,
+        ]),
+      ),
+    ).toEqual({ off: true, on: false, shop: false });
   });
 });

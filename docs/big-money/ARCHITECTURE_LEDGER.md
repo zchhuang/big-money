@@ -2010,5 +2010,13 @@ writing, the analysis and the pages follow in tracks T1–T5 of
   `budget/set-amounts`, writes nothing if an amount differs from what was seen.
   Routes: `/budget/setup` and `/budget/one-offs`, which open `/budget` until
   built.
+- **Analysis (T1):** `findSortItems` in `shared/suggested-budget/classify.ts`
+  returns the `SortItem`s of the last 12 full months. `suggestBudget` takes
+  `window` (3, 6 or 12; 6 by default), `lookBack`, `sorted` and
+  `outsideGroups`. `usual` adds `median`, `p25` and `p75`, and
+  `HistoryTransaction` adds `isToOffBudget`. A transfer off budget is left out
+  unless it is sorted or counted `usual`. A month that stood out is sorted
+  under `seasonalMonthId(category, month)`, not a transaction id: `yearly`
+  spreads what it had above the other months and moves nothing.
 - **Never silent:** a payment is sorted only by the person's choice. A
   suggestion is shown as one, never applied unseen.
