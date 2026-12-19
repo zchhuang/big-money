@@ -10,8 +10,8 @@ import { WholeAmount } from '#components/budget/suggest/WholeAmount';
 import { Checkbox } from '#components/forms';
 import { useLocale } from '#hooks/useLocale';
 
-import { amountFor, getChosenYearly, getPaymentsToMove } from './analysis';
-import type { AmountEdits, Choices, SetupGroup } from './analysis';
+import { amountFor, getPaymentsToMove, getYearlySchedules } from './setupModel';
+import type { AmountEdits, Choices, SetupGroup } from './setupModel';
 import { SetupPanel } from './SetupPanel';
 import { StepIntro } from './StepIntro';
 import { SummaryList } from './SummaryList';
@@ -60,7 +60,7 @@ export function SetUpStep({
     0,
   );
   const outside = getPaymentsToMove(items, choices);
-  const yearly = getChosenYearly(items, choices);
+  const yearly = getYearlySchedules(items, choices);
   const nameOf = (item: SortItem) => item.payeeName || t('No payee');
   const categoryOf = (item: SortItem) =>
     (item.category && categoryNames.get(item.category)) || t('No category');

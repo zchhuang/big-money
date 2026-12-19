@@ -1,8 +1,16 @@
 import { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { listen, send } from '@actual-app/core/platform/client/connection';
 import { toMonthCells } from '@actual-app/core/shared/budget-over-time';
 import type { BudgetType } from '@actual-app/core/shared/budget-over-time';
+import * as monthUtils from '@actual-app/core/shared/months';
+import {
+  OUTSIDE_MONTH_GROUPS_PREF,
+  parseOutsideMonthGroups,
+} from '@actual-app/core/shared/outside-month';
+import { findSortItems } from '@actual-app/core/shared/suggested-budget/classify';
+import { getCoverage } from '@actual-app/core/shared/suggested-budget/coverage';
 import type {
   HistoryTransaction,
   SortItem,
@@ -27,18 +35,18 @@ import { useExpectedPayments } from '#components/schedules/useExpectedPayments';
 import { useAccounts } from '#hooks/useAccounts';
 import { useCategories } from '#hooks/useCategories';
 import { useFormat } from '#hooks/useFormat';
+import { useLocale } from '#hooks/useLocale';
 import { usePayees } from '#hooks/usePayees';
 import { useQuery } from '#hooks/useQuery';
 import { useSyncedPref } from '#hooks/useSyncedPref';
 
 import {
-  applyChoices,
-  findSortItemsInterim,
-  getLookBackMonths,
-  getSpendingIds,
+  getSorted,
+  hasEnoughHistory,
+  LOOK_BACK_MONTHS,
   toSetupGroups,
-} from './analysis';
-import type { Choices, SetupGroup } from './analysis';
+} from './setupModel';
+import type { Choices, SetupGroup } from './setupModel';
 
 const SHEET = ['budget-setup', 'sheet'] as const;
 
@@ -48,14 +56,11 @@ export type BudgetSetupData = {
   /** The calculation on the sorted history. */
   suggestion: SuggestedBudget;
   groups: SetupGroup[];
-  /** What to sort, over the look back. Fixed while the page is open. */
+  /** What to sort, over the look back. None with under 3 full months. */
   items: SortItem[];
-  /** The full months looked back over, oldest first. */
-  months: string[];
-  /** The month history starts in, when not from its first day. */
-  partial: string | null;
+  /** How many full months there are to look back over, at most 12. */
+  fullMonths: number;
   transactions: readonly HistoryTransaction[];
-  spendingIds: ReadonlySet<string>;
   unit: number;
 };
 
@@ -72,8 +77,12 @@ export function useBudgetSetup(
   wanted: string,
   today: string,
   choices: Choices,
+  window: number,
 ): BudgetSetupState {
+  const { t } = useTranslation();
+  const locale = useLocale();
   const queryClient = useQueryClient();
+  const [outsidePref] = useSyncedPref(OUTSIDE_MONTH_GROUPS_PREF);
   const format = useFormat();
   const [typePref] = useSyncedPref('budgetType');
   const budgetType: BudgetType =
@@ -164,18 +173,14 @@ export function useBudgetSetup(
   const offBudget = new Set(
     accounts.filter(({ offbudget }) => offbudget).map(({ id }) => id),
   );
+  // A transfer's payee is the account, and has no name of its own.
   const accountNames = new Map(accounts.map(({ id, name }) => [id, name]));
-  const offBudgetPayees = new Map(
+  const transferNames = new Map(
     payees.data
-      .filter(
-        ({ transfer_acct }) =>
-          transfer_acct != null && offBudget.has(transfer_acct),
-      )
-      .map(({ id, transfer_acct }) => [
-        id,
-        accountNames.get(transfer_acct!) ?? '',
-      ]),
+      .filter(({ transfer_acct }) => transfer_acct != null)
+      .map(({ id, transfer_acct }) => [id, accountNames.get(transfer_acct!)]),
   );
+  const outsideGroups = parseOutsideMonthGroups(outsidePref);
   const ids = categories.list.map(({ id }) => id);
   const budgeted = Object.fromEntries(
     ids.map(id => [id, cells[`budget-${id}`] ?? 0]),
@@ -214,27 +219,39 @@ export function useBudgetSetup(
       ]),
     ),
     countedOneOffs: new Set(),
+    window,
+    lookBack: LOOK_BACK_MONTHS,
+    outsideGroups,
   };
 
-  // As it was, to find what to ask about; then as sorted, for the amounts.
-  const unsorted = suggestBudget(input);
-  const spendingIds = getSpendingIds(categories.grouped);
-  const months = getLookBackMonths({
-    firstFull: unsorted.coverage.firstFull,
+  const fullMonths = getCoverage({
+    transactions: history.data,
+    olderAccounts: input.olderAccounts,
     month,
     today,
-  });
-  const items = findSortItemsInterim({
-    transactions: history.data,
-    months,
-    spendingIds,
-    offBudgetPayees,
-    suggestion: unsorted,
-    unit,
-  });
+  }).full.length;
+  const payeeOf = new Map(history.data.map(({ id, payee }) => [id, payee]));
+  const categoryNames = new Map(
+    categories.list.map(({ id, name }) => [id, name]),
+  );
+  // Too little history tells nothing apart, so nothing is asked (D3).
+  const items = hasEnoughHistory(fullMonths)
+    ? findSortItems(input).map(item => ({
+        ...item,
+        payeeName:
+          item.reason.type === 'seasonalMonth'
+            ? t('{{category}} in {{month}}', {
+                category: categoryNames.get(item.category ?? '') ?? '',
+                month: monthUtils.format(item.month, 'MMMM', locale),
+              })
+            : item.payeeName ||
+              transferNames.get(payeeOf.get(item.transactionId) ?? '') ||
+              null,
+      }))
+    : [];
   const suggestion = suggestBudget({
     ...input,
-    ...applyChoices({ transactions: history.data, items, choices }),
+    sorted: getSorted(items, choices),
   });
 
   return {
@@ -242,19 +259,10 @@ export function useBudgetSetup(
     month,
     bounds: bounds.data,
     suggestion,
-    groups: toSetupGroups({
-      groups: categories.grouped,
-      suggestion,
-      items,
-      choices,
-      budgeted,
-      unit,
-    }),
+    groups: toSetupGroups({ suggestion, items, choices, unit }),
     items,
-    months,
-    partial: unsorted.coverage.partial?.month ?? null,
+    fullMonths,
     transactions: history.data,
-    spendingIds,
     unit,
   };
 }

@@ -10,8 +10,8 @@ import { theme } from '@actual-app/components/theme';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { useFormat } from '#hooks/useFormat';
 
-import type { SetupCategory } from './analysis';
 import { RangeStrip } from './RangeStrip';
+import type { SetupCategory } from './setupModel';
 import { SetupReason } from './SetupReason';
 
 type SetupAmountRowProps = {

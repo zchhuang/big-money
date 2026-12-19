@@ -10,7 +10,7 @@ import type {
   SpendingKind,
 } from '@actual-app/core/shared/suggested-budget/models';
 
-import type { Choices } from './analysis';
+import type { Choices } from './setupModel';
 import { SetupPanel } from './SetupPanel';
 import { SortItemRow } from './SortItemRow';
 import { SortSummary } from './SortSummary';

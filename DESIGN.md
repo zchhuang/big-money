@@ -667,11 +667,14 @@ Amounts, Set up. With under 3 full months Sort is skipped.
   a dotted outline. The same four marks are used in every step and the key.
 - **Look back:** the answer first ("A usual month came to about X"), then the 12
   months as columns stacked by kind. Months outside the usual window are
-  dimmer; a partial month is dashed. Below, a strip of facts, with
-  uncategorized spending linked to Review.
+  dimmer; a partial month is dashed. Under the key, "A usual month from the
+  last 3 / 6 / 12 months" picks the window, 6 unless changed. Below, a strip
+  of facts, with uncategorized spending linked to Review.
 - **Sort:** one panel per suggested kind, side by side on a wide window. Each
   payment has its reason in one line and three choices; the suggestion is
-  dashed and nothing is chosen until the person chooses. "Take the suggestions
+  dashed and nothing is chosen until the person chooses. A month with many
+  purchases far above the rest ("Gifts in December") stands under "Probably
+  usual" with two choices; called yearly, it is spread but gets no schedule. "Take the suggestions
   for the N left" is one visible press under the panels. A side panel lists
   what goes outside the month and what becomes yearly.
 - **Amounts:** one panel per group, side by side on a wide window. A row is the

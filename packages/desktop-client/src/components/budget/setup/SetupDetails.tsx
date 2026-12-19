@@ -11,8 +11,8 @@ import { CategoryChart } from '#components/budget/suggest/CategoryChart';
 import { WholeAmount } from '#components/budget/suggest/WholeAmount';
 import { useLocale } from '#hooks/useLocale';
 
-import { kindOf } from './analysis';
-import type { Choices, SetupCategory } from './analysis';
+import { kindOf } from './setupModel';
+import type { Choices, SetupCategory } from './setupModel';
 import { SetupReason } from './SetupReason';
 import { SummaryList } from './SummaryList';
 import { useKindLabels } from './useKindLabels';

@@ -1,3 +1,7 @@
+import {
+  findSortItems,
+  seasonalMonthId,
+} from '@actual-app/core/shared/suggested-budget/classify';
 import type {
   HistoryTransaction,
   SortItem,
@@ -6,16 +10,14 @@ import { suggestBudget } from '@actual-app/core/shared/suggested-budget/suggestB
 import type { CategoryGroupEntity } from '@actual-app/core/types/models';
 
 import {
-  applyChoices,
   aYearAfter,
   buildSetupPlan,
-  findSortItemsInterim,
+  getFullMonths,
   getLookBackColumns,
-  getLookBackMonths,
-  getSpendingIds,
+  getSorted,
   toSetupGroups,
-} from './analysis';
-import type { Choices } from './analysis';
+} from './setupModel';
+import type { Choices } from './setupModel';
 
 // An invented household's 2016, budgeting January 2017. Whole units here,
 // cents in the transactions.
@@ -34,14 +36,16 @@ const groups = [
     is_income: false,
     hidden: false,
     sort_order: 0,
-    categories: ['rent', 'food', 'car', 'insurance', 'investing'].map(id => ({
-      id,
-      name: id[0].toUpperCase() + id.slice(1),
-      group: 'living',
-      is_income: false,
-      hidden: false,
-      sort_order: 0,
-    })),
+    categories: ['rent', 'food', 'car', 'insurance', 'investing', 'gifts'].map(
+      id => ({
+        id,
+        name: id[0].toUpperCase() + id.slice(1),
+        group: 'living',
+        is_income: false,
+        hidden: false,
+        sort_order: 0,
+      }),
+    ),
   },
 ] as unknown as CategoryGroupEntity[];
 
@@ -79,14 +83,21 @@ const history: HistoryTransaction[] = [
     spend(`${month}-01`, 'rent', 1_200),
     spend(`${month}-09`, 'food', FOOD[index]),
     spend(`${month}-14`, 'car', 60),
+    ...(month === '2016-12'
+      ? [3, 8, 12, 17, 21].map(day =>
+          spend(`${month}-${String(day).padStart(2, '0')}`, 'gifts', 103),
+        )
+      : [spend(`${month}-20`, 'gifts', 30)]),
   ]),
   spend('2016-10-21', 'car', 840, 'garage', 'Sample Garage'),
   spend('2016-03-11', 'insurance', 1_140, 'insurer', 'Sample Insurer'),
-  spend('2016-02-15', 'investing', 5_000, 'to-brokerage', 'Sample Brokerage'),
-  spend('2016-08-15', 'investing', 5_000, 'to-brokerage', 'Sample Brokerage'),
+  ...['2016-02-15', '2016-08-15'].map(date => ({
+    ...spend(date, 'investing', 5_000, 'to-brokerage', 'Sample Brokerage'),
+    isToOffBudget: true,
+  })),
 ];
 
-function analyse(choices: Choices, transactions = history) {
+function analyse(choices: Choices, transactions = history, window = 6) {
   const input = {
     groups,
     month: MONTH,
@@ -99,84 +110,60 @@ function analyse(choices: Choices, transactions = history) {
     budgeted: {},
     saved: {},
     countedOneOffs: new Set<string>(),
+    window,
+    lookBack: 12,
   };
-  const unsorted = suggestBudget(input);
-  const months = getLookBackMonths({
-    firstFull: unsorted.coverage.firstFull,
-    month: MONTH,
-    today: TODAY,
-  });
-  const items = findSortItemsInterim({
-    transactions,
-    months,
-    spendingIds: getSpendingIds(groups),
-    offBudgetPayees: new Map([['to-brokerage', 'Sample Brokerage']]),
-    suggestion: unsorted,
-    unit: UNIT,
-  });
+  const items = findSortItems(input);
   const suggestion = suggestBudget({
     ...input,
-    ...applyChoices({ transactions, items, choices }),
+    sorted: getSorted(items, choices),
   });
-  const setupGroups = toSetupGroups({
-    groups,
-    suggestion,
-    items,
-    choices,
-    budgeted: {},
-    unit: UNIT,
-  });
+  const setupGroups = toSetupGroups({ suggestion, items, choices, unit: UNIT });
   const category = (id: string) =>
     setupGroups.flatMap(group => group.categories).find(c => c.id === id);
-  return { months, items, setupGroups, category };
+  return { suggestion, items, setupGroups, category };
 }
 
 const itemFor = (items: SortItem[], category: string) =>
   items.find(item => item.category === category)!;
 
-describe('getLookBackMonths', () => {
-  it('reads the twelve full months before the month to budget', () => {
-    const months = getLookBackMonths({
-      firstFull: '2015-06',
-      month: MONTH,
-      today: TODAY,
-    });
-    expect(months).toEqual(MONTHS);
+describe('the look back', () => {
+  it('shows the twelve full months, and a usual one from the window', () => {
+    const { suggestion } = analyse({});
+    expect(getFullMonths(suggestion)).toEqual(MONTHS);
+    expect(suggestion.coverage.full).toEqual(MONTHS.slice(6));
+    expect(analyse({}, history, 12).suggestion.coverage.full).toEqual(MONTHS);
   });
 
-  it('starts no earlier than the first full month', () => {
-    expect(
-      getLookBackMonths({ firstFull: '2016-10', month: MONTH, today: TODAY }),
-    ).toEqual(['2016-10', '2016-11', '2016-12']);
-  });
-
-  it('has none without history', () => {
-    expect(
-      getLookBackMonths({ firstFull: null, month: MONTH, today: TODAY }),
-    ).toEqual([]);
+  it('works a usual month out from the chosen window', () => {
+    const food = (window: number) =>
+      analyse({}, history, window).category('food')!;
+    expect(food(3).usualMonths).toBe(3);
+    expect(food(3).usual!.average).toBe(
+      Math.round(((248 + 257 + 243) / 3) * UNIT),
+    );
+    expect(food(12).usualMonths).toBe(12);
   });
 });
 
 describe('the payments to sort', () => {
   it('suggests what each lump is, and why, without choosing', () => {
-    const { months, items } = analyse({});
-    expect(months).toEqual(MONTHS);
+    const { items } = analyse({});
     expect(
-      items.map(({ payeeName, suggested, reason }) => [
-        payeeName,
+      items.map(({ transactionId, suggested, reason }) => [
+        transactionId,
         suggested,
-        reason,
+        reason.type,
       ]),
-    ).toEqual([
-      ['Sample Brokerage', 'moved', { type: 'offBudgetTransfer' }],
-      [
-        'Sample Insurer',
-        'yearly',
-        { type: 'onlyPaymentInCategory', months: 12 },
-      ],
-      ['Sample Brokerage', 'moved', { type: 'offBudgetTransfer' }],
-      ['Sample Garage', 'oneOff', { type: 'farAboveUsual', times: 14 }],
-    ]);
+    ).toEqual(
+      expect.arrayContaining([
+        ['2016-02-15-investing-5000', 'moved', 'offBudgetTransfer'],
+        ['2016-08-15-investing-5000', 'moved', 'offBudgetTransfer'],
+        ['2016-03-11-insurance-1140', 'yearly', 'onlyPaymentInCategory'],
+        ['2016-10-21-car-840', 'oneOff', 'farAboveUsual'],
+        [seasonalMonthId('gifts', '2016-12'), 'usual', 'seasonalMonth'],
+      ]),
+    );
   });
 
   it('asks about nothing with under three full months', () => {
@@ -237,23 +224,40 @@ describe('sorting changes the amounts and reasons', () => {
   });
 });
 
+describe('a month that stood out', () => {
+  it('is spread over the year when called yearly, with no schedule', () => {
+    const id = seasonalMonthId('gifts', '2016-12');
+    const usual = analyse({ [id]: 'usual' });
+    const yearly = analyse({ [id]: 'yearly' });
+    const gifts = yearly.category('gifts')!;
+    expect(gifts.yearly.map(({ key }) => key)).toEqual([id]);
+    expect(usual.category('gifts')!.yearly).toEqual([]);
+    expect(gifts.yearly[0].perMonth).toBeGreaterThan(0);
+
+    const plan = buildSetupPlan({
+      month: MONTH,
+      groups: yearly.setupGroups,
+      edits: {},
+      items: yearly.items,
+      choices: { [id]: 'yearly' },
+      transactions: history,
+      moveExisting: false,
+    });
+    expect(plan.choices).toEqual([{ transactionId: id, kind: 'yearly' }]);
+    expect(plan.yearly).toEqual([]);
+  });
+});
+
 describe('getLookBackColumns', () => {
   it('splits each month by kind', () => {
     const { items } = analyse({});
-    const columns = getLookBackColumns({
-      transactions: history,
-      months: MONTHS,
-      partial: null,
-      usualMonths: MONTHS.slice(6),
-      spendingIds: getSpendingIds(groups),
-      items,
-      choices: {},
-    });
+    const { suggestion } = analyse({});
+    const columns = getLookBackColumns({ suggestion, items, choices: {} });
     expect(columns).toHaveLength(12);
     const march = columns[2];
     expect(march.isUsualMonth).toBe(false);
     expect(march.byKind).toEqual({
-      usual: (1_200 + 262 + 60) * UNIT,
+      usual: (1_200 + 262 + 60 + 30) * UNIT,
       yearly: 1_140 * UNIT,
       oneOff: 0,
       moved: 0,

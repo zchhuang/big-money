@@ -6,15 +6,15 @@ import { View } from '@actual-app/components/view';
 
 import { WholeAmount } from '#components/budget/suggest/WholeAmount';
 
-import { amountFor } from './analysis';
+import { SetupAmountRow } from './SetupAmountRow';
+import { SetupDetails } from './SetupDetails';
+import { amountFor } from './setupModel';
 import type {
   AmountEdits,
   Choices,
   SetupCategory,
   SetupGroup,
-} from './analysis';
-import { SetupAmountRow } from './SetupAmountRow';
-import { SetupDetails } from './SetupDetails';
+} from './setupModel';
 import { SetupPanel } from './SetupPanel';
 import { StepIntro } from './StepIntro';
 

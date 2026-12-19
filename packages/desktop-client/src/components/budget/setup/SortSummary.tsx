@@ -5,8 +5,12 @@ import type { SortItem } from '@actual-app/core/shared/suggested-budget/models';
 
 import { WholeAmount } from '#components/budget/suggest/WholeAmount';
 
-import { getChosenYearly, getPaymentsToMove, getYearlyShare } from './analysis';
-import type { Choices } from './analysis';
+import {
+  getChosenYearly,
+  getPaymentsToMove,
+  getYearlyShare,
+} from './setupModel';
+import type { Choices } from './setupModel';
 import { SetupPanel } from './SetupPanel';
 import { SummaryList } from './SummaryList';
 import { useKindLabels } from './useKindLabels';
@@ -66,13 +70,21 @@ export function SortSummary({ items, choices, unit }: SortSummaryProps) {
           name: nameOf(item),
           figure: (
             <Trans>
-              <WholeAmount value={getYearlyShare(item.amount, unit)} /> a month
+              <WholeAmount
+                value={getYearlyShare(
+                  { amount: item.amount, everyMonths: 12 },
+                  unit,
+                )}
+              />{' '}
+              a month
             </Trans>
           ),
         }))}
       />
       <p style={note}>
-        <Trans>Each becomes a yearly schedule, so it shows in Still due.</Trans>
+        <Trans>
+          Each payment becomes a yearly schedule, so it shows in Still due.
+        </Trans>
       </p>
     </SetupPanel>
   );

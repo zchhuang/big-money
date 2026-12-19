@@ -5,7 +5,7 @@ import { theme } from '@actual-app/components/theme';
 import { useFormat } from '#hooks/useFormat';
 import { usePrivacyMode } from '#hooks/usePrivacyMode';
 
-import type { SetupCategory } from './analysis';
+import type { SetupCategory } from './setupModel';
 
 type RangeStripProps = { category: SetupCategory };
 

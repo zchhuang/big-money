@@ -8,8 +8,8 @@ import * as monthUtils from '@actual-app/core/shared/months';
 import { WholeAmount } from '#components/budget/suggest/WholeAmount';
 import { useLocale } from '#hooks/useLocale';
 
-import type { LookBackMonth } from './analysis';
 import { KIND_ORDER, kindStyle } from './kindStyles';
+import type { LookBackMonth } from './setupModel';
 import { ShortAmount } from './ShortAmount';
 
 type KindMonthsProps = {

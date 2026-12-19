@@ -73,7 +73,11 @@ function year(first = 1) {
     ]),
     spend('2016-10-21', 'car', 840, 'garage', 'Fixture Garage'),
     spend('2016-03-11', 'insurance', 1_140, 'insurer', 'Fixture Insurer'),
-    spend('2016-08-15', 'investing', 5_000, 'to-broker', ''),
+    {
+      ...spend('2016-08-15', 'investing', 5_000, 'to-broker', ''),
+      // As the history query reads it from the payee's account.
+      isToOffBudget: true,
+    },
   ].filter(({ date }) => date >= months[0]);
 }
 
@@ -199,6 +203,29 @@ describe('BudgetSetupPage', () => {
     expect(
       screen.getByText('14× a usual Car month', { exact: false }),
     ).toBeInTheDocument();
+  });
+
+  it('works a usual month out from the window chosen', async () => {
+    renderPage();
+    const window = await screen.findByRole('group', {
+      name: 'A usual month from the last',
+    });
+    expect(
+      within(window).getByRole('button', { name: '6 months' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(
+      within(window).getByRole('button', { name: '12 months' }),
+    );
+    expect(
+      screen.getByText(/worked out from the last 12 months/),
+    ).toBeInTheDocument();
+    await next('Sort the payments');
+    await userEvent.click(
+      choices('Fixture Garage').getByRole('button', { name: 'Usual' }),
+    );
+    await next('Amounts');
+    // (11 × 60 + 900) / 12 = 130, plus 10%, up to a multiple of 5.
+    expect(amount('Car')).toHaveValue('145.00');
   });
 
   it('changes the amounts and reasons as payments are sorted', async () => {

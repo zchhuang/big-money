@@ -40,7 +40,7 @@ test.describe('Budget setup', () => {
     await expect(page).toMatchThemeScreenshots();
 
     await setupPage.next('Sort the payments');
-    await expect(setupPage.headline).toHaveText('6 of 6 left to sort');
+    await expect(setupPage.headline).toHaveText('7 of 7 left to sort');
     // Nothing is chosen until the person chooses.
     await expect(
       setupPage.root.getByRole('button', { pressed: true }),
@@ -75,12 +75,10 @@ test.describe('Budget setup', () => {
     await expect(page).toMatchThemeScreenshots();
   });
 
-  // Writes through `budget/setup`, which track T2 builds.
-  // Needs the budget/setup handler (W9.3 T2). Until it lands the handler
-  // throws "not built yet"; remove fixme when it does.
-  test.fixme('sets up the month in one change, and Undo takes it back', async () => {
+  // Writes through `budget/setup` (W9.3 T2).
+  test('sets up the month in one change, and Undo takes it back', async () => {
     await setupPage.next('Sort the payments');
-    await setupPage.next('Take the suggestions for the 6 left');
+    await setupPage.next('Take the suggestions for the 7 left');
     await expect(setupPage.headline).toHaveText('All sorted');
     await setupPage.next('Amounts');
     await setupPage.amount('Groceries').fill('480');
@@ -102,7 +100,12 @@ test.describe('Budget setup', () => {
       page.getByRole('button', { name: 'Set up from your spending' }),
     ).toHaveCount(0);
 
+    // Undo also returns to the page the change was made on, as in the app.
     await page.keyboard.press('ControlOrMeta+z');
+    await expect(setupPage.root).toBeVisible();
+    await new Navigation(page).goToBudgetOverTimePage();
+    await budgetPage.waitFor();
+    await budgetPage.openGroup('Food');
     await expect(
       page.getByRole('button', { name: 'Set up from your spending' }),
     ).toBeVisible();

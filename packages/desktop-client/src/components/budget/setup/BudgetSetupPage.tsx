@@ -16,8 +16,9 @@ import { WealthAlert } from '#components/wealth/WealthAlert';
 import { useLocalPref } from '#hooks/useLocalPref';
 import { useNavigate } from '#hooks/useNavigate';
 
-import type { Choices } from './analysis';
 import { BudgetSetupContent } from './BudgetSetupContent';
+import { DEFAULT_WINDOW } from './setupModel';
+import type { Choices } from './setupModel';
 import { useBudgetSetup } from './useBudgetSetup';
 
 /**
@@ -32,11 +33,13 @@ export function BudgetSetupPage() {
   // The month the Budget page shows is the one to set up.
   const [startMonth] = useLocalPref('budget.startMonth');
   const [choices, setChoices] = useState<Choices>({});
+  const [window, setWindow] = useState<number>(DEFAULT_WINDOW);
   const today = monthUtils.currentDay();
   const state = useBudgetSetup(
     startMonth || monthUtils.currentMonth(),
     today,
     choices,
+    window,
   );
   const title = t('Set up budget');
 
@@ -98,6 +101,8 @@ export function BudgetSetupPage() {
             key={state.month}
             data={state}
             choices={choices}
+            window={window}
+            onWindowChange={setWindow}
             onChoose={(id: string, kind: SpendingKind) =>
               setChoices(current => ({ ...current, [id]: kind }))
             }

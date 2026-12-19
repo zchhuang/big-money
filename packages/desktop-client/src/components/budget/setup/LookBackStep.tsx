@@ -8,36 +8,45 @@ import { WholeAmount } from '#components/budget/suggest/WholeAmount';
 import { PortfolioLink as TextLink } from '#components/portfolio/PortfolioLink';
 import { useLocale } from '#hooks/useLocale';
 
-import { getLookBackColumns, hasEnoughHistory } from './analysis';
-import type { Choices } from './analysis';
 import { Fact } from './Fact';
 import { KindKey } from './KindKey';
 import { KindMonths } from './KindMonths';
+import {
+  getFullMonths,
+  getLookBackColumns,
+  hasEnoughHistory,
+} from './setupModel';
+import type { Choices } from './setupModel';
 import { StepIntro } from './StepIntro';
 import type { BudgetSetupData } from './useBudgetSetup';
+import { WindowPicker } from './WindowPicker';
 
-type LookBackStepProps = { data: BudgetSetupData; choices: Choices };
+type LookBackStepProps = {
+  data: BudgetSetupData;
+  choices: Choices;
+  window: number;
+  onWindowChange: (window: number) => void;
+};
 
 /** Twelve months as they were, and which of them a usual month comes from. */
-export function LookBackStep({ data, choices }: LookBackStepProps) {
+export function LookBackStep({
+  data,
+  choices,
+  window,
+  onWindowChange,
+}: LookBackStepProps) {
   const locale = useLocale();
-  const { months, partial, suggestion, groups, items } = data;
+  const { suggestion, groups, items } = data;
+  const months = getFullMonths(suggestion);
+  const partial = suggestion.coverage.partial?.month ?? null;
   const usualMonths = suggestion.coverage.full;
-  const columns = getLookBackColumns({
-    transactions: data.transactions,
-    months,
-    partial,
-    usualMonths,
-    spendingIds: data.spendingIds,
-    items,
-    choices,
-  });
+  const columns = getLookBackColumns({ suggestion, items, choices });
   const name = (month: string) => monthUtils.format(month, 'MMMM yyyy', locale);
   const usual = groups
     .flatMap(({ categories }) => categories)
     .reduce((total, { usual: entry }) => total + (entry?.average ?? 0), 0);
   const notUsual = items.reduce((total, { amount }) => total + amount, 0);
-  const isEnough = hasEnoughHistory(months);
+  const isEnough = hasEnoughHistory(data.fullMonths);
 
   return (
     <View style={{ gap: 18 }}>
@@ -92,6 +101,13 @@ export function LookBackStep({ data, choices }: LookBackStepProps) {
         <View style={{ gap: 10 }}>
           <KindMonths months={columns} />
           <KindKey />
+          {isEnough && (
+            <WindowPicker
+              value={window}
+              fullMonths={data.fullMonths}
+              onChange={onWindowChange}
+            />
+          )}
           {isEnough && (
             <span style={{ fontSize: 13, color: theme.pageTextSubdued }}>
               <Trans count={usualMonths.length}>

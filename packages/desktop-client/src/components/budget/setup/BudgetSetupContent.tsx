@@ -14,10 +14,10 @@ import { useNavigate } from '#hooks/useNavigate';
 import { undo } from '#undo';
 
 import { AmountsStep } from './AmountsStep';
-import { amountFor, buildSetupPlan, hasEnoughHistory } from './analysis';
-import type { AmountEdits, Choices } from './analysis';
 import { LookBackStep } from './LookBackStep';
 import { SetupBar } from './SetupBar';
+import { amountFor, buildSetupPlan, hasEnoughHistory } from './setupModel';
+import type { AmountEdits, Choices } from './setupModel';
 import { SetupResult } from './SetupResult';
 import { SetUpStep } from './SetUpStep';
 import { SetupSteps } from './SetupSteps';
@@ -31,6 +31,9 @@ type BudgetSetupContentProps = {
   choices: Choices;
   onChoose: (transactionId: string, kind: SpendingKind) => void;
   onTakeSuggestions: () => void;
+  /** How many of the last full months a usual one comes from. */
+  window: number;
+  onWindowChange: (window: number) => void;
 };
 
 /** The steps, what was entered in them, and the one press that writes. */
@@ -39,11 +42,13 @@ export function BudgetSetupContent({
   choices,
   onChoose,
   onTakeSuggestions,
+  window,
+  onWindowChange,
 }: BudgetSetupContentProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const labels = useStepLabels();
-  const steps = getSteps(hasEnoughHistory(data.months));
+  const steps = getSteps(hasEnoughHistory(data.fullMonths));
   const [step, setStep] = useState<SetupStep>('lookBack');
   const [edits, setEdits] = useState<AmountEdits>({});
   const [openId, setOpenId] = useState<string | null>(null);
@@ -133,7 +138,14 @@ export function BudgetSetupContent({
   return (
     <>
       <SetupSteps steps={steps} current={step} onSelect={go} />
-      {step === 'lookBack' && <LookBackStep data={data} choices={choices} />}
+      {step === 'lookBack' && (
+        <LookBackStep
+          data={data}
+          choices={choices}
+          window={window}
+          onWindowChange={onWindowChange}
+        />
+      )}
       {step === 'sort' && (
         <SortStep
           items={items}

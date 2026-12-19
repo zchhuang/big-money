@@ -10,12 +10,15 @@
   `addYearOfSpending` (12 invented months with a yearly premium, a repair, a
   plumber and transfers to an off-budget account); new e2e and VRT specs;
   DESIGN.md "Budget Setup".
-- **Interim, until T1 and T2 merge:** `findSortItemsInterim` in `analysis.ts`
-  finds payments to sort (off-budget transfers, a category's only payment,
-  payments far above usual) and `applyChoices` applies choices before
-  `suggestBudget`. The 3/6/12 window picker is not shown, because the engine
-  is fixed at 6 months. `budget/setup` is stubbed in unit tests, and the e2e
-  test of Set up and Undo is `fixme` until T2's handler lands.
+- **On T1 and T2:** the page calls T1's `findSortItems`, then `suggestBudget`
+  with `window` (3/6/12, shown on Look back), `lookBack: 12`, `sorted` (each
+  item's choice, or its suggestion until chosen) and `outsideGroups`.
+  `setupModel.ts` only shapes the result for the page. A seasonal month
+  (`seasonalMonthId`) called yearly is spread but gets no yearly schedule.
+  Writing goes through T2's `budget/setup`; unit tests stub it, the e2e test
+  uses the real one. The interim finder built before T1 merged was deleted.
+- **Found:** Undo after "Open the budget" returns to the setup page, as Actual's
+  undo restores the page a change was made on; the e2e test goes back to
+  Budget to check.
 - **Checks:** in the PR.
-- **Not verified:** writing and Undo against the real handler (needs T2); the
-  owner's budget.
+- **Not verified:** the owner's budget; 3440 wide.
