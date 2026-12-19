@@ -27,7 +27,7 @@ is to convert them.
 | `src/read-keys/`  | Read-only keys for assistants: one list of the routes a key opens, refused everywhere else                                                                                                                                                                                 | [ASSISTANT_ACCESS.md](../../docs/big-money/ASSISTANT_ACCESS.md)                          |
 | `migrations/`     | Schema for these modules, in Actual's server account database                                                                                                                                                                                                              | [Architecture ledger](../../docs/big-money/ARCHITECTURE_LEDGER.md)                       |
 
-Both modules follow the
+These modules follow the
 [Module Responsibilities](../../AGENTS.md#module-responsibilities) layering:
 transport → service → repository, with models and pure calculations free of
 HTTP and storage.

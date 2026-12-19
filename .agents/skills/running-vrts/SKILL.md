@@ -22,8 +22,9 @@ reduce noise from charts and data.
   immediately, so `yarn workspace @actual-app/web run playwright test <file> -g "<name>"`
   verifies the interaction flow cheaply without needing snapshots — always do
   this first.
-- **With `VRT=true`, each call captures three themes** (`auto` i.e. light,
-  `dark`, `midnight`), producing numbered snapshots:
+- **With `VRT=true`, each call captures three snapshots**: a stale `auto`
+  setting (Actual's retired system mode, which must render as Normal), Normal
+  (`dark`) and Late (`midnight`), producing numbered snapshots:
   `<file>.test.ts-snapshots/<Describe>-<test-name>-N-chromium-linux.png`.
   One test with 2 assertions → 6 PNGs.
 - **Masking:** elements with `data-vrt-mask="true"` are masked out of
@@ -116,7 +117,5 @@ Run all yarn commands from the repo root.
 
 ## Fallback without docker
 
-There is no CI fallback in this fork: the `/update-vrt` workflow was removed
-with the other upstream-only workflows, because it needs a token this repo does
-not have. Generate snapshots with docker, or say in the PR that they are
-missing.
+No CI workflow updates snapshots in this repository. Generate them with docker,
+or say in the PR that they are missing.

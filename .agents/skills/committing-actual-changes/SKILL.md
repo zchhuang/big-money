@@ -1,9 +1,9 @@
 ---
 name: committing-actual-changes
-description: Use whenever creating, drafting, finalizing, or amending a git commit or a pull request in the Actual Budget repo (actualbudget/actual) — including phrases like "commit this", "make a commit", "stage and commit", "open a PR", "create a pull request", "send this for review", "push these changes", "ship it", "submit a PR", "raise a PR", or any time finishing implementation work in this repo where committing or opening a PR is the natural next step. Also trigger when the user mentions the `[AI]` prefix, the PR template, git hooks, or `--no-verify` in this repo. The repo enforces strict, non-obvious rules for AI-generated contributions (mandatory `[AI]` prefix on every commit message and PR title, a filled-in PR description with before/after screenshots for visual changes, never skipping hooks, specific git-safety constraints, a pre-commit quality checklist) and not following them produces commits and PRs that have to be redone or manually fixed by a maintainer.
+description: Use whenever creating, drafting, finalizing, or amending a git commit or a pull request in this repo (Big Money, a fork of Actual Budget) — including phrases like "commit this", "make a commit", "stage and commit", "open a PR", "create a pull request", "send this for review", "push these changes", "ship it", "submit a PR", "raise a PR", or any time finishing implementation work in this repo where committing or opening a PR is the natural next step. Also trigger when the user mentions the `[AI]` prefix, the PR template, git hooks, or `--no-verify` in this repo. The repo enforces strict, non-obvious rules for AI-generated contributions (mandatory `[AI]` prefix on every commit message and PR title, a filled-in PR description as the audit log, before/after screenshots for visual changes, no private data in PRs) and not following them produces commits and PRs that have to be redone or fixed by hand.
 ---
 
-# Committing Changes in actualbudget/actual
+# Committing Changes in Big Money
 
 Before creating any git commit or pull request in this repo, read:
 
@@ -31,5 +31,3 @@ The PR-template rule and the rest live in the rules file. Read it before each co
 ## Why this matters
 
 Maintainers triage AI-authored contributions separately, and the `[AI]` prefix is what makes that triage fast. Without it the PR looks like a normal human contribution and the wrong review process gets applied. The PR description is the project's audit log: months later it is how anyone finds out what a change did, why, and what was actually checked. That is why Testing marks each claim verified or unverified rather than implying everything was tested, why visual changes carry before/after screenshots, and why the Checklist boxes stay unchecked for the human who reviews the change.
-
-The rules file is short. Read it.

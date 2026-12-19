@@ -1,6 +1,6 @@
 ---
 name: review-actual-pr
-description: Comprehensive review of a pull request in the actualbudget/actual repo. Performs an offline code review against the repo's CODE_REVIEW_GUIDELINES.md and AGENTS.md (no GitHub comments are ever posted), then browser-tests the change with playwright-cli. For bug PRs, reproduces the issue on edge.actualbudget.org first and verifies the fix on the Netlify preview; for feature/enhancement PRs, exercises the change on the preview and captures annotated screenshots highlighting the new functionality. Use whenever the user asks to review, test, validate, vet, sanity-check, QA, or otherwise look at a PR / pull request in the Actual Budget repo — including phrases like "review #1234", "check this PR", "test the fix in 1234", "does PR 1234 work", "validate PR 1234", or when given a github.com/actualbudget/actual/pull/N URL. Trigger even when the user doesn't explicitly say "review".
+description: Comprehensive review of a pull request in upstream Actual Budget (actualbudget/actual), not in this fork. Performs an offline code review against the repo's CODE_REVIEW_GUIDELINES.md and AGENTS.md (no GitHub comments are ever posted), then browser-tests the change with playwright-cli. For bug PRs, reproduces the issue on edge.actualbudget.org first and verifies the fix on the Netlify preview; for feature/enhancement PRs, exercises the change on the preview and captures annotated screenshots highlighting the new functionality. Use when the user asks to review, test, validate, vet, sanity-check, QA, or otherwise look at an upstream actualbudget/actual PR — "review actualbudget/actual#1234", "does upstream PR 1234 work", or a github.com/actualbudget/actual/pull/N URL — even when they don't say "review". A bare PR number ("review #185", "check this PR") means this fork's own PR: not for this skill; name `/review-diff` instead.
 allowed-tools: Bash(gh:*) Bash(playwright-cli:*) Bash(npx:*) Bash(mkdir:*) Bash(ls:*) Bash(git:*) Bash(cat:*) Bash(mv:*) Read Edit Write
 ---
 
@@ -179,7 +179,7 @@ preview testing, the first-run flow is:
 2. Click **"Don't use a server"**.
 3. Click **"View demo"**.
 
-This loads a populated test budget with realistic accounts, transactions, categories, and budgeted amounts — far more useful than starting empty (per `AGENTS.md` "Testing and previewing the app"). The demo data is the same on edge and preview, so reproductions translate directly.
+This loads a populated test budget with realistic accounts, transactions, categories, and budgeted amounts — far more useful than starting empty. The demo data is the same on edge and preview, so reproductions translate directly.
 
 If the page already shows a budget (state was preserved from a previous session), use it as-is. If you need a fresh state, clear localStorage:
 

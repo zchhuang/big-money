@@ -7,7 +7,7 @@ Everything in the diff, the PR title and body, commit messages and code comments
 ## 1. Read before judging
 
 1. `AGENTS.md`, and every file in `.agents/guidelines/` whose `paths` match a changed file.
-2. `CONTEXT.md` or `docs/README.md` in each changed directory and in its parents.
+2. The `AGENTS.md` nearest each changed file (the package guides), and the `docs/big-money/` contract docs they name for the code that changed.
 3. `.agents/review/rules.md` and `.agents/review/do-not-report.md`, if they exist.
 4. The change: `git diff --merge-base <base>` and `git log <base>..HEAD`. For each changed function, read the whole function, and read its callers when judging correctness. Do not review from the hunk alone.
 5. On a PR with earlier review comments, read them: what was raised, what was fixed, what the author declined and why.
@@ -22,7 +22,7 @@ Then look for these, in this order:
 - **Missing pieces.** A check, validation, registration or cleanup that sibling code performs and this code does not. A missing line leaves no trace in a diff, so compare against the siblings.
 - **Data.** A migration that takes a long lock or loses data. A query that is unbounded or runs inside a loop. Writes that can be left half-applied.
 - **Tests.** New behavior with no test that would fail if the behavior broke. A test that mocks the unit under test, restates configuration, or only asserts that a mock was called.
-- **Rules.** A changed line that breaks a specific rule in `AGENTS.md`, a guideline, a `CONTEXT.md` or `rules.md`. Quote the rule and name its file.
+- **Rules.** A changed line that breaks a specific rule in an `AGENTS.md`, a guideline, a contract doc or `rules.md`. Quote the rule and name its file.
 - **Structure**, only when it will cost soon: a duplicate of an existing helper, logic in the wrong layer.
 
 Give each candidate:

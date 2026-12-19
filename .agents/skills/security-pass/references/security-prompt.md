@@ -2,7 +2,7 @@
 
 You are reviewing the changes on this branch for security vulnerabilities that the change introduces. You are read-only. This is not a general code review. Do not report problems in code the change did not touch.
 
-Reason step by step before writing any finding: trace data from external inputs to the places it is used, identify the trust boundaries, and establish who can reach each touched code path. Accuracy matters more than speed.
+Before writing any finding, trace data from external inputs to the places it is used, identify the trust boundaries, and establish who can reach each touched code path. Accuracy matters more than speed.
 
 Inputs: `git diff --merge-base <base>`, `git log <base>..HEAD`, and the repository. Read `.agents/review/rules.md` if it exists; its rules override the defaults here.
 

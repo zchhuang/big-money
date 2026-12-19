@@ -31,7 +31,7 @@ Findings from a local reviewer (a subagent's report) are handled the same way, w
 
 Every comment gets an answer, including the ones you decline. Where you give it depends on what you were asked:
 
-- **The user asked you to respond on the PR, or you are following the `shepherd-pr` skill:** post each answer as a reply in its thread.
+- **The user asked you to respond on the PR:** post each answer as a reply in its thread.
 - **Otherwise** (for example "fix the review findings"): make the code changes, and give the user a list of every comment with your decision and the reply you propose. Do not post. They post, or tell you to.
 
 ## What an answer says

@@ -27,7 +27,7 @@ If there is code that shows the miss, the code is the ground truth. Use the user
 | a noise complaint ("stop reporting X")       | `.agents/review/do-not-report.md`                                                                        | it removes noise without weakening real rules        |
 | judgment while writing code in certain paths | the matching file in `.agents/guidelines/`                                                               | it loads only when those paths are touched           |
 | judgment that applies everywhere             | `AGENTS.md`                                                                                              | it is read every session, so the bar is highest here |
-| a fact about one module                      | that module's `CONTEXT.md`                                                                               | it lives next to the code it describes               |
+| a fact about one package or module           | that package's `AGENTS.md`, or the module's contract doc in `docs/big-money/`                            | it loads when someone works there                    |
 
 Prefer a row higher in the table. Prose is the weakest enforcement: use it only when nothing mechanical can express the rule. If you choose prose where a check was possible, say why.
 

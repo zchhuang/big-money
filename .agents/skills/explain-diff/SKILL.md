@@ -22,7 +22,7 @@ One Markdown file, by default `notes/<YYYYMMDD>_<slug>/EXPLAIN.md` (`REVIEW.md` 
 ## Sections
 
 1. **TLDR.** Three to five sentences: what the change does and why. Name the PR if there is one.
-2. **Background.** The existing system as far as this change needs it. Read the nearest `CONTEXT.md` and `docs/` and cite the specific invariant or decision the change builds on. Include a diagram of the components involved, using the real module and function names.
+2. **Background.** The existing system as far as this change needs it. Read the nearest package `AGENTS.md` and the `docs/big-money/` docs it names, and cite the specific invariant or decision the change builds on. Include a diagram of the components involved, using the real module and function names.
 3. **Intuition.** The essential idea, shown on toy data: a three-row example, with **every** case or branch the change introduces worked through to its outcome (a table of case, input, outcome works well). A before and after pair of the Background diagram is usually the most useful figure.
 4. **Code.** A walkthrough grouped in a sensible order. For each group: what changed and what forced it to change. Quote the few lines that matter. Where a function branches (flag, mode, fallback), describe both sides. For a changed multi-step flow, add a sequence diagram with the changed steps marked.
 5. **Verification.** What was run and what it showed; the exact command to re-run the tests; step-by-step manual checks covering each surface the change touches, including the off state of any flag and any error or rollback path. State what was not verified.

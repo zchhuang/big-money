@@ -61,7 +61,8 @@ yarn workspace @actual-app/web e2e
 ```
 
 The app opens on Log in or Sign up, which need the sync server: run
-`yarn start:server-dev` and open localhost:5006. Right after signing in, the
+`yarn start:test-server` and open localhost:5007 (never 5006, the owner's real
+server; see [SERVER.md](../../docs/big-money/SERVER.md)). Right after signing in, the
 account home (`components/manager/AccountHome.tsx`) makes the first budget
 ("My budget"), opens a single budget, or lists several; any other visit to it
 shows the list. `yarn start` alone (port 3001) has no server and shows an

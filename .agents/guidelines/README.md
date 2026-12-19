@@ -2,7 +2,7 @@
 
 Declarative rules for particular parts of the codebase. One file per topic.
 
-A guideline answers "when I touch these paths, what must be true?" It is not a procedure. Step-by-step work belongs in a skill under `.agents/skills/`. A fact about one module belongs in that module's `CONTEXT.md`.
+A guideline answers "when I touch these paths, what must be true?" It is not a procedure. Step-by-step work belongs in a skill under `.agents/skills/`. A fact about one package belongs in that package's `AGENTS.md`, and module detail in its contract doc under `docs/big-money/`.
 
 ## Format
 

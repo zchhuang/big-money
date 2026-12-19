@@ -88,17 +88,17 @@ rejected directions there are not options to revive without the user.
 `yarn workspace <workspace-name> run <command>` for one package.
 
 ```bash
-yarn typecheck          # ALWAYS run before committing
+yarn typecheck          # run before committing
 yarn lint:fix           # oxlint + oxfmt, with auto-fix
 yarn test               # all packages via lage; runs once and exits
 yarn start              # web app only (3001); no server, so an error screen
-yarn start:server-dev   # sync server + web app; open localhost:5006
+yarn start:test-server  # sync server + web app on localhost:5007, throwaway data
 yarn start:desktop      # Electron app
 ```
 
 Requires Node.js >=22 and Yarn ^4.9.1. If `yarn` is not on PATH, use
-`node .yarn/releases/yarn-4.17.1.cjs <command>`. For demo data, sign in on
-`yarn start:server-dev` (localhost:5006) and open `/dev/demo` (dev builds).
+`node .yarn/releases/yarn-4.17.1.cjs <command>`. Demo data and tests go on the
+test server; open `/dev/demo`. 5006 is the owner's real server; never use it.
 
 ## Definition of Done
 

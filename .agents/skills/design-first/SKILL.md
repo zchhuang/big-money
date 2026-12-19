@@ -12,7 +12,7 @@ description: Explore before building. Use before a change that adds a module, a 
 Before proposing anything:
 
 - Search for functions, components and helpers that already do part of the job: by name, by concept, by the types involved.
-- Read `CONTEXT.md` and `docs/README.md` in the directories you expect to touch, and in their parents. Read every guideline in `.agents/guidelines/` whose scope matches.
+- Read the `AGENTS.md` of each package you expect to touch and the `docs/big-money/` contract docs it points to. Read every guideline in `.agents/guidelines/` whose scope matches.
 - Find one place in the codebase that solves a similar problem and note how it does it.
 
 Report what you found, with paths. If something existing covers the need, the proposal is "use it".
