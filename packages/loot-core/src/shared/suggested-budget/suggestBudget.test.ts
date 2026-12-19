@@ -138,6 +138,9 @@ describe('the amount', () => {
       average: 9_000,
       low: 4_000,
       high: 10_000,
+      median: 10_000,
+      p25: 10_000,
+      p75: 10_000,
     });
     expect(of('gifts')).toMatchObject({ amount: 0, isReady: false });
   });
