@@ -54,6 +54,9 @@ export type SyncedPrefs = Partial<
     | `wealth-class-${string}`
     // What was paid for property kept by hand, and when (JSON, cents).
     | `property-purchase-${string}`
+    // Big Money: budget setup (L064), see #shared/outside-month.
+    | 'budget-outside-month-groups'
+    | 'budget-sorted-spending'
     // TODO: pull from src/components/modals/ImportTransactions.js
     | `parse-date-${string}-${'csv' | 'qif'}`
     | `import-reimport-deleted-${string}`

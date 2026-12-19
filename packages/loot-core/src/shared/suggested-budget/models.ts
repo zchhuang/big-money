@@ -125,3 +125,79 @@ export type SuggestedBudget = {
   /** Payments due in the month that no category is known for. */
   unplaced: ScheduledPayment[];
 };
+
+/**
+ * What a large or unusual payment turned out to be, as the person said in
+ * budget setup (L064):
+ * - `usual`: ordinary spending, in the monthly amount.
+ * - `yearly`: comes again every year or so; spread over the months.
+ * - `oneOff`: spending that is not expected again; outside the month.
+ * - `moved`: money moved to the person's own accounts, never spending.
+ */
+export type SpendingKind = 'usual' | 'yearly' | 'oneOff' | 'moved';
+
+/** Why setup asks about a payment. Words are the page's; these are facts. */
+export type SortReason =
+  | { type: 'offBudgetTransfer' }
+  | { type: 'onlyPaymentInCategory'; months: number }
+  | { type: 'aYearApart'; previousDate: string }
+  | { type: 'farAboveUsual'; times: number }
+  | { type: 'seasonalMonth'; usual: number };
+
+/** A payment setup asks about. `amount` is positive. Never sorted unasked. */
+export type SortItem = {
+  transactionId: string;
+  date: string;
+  month: string;
+  amount: number;
+  payeeName: string | null;
+  category: CategoryEntity['id'] | null;
+  /** What the app would answer; shown, never applied without a choice. */
+  suggested: SpendingKind;
+  reason: SortReason;
+};
+
+/** The person's answer for one payment. */
+export type SortChoice = { transactionId: string; kind: SpendingKind };
+
+/** A payment confirmed as yearly: setup makes a yearly schedule from it. */
+export type YearlyCost = {
+  transactionId: string;
+  payee: string | null;
+  category: CategoryEntity['id'];
+  amount: number;
+  /** The next date it is expected on, a year after the one seen. */
+  nextDate: string;
+};
+
+/** One amount for the month, with what the category had when it was shown. */
+export type SetupAmount = {
+  category: CategoryEntity['id'];
+  amount: number;
+  was: number;
+};
+
+/** Everything budget setup writes, as one change that Undo takes back. */
+export type SetupPlan = {
+  /** The one month the amounts are for (L057). */
+  month: string;
+  amounts: readonly SetupAmount[];
+  choices: readonly SortChoice[];
+  yearly: readonly YearlyCost[];
+  /**
+   * Also move the past payments sorted as one-offs or moved money into the
+   * group outside the month. Off unless the person confirms it (D7): otherwise
+   * they keep their category and are only remembered as sorted.
+   */
+  moveExisting: boolean;
+};
+
+export type SetupResult =
+  | { error: 'changed' }
+  | {
+      error: null;
+      /** The group outside the month, made if there was none. */
+      groupId: CategoryGroupEntity['id'];
+      oneOffCategory: CategoryEntity['id'];
+      movedCategory: CategoryEntity['id'];
+    };
