@@ -90,3 +90,54 @@ it('keeps hidden groups in the total, and gives a refund no part', () => {
   ]);
   expect(hidden).toEqual({ spent: 100, budgeted: 20 });
 });
+
+it('is as before when nothing is outside the month', () => {
+  const budget = build({ home: [300, 400, 100], food: [100, 0, 0] });
+  const shares = buildMonthShares(budget, month, []);
+  expect(shares.outside).toBeNull();
+  expect(
+    buildMonthShares(budget, month, [], {
+      groups: new Set(),
+      payments: [],
+    }),
+  ).toEqual(shares);
+});
+
+it('keeps a group outside the month in a row of its own', () => {
+  const { groups, outside, hidden, total, unplacedDue } = buildMonthShares(
+    build({ home: [300, 400, 100], food: [100, 0, 0], out: [5840, 0, 0] }),
+    month,
+    [
+      { categoryId: 'out-1', amount: -1000 },
+      { categoryId: 'home-1', amount: -50 },
+    ],
+    { groups: new Set(['out']), payments: [] },
+  );
+  expect(groups.map(({ id }) => id)).toEqual(['home', 'food']);
+  expect(groups[0]).toMatchObject({ share: 0.75, due: 50 });
+  expect(outside).toEqual({ spent: 5840, budgeted: 0 });
+  expect(hidden).toBeNull();
+  expect(total.spent).toBe(6240);
+  expect(unplacedDue).toBe(0);
+});
+
+it('takes a sorted payment out of its category, into the row', () => {
+  const { groups, outside, hidden } = buildMonthShares(
+    build({ home: [900, 400, -500], food: [100, 0, 0] }),
+    month,
+    [],
+    {
+      groups: new Set(),
+      payments: [
+        { id: 't1', date: `${month}-04`, category: 'home-1', amount: -700 },
+        { id: 't2', date: '2026-11-04', category: 'home-1', amount: -60 },
+      ],
+    },
+  );
+  expect(groups).toMatchObject([
+    { id: 'home', spent: 200, share: 2 / 3, categories: [{ spent: 200 }] },
+    { id: 'food', spent: 100 },
+  ]);
+  expect(outside).toEqual({ spent: 700, budgeted: 0 });
+  expect(hidden).toBeNull();
+});

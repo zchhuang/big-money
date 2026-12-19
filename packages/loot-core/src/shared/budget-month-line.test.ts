@@ -250,3 +250,53 @@ describe('isSpendingDue', () => {
     expect(actual).toBe(expected);
   });
 });
+
+describe('what is outside the month (L064)', () => {
+  it('leaves out a group outside the month', () => {
+    const groups: CategoryGroupEntity[] = [
+      {
+        id: 'a',
+        name: 'a',
+        categories: [{ id: 'food', name: 'f', group: 'a' }],
+      },
+      {
+        id: 'out',
+        name: 'out',
+        categories: [{ id: 'one', name: 'o', group: 'out' }],
+      },
+    ];
+    expect([
+      ...getSpendingCategories('envelope', groups, new Set(['out'])),
+    ]).toEqual(['food']);
+  });
+
+  it('takes sorted payments out of the month and of a usual month', () => {
+    const line = build({
+      spending: [
+        spend('2026-11-03', 900),
+        spend('2026-11-05', 100),
+        spend('2026-12-04', 940, 'home'),
+      ],
+    });
+    const without = buildMonthLine({
+      month: '2026-12',
+      today: '2026-12-16',
+      budgeted: 1000,
+      spending: [
+        spend('2026-11-03', 900),
+        spend('2026-11-05', 100),
+        spend('2026-12-04', 940, 'home'),
+      ],
+      categories,
+      due: [],
+      leftOut: [
+        { id: 'a', date: '2026-11-03', category: 'food', amount: -900 },
+        { id: 'b', date: '2026-12-04', category: 'home', amount: -840 },
+        { id: 'c', date: '2026-12-04', category: 'pay', amount: -5 },
+      ],
+    });
+    expect(line).toMatchObject({ spent: 940, usual: 1000 });
+    expect(without).toMatchObject({ spent: 100, usual: 100 });
+    expect(without.days[4].spent).toBe(100);
+  });
+});

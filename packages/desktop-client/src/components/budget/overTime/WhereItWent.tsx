@@ -8,7 +8,13 @@ import type {
   BudgetOverTime,
   BudgetType,
 } from '@actual-app/core/shared/budget-over-time';
+import * as monthUtils from '@actual-app/core/shared/months';
 
+import { OutsideMonthRow } from '#components/budget/one-offs/OutsideMonthRow';
+import {
+  useOutsideMonth,
+  useOutsideMonthPrefs,
+} from '#components/budget/one-offs/useOutsideMonth';
 import { useWideLayout } from '#hooks/useWideLayout';
 
 import { Amount } from './Amount';
@@ -38,7 +44,12 @@ export function WhereItWent({
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
   const { isWide } = useWideLayout();
-  const { groups, hidden, total, unplacedDue } = buildMonthShares(
+  const prefs = useOutsideMonthPrefs();
+  const read = useOutsideMonth(
+    monthUtils.firstDayOfMonth(month),
+    monthUtils.lastDayOfMonth(month),
+  );
+  const { groups, hidden, outside, total, unplacedDue } = buildMonthShares(
     budget,
     month,
     bills.kind === 'ready'
@@ -47,6 +58,10 @@ export function WhereItWent({
           amount: occurrences[0].amount,
         }))
       : [],
+    // Until the sorted payments are read, the groups are left out already.
+    read.kind === 'ready'
+      ? read.outside
+      : { groups: prefs.groups, payments: [] },
   );
   const scale = Math.max(
     0,
@@ -152,6 +167,14 @@ export function WhereItWent({
             </span>
             {figures(hidden)}
           </div>
+        )}
+        {outside && (
+          <OutsideMonthRow
+            month={month}
+            style={{ ...row, color: theme.pageTextSubdued }}
+          >
+            {figures(outside)}
+          </OutsideMonthRow>
         )}
         <div style={{ ...row, fontWeight: 600 }}>
           <span style={{ textAlign: 'left' }}>

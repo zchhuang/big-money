@@ -630,6 +630,12 @@ Under the line, beside the months. It took the place of the group panels and the
   With neither it says "no category yet", is in no group, and the total of those
   is named under the list.
 - **Hidden groups** have a row of their own, so the rows add up to the total.
+- **Outside the month** (L064): a group kept outside it is not a row of its
+  own, and a sorted payment leaves its category's figures. Both are in one
+  row, "Outside the month", which opens One-offs This Year. The header's
+  spent and budget, Month by month, the month line, a usual month and budget
+  alerts leave them out the same way, and Cover never offers a category
+  outside the month.
 
 ### Suggested Budget
 
@@ -654,6 +660,31 @@ Under the line, beside the months. It took the place of the group panels and the
   out of line is open from the start.
 - **The bar at the foot** stays in view with the total and "Budget N categories".
   On a phone it stands where the tabs are elsewhere.
+
+### One-offs This Year
+
+`/budget/one-offs` (`components/budget/one-offs/`), L064. What is kept outside
+the month: the categories of the groups outside it, and the past payments
+sorted as one-offs or moved money that stayed in their own category.
+
+- **The answer first:** "Outside the month in 2026: X", in the Display size
+  (24px on a phone), Chalk. Under it, how much was spent and how much was moved
+  to the person's own accounts. Moved is what was sorted so, or a transfer.
+- **The year** has arrows either side, as the month does on Budget, and is in
+  the address (`?year=`) for any year but this one.
+- **The table:** a row a category, with its group under its name in Chalk Dim;
+  a column a month and the year's total last, then a Total row. Nothing in a
+  month is a dim "·". On a phone it scrolls sideways with the category held at
+  the left.
+- **The payments** beneath, the newest first: what it was, then the date,
+  spent or moved, and its category ("Food, sorted as not usual" when it was only
+  sorted), with a signed amount. Side by side on a wide window.
+- **No gold:** nothing here is an action. Before setup the page says nothing is
+  kept outside the month yet.
+- **From "Where it went":** a row "Outside the month" under the hidden groups,
+  in Chalk Dim, so the rows still add up to the total. Its name opens this page
+  at its year. Its figures are not spending: no bar and no share. With no group
+  outside the month and nothing sorted, the row is not there.
 
 ### Names Corrected In Place
 
