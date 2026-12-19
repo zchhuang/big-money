@@ -2012,3 +2012,8 @@ writing, the analysis and the pages follow in tracks T1–T5 of
   built.
 - **Never silent:** a payment is sorted only by the person's choice. A
   suggestion is shown as one, never applied unseen.
+- **Readers (T4, 2026-12-19):** `shared/one-offs.ts` gives what a month
+  leaves out; "Where it went" shows it as one "Outside the month" row so the
+  rows still add up. In the tally, a payment is moved money when it is sorted
+  `moved` or is a transfer; sorted `yearly` payments leave the month but are
+  not tallied.

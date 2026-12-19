@@ -141,9 +141,12 @@ describe('readBudgetAlerts', () => {
       ],
     });
     await sheet.waitOnSpreadsheet();
+    // The test budget's own categories have random figures: only these two
+    // are this test's.
     const ids = async () =>
       (await readBudgetAlerts({ ...SETTINGS, month: false }, TODAY)).crossings
         .map(({ categoryId }) => categoryId)
+        .filter(id => id === food || id === oneOffs)
         .sort();
     expect(await ids()).toEqual([food, oneOffs].sort());
 
