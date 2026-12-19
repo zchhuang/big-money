@@ -4,7 +4,7 @@ import type { HistoryTransaction, OneOff } from './models';
 /** Fewer months cannot show what is usual, so nothing is out of line. */
 export const MONTHS_TO_COMPARE = 3;
 /** A month is out of line this far above the others' middle one. */
-const FAR_ABOVE = 1.6;
+export const FAR_ABOVE = 1.6;
 /** One purchase has to explain at least this much of what is too much. */
 const EXPLAINS = 0.3;
 
@@ -14,6 +14,24 @@ export function median(values: readonly number[]) {
   return sorted.length % 2 === 1
     ? sorted[middle]
     : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+/** The value a share `q` of them is at or below, between the nearest two. */
+export function percentile(values: readonly number[], q: number) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const at = (sorted.length - 1) * q;
+  const low = Math.floor(at);
+  const high = Math.min(low + 1, sorted.length - 1);
+  return sorted[low] + (sorted[high] - sorted[low]) * (at - low);
+}
+
+/**
+ * What the other months of a category usually come to, and how far above it a
+ * month has to be to be out of line.
+ */
+export function getLimit(others: readonly number[], smallest: number) {
+  const middle = Math.max(0, others.length === 0 ? 0 : median(others));
+  return { middle, limit: Math.max(middle * FAR_ABOVE, middle + smallest) };
 }
 
 /**
@@ -33,8 +51,10 @@ export function findOneOffs(
   if (months.length < MONTHS_TO_COMPARE) return [];
   return months.flatMap(({ month, spent, transactions }) => {
     const others = months.filter(m => m.month !== month);
-    const middle = Math.max(0, median(others.map(m => m.spent)));
-    const limit = Math.max(middle * FAR_ABOVE, middle + smallest);
+    const { middle, limit } = getLimit(
+      others.map(m => m.spent),
+      smallest,
+    );
     const isRegular = ({ payee, amount }: HistoryTransaction) =>
       others.filter(other =>
         other.transactions.some(

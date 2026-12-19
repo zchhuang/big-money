@@ -12,6 +12,11 @@ export type HistoryTransaction = {
   schedule: string | null;
   transferId: string | null;
   isStartingBalance: boolean;
+  /**
+   * A transfer whose other account is off budget, such as a brokerage: money
+   * moved, not spent (L064, D2). Absent where it was not read.
+   */
+  isToOffBudget?: boolean;
 };
 
 /** A scheduled payment of the month to budget. `amount` is positive. */
@@ -76,8 +81,18 @@ export type CategorySuggestion = {
   name: string;
   amount: number;
   basis: SuggestionBasis;
-  /** Over the full months, without what is left out or spread. */
-  usual: { average: number; low: number; high: number } | null;
+  /**
+   * Over the full months of the window, without what is left out or spread.
+   * The median and the quartiles are shown beside the average as facts (D5).
+   */
+  usual: {
+    average: number;
+    low: number;
+    high: number;
+    median: number;
+    p25: number;
+    p75: number;
+  } | null;
   months: CategoryMonth[];
   oneOffs: OneOff[];
   bills: LongBill[];

@@ -1,11 +1,33 @@
 import * as monthUtils from '#shared/months';
+import type { CategoryGroupEntity } from '#types/models';
 
 import type { HistoryCoverage, HistoryTransaction } from './models';
 
-/** How many of the last full months a usual one is worked out from. */
+/** How many full months are read at most: a year, to see yearly costs (D4). */
+export const HISTORY_MONTHS = 12;
+/** How many of the last full months a usual one comes from unless chosen (D4). */
 export const MOST_MONTHS = 6;
 /** Below this share of the spending, an account says little about a month. */
 const SMALL_SHARE = 0.05;
+
+/**
+ * The groups whose spending a month is budgeted for, with their shown
+ * categories: not income, not hidden, and not kept outside the month (L064).
+ */
+export function getSpendingGroups(
+  groups: readonly CategoryGroupEntity[],
+  outsideGroups: ReadonlySet<string> = new Set(),
+) {
+  return groups
+    .filter(
+      group =>
+        !group.is_income && !group.hidden && !outsideGroups.has(group.id),
+    )
+    .map(group => ({
+      ...group,
+      categories: (group.categories ?? []).filter(entry => !entry.hidden),
+    }));
+}
 
 /** Money that left the budget: not moved between its own accounts. */
 export function isOutflow(transaction: HistoryTransaction) {
@@ -84,10 +106,11 @@ export function getCoverage({
     transactions.filter(isOutflow).map(({ date }) => date.slice(0, 7)),
   );
   return {
-    // A month with nothing in it was not collected, or not lived from here.
+    // At most a year. A month with nothing in it was not collected, or not
+    // lived from here.
     full: (firstFull <= last ? monthUtils.rangeInclusive(firstFull, last) : [])
       .filter(entry => active.has(entry))
-      .slice(-MOST_MONTHS),
+      .slice(-HISTORY_MONTHS),
     firstFull,
     partial:
       begins == null || isWhole || startMonth > last

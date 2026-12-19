@@ -1,20 +1,35 @@
 import * as monthUtils from '#shared/months';
 import type { CategoryEntity, CategoryGroupEntity } from '#types/models';
 
-import { getCoverage, isOutflow } from './coverage';
+import { seasonalMonthId } from './classify';
+import {
+  getCoverage,
+  getSpendingGroups,
+  HISTORY_MONTHS,
+  isOutflow,
+  MOST_MONTHS,
+} from './coverage';
 import { findLongBills, isPaymentOf } from './longBills';
 import type {
   CategorySuggestion,
   HistoryMonth,
   HistoryTransaction,
   LongBill,
+  OneOff,
   ScheduledPayment,
+  SpendingKind,
   SuggestedBudget,
 } from './models';
-import { findOneOffs, median, MONTHS_TO_COMPARE } from './oneOffs';
+import {
+  findOneOffs,
+  getLimit,
+  median,
+  MONTHS_TO_COMPARE,
+  percentile,
+} from './oneOffs';
 
-/** The owner's choice: a usual month, and this much more. */
-const ROOM = 1.1;
+/** The owner's choice: a usual month, and this much more (L057, D5). */
+export const ROOM = 1.1;
 /** Months this close to each other are the same, so they need no room. */
 const STEADY = 0.05;
 /** Of a month's spending; less than this is too small to single out. */
@@ -51,7 +66,78 @@ export type SuggestBudgetInput = {
   saved: Readonly<Record<CategoryEntity['id'], number>>;
   /** One-offs the person wants counted. */
   countedOneOffs: ReadonlySet<string>;
+  /**
+   * How many of the last full months a usual one comes from: 3, 6 or 12 (D4).
+   * `MOST_MONTHS` unless chosen.
+   */
+  window?: number;
+  /** How many full months to show, never fewer than the window. */
+  lookBack?: number;
+  /**
+   * Payments sorted in setup, by transaction id (L064). What is not `usual` is
+   * left out of the month; `yearly` is spread over twelve months even when it
+   * was seen once. A month that stood out is sorted by `seasonalMonthId`.
+   */
+  sorted?: Readonly<Record<string, SpendingKind>>;
+  /** Category groups kept outside the month: they get no suggestion. */
+  outsideGroups?: ReadonlySet<string>;
 };
+
+/** How a transaction is taken, from what the person sorted and counted. */
+type Treatment = {
+  /** Out of the month: a one-off, money moved, or a transfer off budget. */
+  isLeftOut: (entry: HistoryTransaction) => boolean;
+  isYearly: (entry: HistoryTransaction) => boolean;
+  isCounted: (id: string) => boolean;
+  kindOf: (id: string) => SpendingKind | undefined;
+};
+
+function getTreatment(
+  sorted: Readonly<Record<string, SpendingKind>>,
+  countedOneOffs: ReadonlySet<string>,
+): Treatment {
+  const kindOf = (id: string) =>
+    Object.hasOwn(sorted, id) ? sorted[id] : undefined;
+  return {
+    kindOf,
+    isLeftOut: ({ id, isToOffBudget }) => {
+      const kind = kindOf(id);
+      // Money moved is never spending (D2), unless the person says it is.
+      return kind == null
+        ? isToOffBudget === true && !countedOneOffs.has(id)
+        : kind === 'oneOff' || kind === 'moved';
+    },
+    isYearly: ({ id }) => kindOf(id) === 'yearly',
+    isCounted: id => kindOf(id) === 'usual' || countedOneOffs.has(id),
+  };
+}
+
+/** Sorted as yearly: the last payment of each payee is spread like a bill. */
+function getSortedBills(
+  spending: readonly HistoryTransaction[],
+  { isYearly }: Treatment,
+): LongBill[] {
+  const latest = new Map<string, HistoryTransaction>();
+  for (const entry of spending) {
+    if (!isYearly(entry) || entry.amount >= 0) continue;
+    const key = `${entry.category}/${entry.payee ?? entry.id}`;
+    const known = latest.get(key);
+    if (known == null || entry.date > known.date) latest.set(key, entry);
+  }
+  return [...latest.values()].map(entry => ({
+    key: `sorted/${entry.id}`,
+    name: entry.payeeName,
+    payee: entry.payee,
+    scheduleId: null,
+    category: entry.category!,
+    amount: 0 - entry.amount,
+    everyMonths: 12,
+    nextDate: null,
+  }));
+}
+
+const isSameBill = (a: LongBill, b: LongBill) =>
+  a.category === b.category && a.payee != null && a.payee === b.payee;
 
 const sum = (values: readonly number[]) =>
   values.reduce((total, value) => total + value, 0);
@@ -87,15 +173,19 @@ export function suggestBudget({
   budgeted,
   saved,
   countedOneOffs,
+  window = MOST_MONTHS,
+  lookBack,
+  sorted = {},
+  outsideGroups = new Set(),
 }: SuggestBudgetInput): SuggestedBudget {
-  const coverage = getCoverage({ transactions, olderAccounts, month, today });
-  const { full } = coverage;
-  const expenses = groups
-    .filter(group => !group.is_income && !group.hidden)
-    .map(group => ({
-      ...group,
-      categories: (group.categories ?? []).filter(entry => !entry.hidden),
-    }));
+  const read = getCoverage({ transactions, olderAccounts, month, today });
+  const size = Math.min(HISTORY_MONTHS, Math.max(1, Math.round(window)));
+  // The usual month rests on the window; more months can be shown beside it.
+  const full = read.full.slice(-size);
+  const listed = read.full.slice(-Math.max(size, lookBack ?? size));
+  const coverage = { ...read, full };
+  const treatment = getTreatment(sorted, countedOneOffs);
+  const expenses = getSpendingGroups(groups, outsideGroups);
   const spendingIds = new Set(
     expenses.flatMap(group => group.categories.map(({ id }) => id)),
   );
@@ -112,20 +202,30 @@ export function suggestBudget({
   const byMonth = groupBy(spending, ({ date }) => date.slice(0, 7));
   const spentIn = (entries: readonly HistoryTransaction[] = []) =>
     0 - sum(entries.map(({ amount }) => amount));
+  // What the person sorted out of the month says nothing of a usual one.
+  const ordinary = spending.filter(
+    entry => !treatment.isLeftOut(entry) && !treatment.isYearly(entry),
+  );
+  const ordinaryByMonth = groupBy(ordinary, ({ date }) => date.slice(0, 7));
   const smallest = Math.max(
     unit,
     full.length === 0
       ? 0
-      : SMALL_SHARE * median(full.map(entry => spentIn(byMonth.get(entry)))),
+      : SMALL_SHARE *
+          median(full.map(entry => spentIn(ordinaryByMonth.get(entry)))),
   );
 
+  const sortedBills = getSortedBills(spending, treatment).filter(
+    entry => !scheduledBills.some(known => isSameBill(known, entry)),
+  );
+  const known = [...scheduledBills, ...sortedBills];
   const bills = [
-    ...scheduledBills,
-    ...findLongBills(spending, smallest).filter(
+    ...known,
+    ...findLongBills(ordinary, smallest).filter(
       found =>
-        !scheduledBills.some(
-          known =>
-            known.category === found.category && known.payee === found.payee,
+        !known.some(
+          entry =>
+            entry.category === found.category && entry.payee === found.payee,
         ),
     ),
   ];
@@ -144,7 +244,8 @@ export function suggestBudget({
         .map(category =>
           suggestCategory({
             category,
-            full,
+            listed,
+            size: full.length,
             unit,
             smallest,
             transactions: byCategory.get(category.id) ?? [],
@@ -152,7 +253,7 @@ export function suggestBudget({
             scheduled: scheduledOf.get(category.id) ?? [],
             budgeted: budgeted[category.id] ?? 0,
             saved: Math.max(0, saved[category.id] ?? 0),
-            countedOneOffs,
+            treatment,
           }),
         )
         // Nothing to say about a category that was never used.
@@ -203,8 +304,11 @@ export function suggestBudget({
     month,
     coverage,
     months: [
-      ...(coverage.partial ? [toMonth(coverage.partial.month, 'partial')] : []),
-      ...full.map(entry => toMonth(entry, 'full')),
+      // Only when the months shown go back to where the history starts.
+      ...(coverage.partial && listed.length === read.full.length
+        ? [toMonth(coverage.partial.month, 'partial')]
+        : []),
+      ...listed.map(entry => toMonth(entry, 'full')),
       ...(month >= current ? [toMonth(current, 'soFar')] : []),
     ],
     groups: suggestedGroups,
@@ -244,18 +348,21 @@ export function getSteadiness({
 
 function suggestCategory({
   category: { id, name },
-  full,
+  listed,
+  size,
   unit,
   smallest,
   transactions,
-  bills,
+  bills: known,
   scheduled,
   budgeted,
   saved,
-  countedOneOffs,
+  treatment: { isLeftOut, isYearly, isCounted, kindOf },
 }: {
   category: CategoryEntity;
-  full: readonly string[];
+  /** The full months shown; the last `size` of them are the window. */
+  listed: readonly string[];
+  size: number;
   unit: number;
   smallest: number;
   transactions: readonly HistoryTransaction[];
@@ -263,40 +370,90 @@ function suggestCategory({
   scheduled: ScheduledPayment[];
   budgeted: number;
   saved: number;
-  countedOneOffs: ReadonlySet<string>;
+  treatment: Treatment;
 }): CategorySuggestion {
-  const months = full.map(month => {
+  const months = listed.map(month => {
     const ofMonth = transactions.filter(({ date }) => date.startsWith(month));
     const regular = ofMonth.filter(
-      entry => !bills.some(bill => isPaymentOf(bill, entry)),
+      entry =>
+        !isLeftOut(entry) &&
+        !isYearly(entry) &&
+        !known.some(bill => isPaymentOf(bill, entry)),
     );
     return {
       month,
       all: 0 - sum(ofMonth.map(({ amount }) => amount)),
       spent: 0 - sum(regular.map(({ amount }) => amount)),
       transactions: regular,
+      // Named, so the page can say what the usual month is without.
+      sortedOut: ofMonth.filter(entry => isLeftOut(entry) && entry.amount < 0),
     };
   });
-  const oneOffs = findOneOffs(months, smallest).map(entry => ({
+  const found = findOneOffs(months, smallest).map(entry => ({
     ...entry,
-    isCounted: countedOneOffs.has(entry.id),
+    isCounted: isCounted(entry.id),
   }));
+  const oneOffs: OneOff[] = months
+    .flatMap(({ month, sortedOut }) => [
+      ...sortedOut.map(entry => ({
+        id: entry.id,
+        date: entry.date,
+        month,
+        payeeName: entry.payeeName,
+        amount: 0 - entry.amount,
+        isCounted: false,
+      })),
+      ...found.filter(entry => entry.month === month),
+    ])
+    .sort((a, b) => a.month.localeCompare(b.month) || b.amount - a.amount);
   const kept = months.map(
     ({ month, spent }) =>
       spent -
       sum(
-        oneOffs
+        found
           .filter(entry => entry.month === month && !entry.isCounted)
           .map(({ amount }) => amount),
       ),
   );
+
+  // A month that stood out and was called yearly is spread like a bill.
+  const seasonal = kept.flatMap((spent, index): LongBill[] => {
+    const key = seasonalMonthId(id, months[index].month);
+    if (kindOf(key) !== 'yearly') return [];
+    const { middle } = getLimit(
+      kept.filter((_, other) => other !== index),
+      smallest,
+    );
+    const extra = Math.round(spent - middle);
+    if (extra <= 0) return [];
+    kept[index] -= extra;
+    return [
+      {
+        key,
+        name: null,
+        payee: null,
+        scheduleId: null,
+        category: id,
+        amount: extra,
+        everyMonths: 12,
+        nextDate: null,
+      },
+    ];
+  });
+  const bills = [...known, ...seasonal];
+
+  const window = kept.slice(-size);
+  const full = listed.slice(-size);
   const usual =
-    kept.length === 0
+    window.length === 0
       ? null
       : {
-          average: Math.round(sum(kept) / kept.length),
-          low: Math.min(...kept),
-          high: Math.max(...kept),
+          average: Math.round(sum(window) / window.length),
+          low: Math.min(...window),
+          high: Math.max(...window),
+          median: Math.round(median(window)),
+          p25: Math.round(percentile(window, 0.25)),
+          p75: Math.round(percentile(window, 0.75)),
         };
 
   // A bill due this month needs all of itself, less what was saved up for it.
@@ -313,13 +470,13 @@ function suggestCategory({
   const average = usual?.average ?? 0;
   const isSteady =
     usual != null &&
-    kept.length > 1 &&
+    window.length > 1 &&
     average > 0 &&
     usual.high - usual.low <= STEADY * average;
   // What is due covers the usual month, so there is nothing to leave room for.
   const isAsScheduled = regularDue > 0 && average <= regularDue * (1 + STEADY);
   const regular = isSteady
-    ? roundUp(kept[kept.length - 1], unit)
+    ? roundUp(window[window.length - 1], unit)
     : isAsScheduled
       ? 0
       : roundUp(

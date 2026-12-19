@@ -19,6 +19,8 @@ export function getHistoryQuery(start: string, end: string) {
       { payeeName: 'payee.name' },
       { transferId: 'transfer_id' },
       { isStartingBalance: 'starting_balance_flag' },
+      // The other side of a transfer is off budget: money moved (L064).
+      { isToOffBudget: 'payee.transfer_acct.offbudget' },
     ]);
 }
 
