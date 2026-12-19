@@ -239,3 +239,87 @@ describe('isPlannedBill', () => {
     ).toBe(false);
   });
 });
+
+describe('getCrossings outside the month (L064)', () => {
+  // Food: 400 of 500. Out: 5,840 of nothing, in a group outside the month.
+  const budget = buildOverTime({
+    budgetType: 'envelope',
+    groups: [
+      {
+        id: 'home',
+        name: 'Home',
+        categories: [{ id: 'food', name: 'Food', group: 'home' }],
+      },
+      {
+        id: 'out',
+        name: 'Outside the month',
+        categories: [{ id: 'one', name: 'One-offs', group: 'out' }],
+      },
+    ],
+    sheets: [
+      {
+        month: MONTH,
+        cells: {
+          'sum-amount-food': -40000,
+          'budget-food': 50000,
+          'leftover-food': 10000,
+          'group-sum-amount-home': -40000,
+          'group-budget-home': 50000,
+          'sum-amount-one': -584000,
+          'budget-one': 0,
+          'leftover-one': -584000,
+          'group-sum-amount-out': -584000,
+          'group-budget-out': 0,
+          'total-spent': -624000,
+          'total-budgeted': -50000,
+        },
+      },
+    ],
+    selected: MONTH,
+    current: MONTH,
+  });
+  const day = { today: '2026-12-10', unit: 100, settings: DEFAULTS };
+
+  it('says nothing of a group outside the month, nor counts it', () => {
+    expect(
+      getCrossings(budget, 0, day).map(({ categoryId, level }) => [
+        categoryId,
+        level,
+      ]),
+    ).toEqual([
+      [null, 'over'],
+      ['food', 'close'],
+    ]);
+    expect(
+      getCrossings(budget, 0, day, { groups: new Set(['out']), payments: [] }),
+    ).toEqual([
+      {
+        categoryId: null,
+        name: null,
+        level: 'close',
+        spent: 40000,
+        limit: 50000,
+        due: 0,
+      },
+      {
+        categoryId: 'food',
+        name: 'Food',
+        level: 'close',
+        spent: 40000,
+        limit: 50000,
+        due: 0,
+      },
+    ]);
+  });
+
+  it('does not count a sorted payment left in its category', () => {
+    const outside = {
+      groups: new Set(['out']),
+      payments: [
+        { id: 't', date: '2026-12-02', category: 'food', amount: -30000 },
+        { id: 'u', date: '2026-11-02', category: 'food', amount: -9000 },
+      ],
+    };
+    expect(getCrossings(budget, 0, day, outside)).toEqual([]);
+  });
+});

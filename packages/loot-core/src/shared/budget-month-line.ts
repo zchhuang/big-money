@@ -6,6 +6,7 @@ import type {
 
 import type { BudgetType } from './budget-over-time';
 import * as monthUtils from './months';
+import type { LeftOutPayment } from './one-offs';
 import { q } from './query';
 import type { ScheduleAccounts } from './schedule-kind';
 import type { MonthSchedule, ScheduleOccurrence } from './schedule-month';
@@ -94,17 +95,23 @@ export function getDaySpendingQuery(start: string, end: string) {
     .select(['date', 'category', { amount: { $sum: '$amount' } }]);
 }
 
-/** The categories the budget's total is made of. */
+/**
+ * The categories the budget's total is made of: not those of a group kept
+ * outside the month (L064).
+ */
 export function getSpendingCategories(
   budgetType: BudgetType,
   groups: readonly CategoryGroupEntity[],
+  outside: ReadonlySet<CategoryGroupEntity['id']> = new Set(),
 ): ReadonlySet<CategoryEntity['id']> {
   // A tracking budget leaves what is hidden out of its totals.
   const counts = ({ hidden }: { hidden?: boolean }) =>
     budgetType === 'envelope' || !hidden;
   return new Set(
     groups
-      .filter(group => !group.is_income && counts(group))
+      .filter(
+        group => !group.is_income && counts(group) && !outside.has(group.id),
+      )
       .flatMap(group => group.categories ?? [])
       .filter(counts)
       .map(({ id }) => id),
@@ -143,6 +150,7 @@ export function buildMonthLine({
   spending,
   categories,
   due,
+  leftOut = [],
 }: {
   month: string;
   today: string;
@@ -150,6 +158,8 @@ export function buildMonthLine({
   /** For the whole of `getMonthLineRange`. */
   spending: readonly DaySpending[];
   categories: ReadonlySet<CategoryEntity['id']>;
+  /** Payments sorted as other than usual (L064), for the same days. */
+  leftOut?: readonly LeftOutPayment[];
   /** Those of the month that `isSpendingDue`, with what is overdue. */
   due: readonly PaymentDue[];
 }): MonthLine {
@@ -160,9 +170,15 @@ export function buildMonthLine({
   const now =
     when === 'past' ? length : when === 'future' ? 0 : monthUtils.getDay(today);
 
-  const counted = spending.filter(
-    ({ category }) => category != null && categories.has(category),
-  );
+  // A sorted payment is taken back out of the day it is in.
+  const counted = [
+    ...spending,
+    ...leftOut.map(({ date, category, amount }) => ({
+      date,
+      category,
+      amount: -amount,
+    })),
+  ].filter(({ category }) => category != null && categories.has(category));
   const ofMonth = addUp(counted, month, length);
   const usual = getUsual(counted, getUsualMonths(month, today), length);
 
