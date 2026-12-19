@@ -632,8 +632,10 @@ Under the line, beside the months. It took the place of the group panels and the
 - **Hidden groups** have a row of their own, so the rows add up to the total.
 - **Outside the month** (L064): a group kept outside it is not a row of its
   own, and a sorted payment leaves its category's figures. Both are in one
-  row, "Outside the month", which opens One-offs This Year. The month line,
-  a usual month and budget alerts leave them out the same way.
+  row, "Outside the month", which opens One-offs This Year. The header's
+  spent and budget, Month by month, the month line, a usual month and budget
+  alerts leave them out the same way, and Cover never offers a category
+  outside the month.
 
 ### Suggested Budget
 

@@ -4,8 +4,14 @@ import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import * as monthUtils from '@actual-app/core/shared/months';
+import { leaveOutOfMonths } from '@actual-app/core/shared/one-offs';
 
+import {
+  useOutsideMonth,
+  useOutsideMonthPrefs,
+} from '#components/budget/one-offs/useOutsideMonth';
 import { Link } from '#components/common/Link';
+import { useCategories } from '#hooks/useCategories';
 import { useNavigate } from '#hooks/useNavigate';
 import { SheetNameProvider } from '#hooks/useSheetName';
 
@@ -36,6 +42,24 @@ export function OverTimeContent({
   const navigate = useNavigate();
   const today = monthUtils.currentDay();
   const bills = useMonthBills(month, today);
+  // What is kept outside the month (L064) is not spending: the header, the
+  // line, the months and Cover leave it out. "Where it went" shows it as a
+  // row of its own, so it has the budget as it is.
+  const prefs = useOutsideMonthPrefs();
+  const outside = useOutsideMonth(
+    monthUtils.firstDayOfMonth(budget.months[0].month),
+    monthUtils.lastDayOfMonth(budget.months.at(-1)!.month),
+  );
+  const { data: categories } = useCategories();
+  const spending = leaveOutOfMonths(
+    budget,
+    outside.kind === 'ready'
+      ? outside.outside
+      : { groups: prefs.groups, payments: [] },
+    new Map(
+      (categories?.list ?? []).map(({ id, group }) => [id, group] as const),
+    ),
+  );
 
   function onShowActivity(categoryId: string) {
     if (isNarrowWidth) {
@@ -64,7 +88,7 @@ export function OverTimeContent({
     <SheetNameProvider name={monthUtils.sheetForMonth(month)}>
       <OverTimeHeader
         budgetType={budgetType}
-        budget={budget}
+        budget={spending}
         bounds={bounds}
         month={month}
         loadingMonth={loadingMonth}
@@ -73,7 +97,7 @@ export function OverTimeContent({
       />
       <MonthLineSection
         budgetType={budgetType}
-        budget={budget}
+        budget={spending}
         month={month}
         today={today}
         bills={bills}
@@ -81,7 +105,7 @@ export function OverTimeContent({
       {isNarrowWidth && (
         <MonthActions
           budgetType={budgetType}
-          budget={budget}
+          budget={spending}
           month={month}
           onBudgetAction={onBudgetAction}
         />
@@ -106,7 +130,7 @@ export function OverTimeContent({
           onShowActivity={onShowActivity}
         />
         <OverallChart
-          budget={budget}
+          budget={spending}
           month={month}
           onSelectMonth={onSelectMonth}
         />

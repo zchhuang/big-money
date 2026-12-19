@@ -1,5 +1,7 @@
 import type { CategoryEntity, CategoryGroupEntity } from '#types/models';
 
+import { REST } from './budget-over-time';
+import type { BudgetOverTime } from './budget-over-time';
 import * as monthUtils from './months';
 import { isLeftOutOfMonth } from './outside-month';
 import { q } from './query';
@@ -244,5 +246,76 @@ function emptyCategory(
     groupName: known?.groupName ?? '',
     months: Array.from({ length: 12 }, () => 0),
     total: 0,
+  };
+}
+
+/**
+ * The budget's months without what is kept outside them (L064), for the
+ * figures that are spending: the month's spent and budgeted, each group's part
+ * of it, and which categories need covering. Groups outside the month leave
+ * `named` too, so the chart has no bar for them; `groups` keeps them, for
+ * "Where it went"'s own row. With nothing outside, the budget is as it was.
+ */
+export function leaveOutOfMonths(
+  budget: BudgetOverTime,
+  { groups: outside, payments }: OutsideMonth,
+  /** Each category's group, hidden categories too. */
+  groupOf: ReadonlyMap<CategoryEntity['id'], CategoryGroupEntity['id']>,
+): BudgetOverTime {
+  if (outside.size === 0 && payments.length === 0) return budget;
+  const named = new Set(budget.named.map(({ id }) => id));
+  const counted = new Set(budget.groups.map(({ id }) => id));
+  const outsideGroups = budget.groups.filter(({ id }) => outside.has(id));
+
+  const months = budget.months.map((entry, index) => {
+    const byGroup = { ...entry.byGroup };
+    let { spent: restSpent, back: restBack } = entry.rest;
+    let spent = entry.spent;
+    let budgeted = entry.budgeted;
+    // What one group's part was takes it out of its bar, or of the rest.
+    const takeOut = (groupId: string, amount: number) => {
+      spent -= amount;
+      if (named.has(groupId)) {
+        byGroup[groupId] -= amount;
+      } else {
+        byGroup[REST] -= amount;
+        if (amount >= 0) restSpent -= amount;
+        else restBack -= amount;
+      }
+    };
+    for (const group of outsideGroups) {
+      const own = group.months[index];
+      takeOut(group.id, own?.spent ?? 0);
+      budgeted -= own?.budgeted ?? 0;
+      delete byGroup[group.id];
+    }
+    for (const [category, amount] of sumLeftOutByCategory(
+      payments,
+      entry.month,
+    )) {
+      const groupId = groupOf.get(category);
+      if (groupId != null && counted.has(groupId) && !outside.has(groupId)) {
+        takeOut(groupId, 0 - amount);
+      }
+    }
+    return {
+      ...entry,
+      spent,
+      budgeted,
+      byGroup,
+      rest: { spent: restSpent, back: restBack },
+    };
+  });
+
+  const outsideCategories = new Set(
+    [...groupOf].flatMap(([category, groupId]) =>
+      outside.has(groupId) ? [category] : [],
+    ),
+  );
+  return {
+    ...budget,
+    months,
+    named: budget.named.filter(({ id }) => !outside.has(id)),
+    overspent: budget.overspent.filter(({ id }) => !outsideCategories.has(id)),
   };
 }

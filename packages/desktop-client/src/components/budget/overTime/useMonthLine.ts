@@ -81,15 +81,9 @@ export function useMonthLine({
       category == null ||
       !getOutsideCategories(categories.grouped, outsideGroups).has(category.id),
   );
+  // The months come without what is outside them (`leaveOutOfMonths`).
   const budgeted =
-    (budget.months.find(entry => entry.month === month)?.budgeted ?? 0) -
-    budget.groups
-      .filter(({ id }) => outsideGroups.has(id))
-      .reduce(
-        (total, { months }) =>
-          total + (months.find(entry => entry.month === month)?.budgeted ?? 0),
-        0,
-      );
+    budget.months.find(entry => entry.month === month)?.budgeted ?? 0;
   return {
     kind: 'ready',
     line: buildMonthLine({

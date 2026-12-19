@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { CategoryGroupEntity } from '#types/models';
 
-import { buildOneOffsTally, getLeftOutIds, getOneOffsQuery } from './one-offs';
+import { buildOverTime, REST } from './budget-over-time';
+import {
+  buildOneOffsTally,
+  getLeftOutIds,
+  getOneOffsQuery,
+  leaveOutOfMonths,
+} from './one-offs';
 import type { OneOffRow } from './one-offs';
 
 const groups: CategoryGroupEntity[] = [
@@ -128,5 +134,82 @@ describe('getLeftOutIds', () => {
     expect(
       getLeftOutIds({ d: 'moved', a: 'usual', c: 'yearly', b: 'oneOff' }),
     ).toEqual(['b', 'c', 'd']);
+  });
+});
+
+describe('leaveOutOfMonths', () => {
+  // Home spent 300 of 500 and Clothing is 60 over; the group outside the
+  // month spent 5,840 of nothing and is 5,840 over.
+  const budget = buildOverTime({
+    budgetType: 'envelope',
+    groups: [
+      {
+        id: 'home',
+        name: 'Home',
+        categories: [
+          { id: 'food', name: 'Food', group: 'home' },
+          { id: 'clothing', name: 'Clothing', group: 'home' },
+        ],
+      },
+      {
+        id: 'out',
+        name: 'Outside the month',
+        categories: [{ id: 'one', name: 'One-offs', group: 'out' }],
+      },
+    ],
+    sheets: [
+      {
+        month: '2026-12',
+        cells: {
+          'sum-amount-food': -21000,
+          'budget-food': 47000,
+          'leftover-food': 26000,
+          'sum-amount-clothing': -9000,
+          'budget-clothing': 3000,
+          'leftover-clothing': -6000,
+          'group-sum-amount-home': -30000,
+          'group-budget-home': 50000,
+          'sum-amount-one': -584000,
+          'leftover-one': -584000,
+          'group-sum-amount-out': -584000,
+          'total-spent': -614000,
+          'total-budgeted': -50000,
+        },
+      },
+    ],
+    selected: '2026-12',
+    current: '2026-12',
+  });
+  const groupOf = new Map([
+    ['food', 'home'],
+    ['clothing', 'home'],
+    ['one', 'out'],
+  ]);
+
+  it('is the same budget when nothing is outside the month', () => {
+    expect(
+      leaveOutOfMonths(budget, { groups: new Set(), payments: [] }, groupOf),
+    ).toBe(budget);
+  });
+
+  it('takes the group and sorted payments out of the month, its bars and Cover', () => {
+    expect(budget.overspent.map(({ id }) => id)).toEqual(['one', 'clothing']);
+    const left = leaveOutOfMonths(
+      budget,
+      {
+        groups: new Set(['out']),
+        payments: [
+          { id: 't', date: '2026-12-03', category: 'food', amount: -20000 },
+          { id: 'u', date: '2026-11-03', category: 'food', amount: -500 },
+        ],
+      },
+      groupOf,
+    );
+    expect(left.months[0]).toMatchObject({ spent: 10000, budgeted: 50000 });
+    expect(left.months[0].byGroup).toEqual({ home: 10000, [REST]: 0 });
+    expect(left.named.map(({ id }) => id)).toEqual(['home']);
+    expect(left.overspent.map(({ id }) => id)).toEqual(['clothing']);
+    // "Where it went" still has the group, for its own row.
+    expect(left.groups.map(({ id }) => id)).toEqual(['home', 'out']);
   });
 });

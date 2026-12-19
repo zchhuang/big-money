@@ -33,6 +33,19 @@ test.describe('One-offs this year', () => {
     await expect(page.getByTestId('month-answer')).toHaveText(
       'Over by 26,265.00 once the bills are paid',
     );
+    // The header, Cover and the months count no more than before either.
+    await expect(page.getByRole('group', { name: 'Spent' })).toContainText(
+      '135.00',
+    );
+    await expect(
+      page.getByRole('button', { name: /^Cover Clothing/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: /^Cover Moved/ }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole('region', { name: 'Month by month' }),
+    ).not.toContainText('5,975');
     const row = page.getByTestId('outside-the-month');
     await expect(row).toContainText('5,840.00');
     await expect(page).toMatchThemeScreenshots();

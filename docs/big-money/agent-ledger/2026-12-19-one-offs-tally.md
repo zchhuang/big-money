@@ -24,7 +24,12 @@
 - **Checks:** unit tests in loot-core and desktop-client, an e2e test, and VRT
   in Docker (new snapshots for the tally; the existing Budget snapshots pass
   unchanged). Commands and results are in the PR.
-- **Left:** the Budget header's "Spent", "Month by month" and the gold "Cover"
-  button still use Actual's totals, so they count what is outside the month,
-  and "Cover" can offer to cover "Moved to investments". Raised with the
-  coordinator; not in T4's files.
+- **Header, chart and Cover (coordinator's go-ahead):** `leaveOutOfMonths`
+  in `shared/one-offs.ts` takes what is outside the month out of the
+  months' spent and budgeted, the chart's stacks and `overspent`.
+  `OverTimeContent` gives that budget to the header, the line, Month by month
+  and `MonthActions` (not edited; T3's file); "Where it went" keeps the budget
+  as it is for its own row. With nothing outside, the same object comes back.
+- **Left:** a sorted payment in a hidden group is not taken out of the
+  months' figures; the per-group charts inside "Where it went" still count
+  sorted payments.
