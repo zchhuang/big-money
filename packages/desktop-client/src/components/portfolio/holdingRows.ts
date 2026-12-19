@@ -1,4 +1,5 @@
 import type {
+  PortfolioDayChangeGap,
   PortfolioHoldings,
   PortfolioMoney,
   PortfolioPrice,
@@ -53,6 +54,10 @@ export type Figures = {
   waiting: number;
   /** Parts whose price moved by the size of a split: no day change. */
   splitSuspects: number;
+  /** Parts new to the server: no close is kept from before their price. */
+  firsts: number;
+  /** Parts whose change for the day covers more than one trading day. */
+  span: Span;
   /** Parts held short: their gain is never known. */
   shorts: number;
   /** Those of them that `cost` leaves out. */
@@ -73,6 +78,20 @@ export type Later = {
   base: bigint;
 };
 
+/**
+ * The parts whose change is for the latest day but from an older close, when
+ * no close was kept for the trading day before. `day` leaves them out: a
+ * change over several days is not the day's.
+ */
+export type Span = {
+  count: number;
+  /** The close they are from; null with none, or when they differ. */
+  since: string | null;
+  /** Their change, and their value before it; null without one `since`. */
+  value: bigint | null;
+  base: bigint;
+};
+
 export type HoldingRow = Figures & {
   key: string;
   holdingId: string;
@@ -88,6 +107,8 @@ export type HoldingRow = Figures & {
   pricedOn: string | null;
   /** Null when part of it is unknown. */
   averageCost: PortfolioPrice | null;
+  /** Why the day change of its first part with none is not known. */
+  dayGap: PortfolioDayChangeGap | null;
   accountIds: string[];
 };
 
@@ -133,6 +154,20 @@ function minorOf(money: PortfolioMoney | null) {
 }
 
 const NONE_LATER: Later = { count: 0, on: null, value: null, base: 0n };
+const NONE_SPAN: Span = { count: 0, since: null, value: null, base: 0n };
+function addSpan(a: Span, b: Span): Span {
+  if (a.count === 0) return b;
+  if (b.count === 0) return a;
+  const count = a.count + b.count;
+  return a.since === null || a.since !== b.since
+    ? { ...NONE_SPAN, count }
+    : {
+        count,
+        since: a.since,
+        value: (a.value ?? 0n) + (b.value ?? 0n),
+        base: a.base + b.base,
+      };
+}
 function addLater(a: Later, b: Later): Later {
   if (a.count === 0) return b;
   if (b.count === 0) return a;
@@ -172,8 +207,10 @@ function figuresOf(
 ): Figures {
   // Cash has no cost, gain or day change: it is not a missing one.
   const invested = positions.filter(({ isCash }) => !isCash);
-  const isCurrent = ({ dayChange }: PortfolioPosition) =>
+  const isToday = ({ dayChange }: PortfolioPosition) =>
     dayChange !== null && dayChange.on === day;
+  const isCurrent = (entry: PortfolioPosition) =>
+    isToday(entry) && entry.dayChange?.sessions === 1;
   return {
     value: addUp(positions.map(({ value }) => minorOf(value))),
     cost: addUp(
@@ -212,6 +249,21 @@ function figuresOf(
         entry.pricedOn < day,
     ).length,
     splitSuspects: invested.filter(entry => entry.isSplitSuspected).length,
+    firsts: invested.filter(
+      ({ dayChangeGap }) => dayChangeGap?.reason === 'first-close',
+    ).length,
+    span: invested
+      .filter(entry => isToday(entry) && !isCurrent(entry))
+      .reduce(
+        (sum, { dayChange }) =>
+          addSpan(sum, {
+            count: 1,
+            since: dayChange?.since ?? null,
+            value: BigInt(dayChange?.amount.minor ?? '0'),
+            base: BigInt(dayChange?.previousValue.minor ?? '0'),
+          }),
+        NONE_SPAN,
+      ),
     shorts: invested.filter(({ side }) => side === 'short').length,
     costShorts: 0,
     later: invested.reduce(
@@ -316,6 +368,9 @@ function joinPositions(
         ? null
         : priced.reduce((a, b) => (a < b ? a : b)),
     averageCost: quantity && averageOf(figures.cost, quantity, currency),
+    dayGap:
+      positions.find(({ dayChangeGap }) => dayChangeGap !== null)
+        ?.dayChangeGap ?? null,
     accountIds: [...new Set(positions.map(({ accountId }) => accountId))],
   };
 }
@@ -384,6 +439,8 @@ export function totalOf(rows: readonly HoldingRow[]): Figures {
     dayBase: rows.reduce((sum, { dayBase }) => sum + dayBase, 0n),
     waiting: rows.reduce((sum, { waiting }) => sum + waiting, 0),
     splitSuspects: rows.reduce((sum, row) => sum + row.splitSuspects, 0),
+    firsts: rows.reduce((sum, row) => sum + row.firsts, 0),
+    span: rows.reduce((sum, { span }) => addSpan(sum, span), NONE_SPAN),
     shorts,
     costShorts: isMixed ? shorts : 0,
     later: rows.reduce((sum, { later }) => addLater(sum, later), NONE_LATER),
@@ -392,17 +449,33 @@ export function totalOf(rows: readonly HoldingRow[]): Figures {
 
 /**
  * The day change to show for a holding: the latest day's or, when all of it
- * was priced later, that day's. Its price's own day stands beside it.
+ * was priced later, that day's. Its price's own day stands beside it. When
+ * all of it is from an older close, the change since then, with `since`.
  */
-export function shownDay({ day, dayBase, later }: Figures): {
+export function shownDay({ day, dayBase, later, span }: Figures): {
   sum: Sum;
   base: bigint;
+  since: string | null;
 } {
-  return later.value !== null &&
-    later.count === day.missing &&
-    day.value === null
-    ? { sum: { value: later.value, missing: 0 }, base: later.base }
-    : { sum: day, base: dayBase };
+  if (
+    day.value === null &&
+    later.value !== null &&
+    later.count === day.missing
+  ) {
+    return {
+      sum: { value: later.value, missing: 0 },
+      base: later.base,
+      since: null,
+    };
+  }
+  if (day.value === null && span.value !== null && span.count === day.missing) {
+    return {
+      sum: { value: span.value, missing: 0 },
+      base: span.base,
+      since: span.since,
+    };
+  }
+  return { sum: day, base: dayBase, since: null };
 }
 
 /** `part` as a percentage of `whole`; null when there is no whole. */
@@ -420,6 +493,7 @@ export const SORT_KEYS = [
   'price',
   'day',
   'dayPercent',
+  'move',
   'value',
   'averageCost',
   'cost',
@@ -441,13 +515,20 @@ function sortValue(row: HoldingRow, key: SortKey): number | string | null {
       return decimal(row.quantity);
     case 'price':
       return decimal(row.price);
+    // A change over several days is not the day's move: it sorts with the
+    // unknown ones.
     case 'day': {
-      const { value } = shownDay(row).sum;
-      return value === null ? null : Number(value);
+      const { sum, since } = shownDay(row);
+      return sum.value === null || since !== null ? null : Number(sum.value);
     }
     case 'dayPercent': {
-      const { sum, base } = shownDay(row);
-      return percentOf(sum.value, base);
+      const { sum, base, since } = shownDay(row);
+      return since !== null ? null : percentOf(sum.value, base);
+    }
+    case 'move': {
+      const { sum, base, since } = shownDay(row);
+      const percent = since !== null ? null : percentOf(sum.value, base);
+      return percent === null ? null : Math.abs(percent);
     }
     case 'averageCost':
       return decimal(row.averageCost);

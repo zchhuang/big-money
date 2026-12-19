@@ -4,9 +4,13 @@ import { Trans, useTranslation } from 'react-i18next';
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
+import * as monthUtils from '@actual-app/core/shared/months';
 import { css } from '@emotion/css';
 
+import { useLocale } from '#hooks/useLocale';
+
 import { Amount, toneOf } from './Amount';
+import { dayUnknownLabel, sinceLabel } from './dayChangeText';
 import { HoldingName } from './HoldingName';
 import { percentOf, shownDay } from './holdingRows';
 import type { Figures, HoldingRow } from './holdingRows';
@@ -40,12 +44,19 @@ export function HoldingsList({
   groups,
   total,
   whole,
+  day,
   currency,
   money,
+  sort,
   names,
 }: HoldingsProps) {
   const { t } = useTranslation();
-  const [second, setSecond] = useState<Second>('gain');
+  const locale = useLocale();
+  const [chosen, setSecond] = useState<Second>('gain');
+  // Sorted by the day's move, the list shows it.
+  const isDaySort = ['day', 'dayPercent', 'move'].includes(sort.key);
+  const second = isDaySort ? 'day' : chosen;
+  const shortDay = (date: string) => monthUtils.format(date, 'MMM d', locale);
   const dim = { color: theme.pageTextSubdued };
 
   function secondFigure(figures: Figures, row: HoldingRow | null) {
@@ -71,10 +82,10 @@ export function HoldingsList({
         </span>
       );
     }
-    const { sum, base } =
+    const { sum, base, since } =
       second === 'day'
         ? shownDay(figures)
-        : { sum: figures.gain, base: figures.gainBase };
+        : { sum: figures.gain, base: figures.gainBase, since: null };
     const percent = percentOf(sum.value, base);
     return (
       <span>
@@ -83,10 +94,8 @@ export function HoldingsList({
           money={money}
           isChange
           unknown={
-            second === 'day' &&
-            figures.waiting > 0 &&
-            figures.waiting === figures.day.missing
-              ? t('not yet')
+            second === 'day'
+              ? dayUnknownLabel(t, { ...figures, ...row }, day, shortDay)
               : undefined
           }
         />
@@ -98,6 +107,9 @@ export function HoldingsList({
               digits: second === 'day' ? 2 : 1,
             })}
           </span>
+        )}
+        {since !== null && (
+          <span style={dim}> {sinceLabel(t, since, shortDay)}</span>
         )}
       </span>
     );

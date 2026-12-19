@@ -11,6 +11,7 @@ import { css } from '@emotion/css';
 import { useLocale } from '#hooks/useLocale';
 
 import { Amount, toneOf } from './Amount';
+import { dayUnknownLabel, sinceLabel } from './dayChangeText';
 import { HoldingName } from './HoldingName';
 import { percentOf, shownDay } from './holdingRows';
 import type {
@@ -116,8 +117,14 @@ export function HoldingsTable({
     return value === null ? null : formatPercent(value, options);
   }
   /** The cells a holding, a group and the total share. */
+  const shortDay = (date: string) =>
+    monthUtils.format(
+      date,
+      day?.slice(0, 4) === date.slice(0, 4) ? 'MMM d' : 'MMM d, yyyy',
+      locale,
+    );
   function figureCells(
-    figures: Figures,
+    figures: Figures & Partial<Pick<HoldingRow, 'dayGap' | 'pricedOn'>>,
     isCash: boolean,
     averageCost: ReactNode,
   ) {
@@ -133,11 +140,7 @@ export function HoldingsTable({
               sum={shown.sum}
               money={money}
               isChange
-              unknown={
-                figures.waiting > 0 && figures.waiting === figures.day.missing
-                  ? t('not yet')
-                  : undefined
-              }
+              unknown={dayUnknownLabel(t, figures, day, shortDay)}
             />
           )}
         </td>
@@ -146,6 +149,12 @@ export function HoldingsTable({
             digits: 2,
             signed: true,
           })}
+          {shown.since !== null && (
+            <span style={{ ...dim, fontSize: 12 }}>
+              {' '}
+              {sinceLabel(t, shown.since, shortDay)}
+            </span>
+          )}
         </td>
         <td>
           <Amount sum={figures.value} money={money} />

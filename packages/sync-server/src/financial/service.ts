@@ -36,13 +36,17 @@ import { validateCurrency, validateMoney } from './money';
 import { activityList } from './portfolio/activity';
 import {
   closesBySecurity,
-  dayChange,
+  dayChangeOf,
   isSplitSuspected,
   pricedOn,
   splitsByHolding,
 } from './portfolio/day-change';
 import { accountHistory, portfolioHistory } from './portfolio/history';
-import { holdingHistory, positionLots } from './portfolio/holding';
+import {
+  holdingCloses,
+  holdingHistory,
+  positionLots,
+} from './portfolio/holding';
 import { matchHoldings } from './portfolio/matching';
 import type { HoldingSnapshot, Security } from './portfolio/models';
 import { portfolioTotals, summarizeAccount } from './portfolio/overview';
@@ -745,33 +749,41 @@ export function createFinancialService(
           const position = positions.get(
             `${holding.securityId}:${holding.side}`,
           );
+          const security = securities.get(holding.securityId);
+          const observedAt = snapshot?.observedAt;
+          const change =
+            snapshot && position && !holding.isCash
+              ? dayChangeOf(
+                  position,
+                  securities,
+                  acct.currency,
+                  inputs,
+                  coverage.find(
+                    ({ source }) =>
+                      source.provider === snapshot.source.provider &&
+                      source.connectionId === snapshot.source.connectionId,
+                  ),
+                  reads,
+                  activity.get(acct.id) ?? [],
+                )
+              : null;
           return {
             ...holding,
             holdingId: holdingIds.get(holding.securityId) ?? holding.securityId,
             pricedOn:
               position && !holding.isCash
-                ? pricedOn(position, securities.get(holding.securityId), closes)
+                ? pricedOn(position, security, closes, observedAt)
                 : null,
             isSplitSuspected:
               position !== undefined &&
               !holding.isCash &&
-              isSplitSuspected(position, securities, inputs),
-            dayChange:
-              snapshot && position && !holding.isCash
-                ? dayChange(
-                    position,
-                    securities,
-                    acct.currency,
-                    inputs,
-                    coverage.find(
-                      ({ source }) =>
-                        source.provider === snapshot.source.provider &&
-                        source.connectionId === snapshot.source.connectionId,
-                    ),
-                    reads,
-                    activity.get(acct.id) ?? [],
-                  )
-                : null,
+              isSplitSuspected(position, securities, inputs, observedAt),
+            dayChange: change?.dayChange ?? null,
+            dayChangeGap: holding.isCash
+              ? null
+              : change
+                ? change.gap
+                : { reason: 'no-price' },
           };
         }),
         history: accountHistory(
@@ -1425,7 +1437,7 @@ export function createFinancialService(
     ): PortfolioHoldingDetail {
       if (fileId !== undefined) activeBudget(fileId);
       identifier(id);
-      const { securities, holdingIds } = holdingMatches();
+      const { securities, holdingIds, closes } = holdingMatches();
       // A holding ID can change (matching.ts), so a link finds the holding by
       // any of its securities.
       const holdingId = holdingIds.get(id);
@@ -1467,6 +1479,7 @@ export function createFinancialService(
           isThis,
           securities,
         ),
+        closes: holdingCloses(closes, isThis, securities),
         activity: accounts
           .flatMap(acct =>
             activityList(

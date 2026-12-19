@@ -17,12 +17,38 @@ export type PortfolioPrice = { code: string; scale: number; units: string };
 export type PortfolioDayChange = {
   /** The trading day of the price it is worth now. */
   on: string;
-  /** The day of the close it is compared with: the trading day before. */
+  /**
+   * The day of the close it is compared with: the latest kept from a trading
+   * day before `on`. Normally the trading day before.
+   */
   since: string;
+  /**
+   * The trading days it covers (calendar days for crypto): 1 is a change for
+   * one day. More when no close was kept for the days between.
+   */
+  sessions: number;
   amount: PortfolioMoney;
   /** The same shares at that close, for a percentage. */
   previousValue: PortfolioMoney;
 };
+
+/** Why a position's day change is not known. */
+export type PortfolioDayChangeGap =
+  | { reason: 'no-price' }
+  /** The price has no date, and none can be worked out from a close. */
+  | { reason: 'no-price-date' }
+  /**
+   * No close is kept from a trading day before the price's: the security is
+   * new to this server, so there is nothing to compare with yet.
+   * `firstClose` is the trading day of the first close kept, if any.
+   */
+  | { reason: 'first-close'; firstClose: string | null }
+  /** Activity was not read for the whole period, so a split may be missing. */
+  | { reason: 'activity' }
+  /** The share count changed in a way the account's records do not explain. */
+  | { reason: 'shares' }
+  /** A split was reported, or the price moved by the size of one. */
+  | { reason: 'split' };
 
 /** One position in one security, as the account's latest snapshot holds it. */
 export type PortfolioHolding = {
@@ -72,6 +98,8 @@ export type PortfolioHolding = {
    * was. Null too for cash, which has none.
    */
   dayChange: PortfolioDayChange | null;
+  /** Why `dayChange` is null; null when it is known, and for cash. */
+  dayChangeGap: PortfolioDayChangeGap | null;
   /**
    * The price moved by about the size of a split since the close before, and
    * no broker reports one. The share count may be still to come, so the value
@@ -318,6 +346,9 @@ export type PortfolioHoldingHistory = {
   }>;
 };
 
+/** A closing price kept for a holding, on its trading day. */
+export type PortfolioClose = { day: string; price: PortfolioPrice };
+
 /** One security at every investment account that holds it, or did. */
 export type PortfolioHoldingDetail = {
   holdingId: string;
@@ -330,6 +361,12 @@ export type PortfolioHoldingDetail = {
   positions: PortfolioHoldings['positions'];
   lots: PortfolioLot[];
   history: PortfolioHoldingHistory[];
+  /**
+   * The closing prices kept for it, the newest first, at most
+   * thirty of them: what its day change is worked out from. One per
+   * trading day the server read; days it did not read are missing.
+   */
+  closes: PortfolioClose[];
   /** The newest first. */
   activity: PortfolioActivity[];
 };

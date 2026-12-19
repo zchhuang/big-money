@@ -417,8 +417,14 @@ function wrongChange(
   if (change === null || !position) return null;
   const now = days[on];
   const units = Number(position.quantity.units);
-  // After a split, yesterday's price is for two of today's shares.
-  const before = days[on - 1].prices[fund] / (now.splits.has(fund) ? 2 : 1);
+  // The change is from the close of `since`, the trading day before or,
+  // after days with no read, an earlier one. After a split, that price is
+  // for two of today's shares.
+  const from = days.findIndex(({ date }) => date === change.since);
+  const splits = days
+    .slice(from + 1, on + 1)
+    .filter(day => day.splits.has(fund)).length;
+  const before = days[from].prices[fund] / 2 ** splits;
   const really = units * (now.prices[fund] - before);
   return Math.abs(Number(change.amount.minor) - really) < 1
     ? null

@@ -40,6 +40,8 @@ type Read = {
   activityReadAt?: string;
   /** Fields of the fund's security record. */
   security?: Partial<SourceSecurity>;
+  /** Securities read besides the fund and cash. */
+  others?: SourceSecurity[];
   rejected?: SourceBatch['rejected'];
   /** The hour this batch was read, when a day has several. */
   hour?: string;
@@ -63,6 +65,7 @@ function read(
     hour = '22',
     activityReadAt = `${day}T${hour}:00:00Z`,
     security = {},
+    others = [],
     rejected: refused = [],
   }: Read,
   into = store,
@@ -89,6 +92,7 @@ function read(
         ...security,
       },
       { ...FIXTURE_SECURITIES[5] },
+      ...others,
     ],
     holdings: [
       {
@@ -137,6 +141,9 @@ function read(
 function change(from = store) {
   return from.portfolioHoldings().positions.map(p => p.dayChange);
 }
+function gap(from = store) {
+  return from.portfolioHoldings().positions.map(p => p.dayChangeGap);
+}
 
 beforeEach(() => {
   db = new Database(':memory:');
@@ -154,11 +161,16 @@ describe('day change', () => {
   it('is unknown after one read, and known from the second close', () => {
     read({ day: '2026-12-10', price: '10000' });
     expect(change()).toEqual([null]);
+    expect(gap()).toEqual([
+      { reason: 'first-close', firstClose: '2026-12-10' },
+    ]);
     read({ day: '2026-12-11', price: '10150' });
+    expect(gap()).toEqual([null]);
     expect(change()).toEqual([
       {
         on: '2026-12-11',
         since: '2026-12-10',
+        sessions: 1,
         amount: dollars('1500'),
         previousValue: dollars('100000'),
       },
@@ -176,23 +188,153 @@ describe('day change', () => {
     read({ day: '2026-12-14', price: '9900' });
     expect(change()[0]).toMatchObject({
       since: '2026-12-11',
+      sessions: 1,
       amount: dollars('-1000'),
     });
   });
 
-  it('is unknown when the trading day before was never read', () => {
+  it('compares with the last close kept when the trading day before was never read', () => {
     read({ day: '2026-12-09', price: '10000' });
     read({ day: '2026-12-11', price: '10100' });
-    expect(change()).toEqual([null]);
+    expect(change()[0]).toMatchObject({
+      on: '2026-12-11',
+      since: '2026-12-09',
+      sessions: 2,
+      amount: dollars('1000'),
+    });
   });
 
-  it('compares crypto with the calendar day before', () => {
+  it('spans a gap of several days, across a weekend, and says how many', () => {
+    // The server was off from Thursday 12-03 to the next Friday.
+    read({ day: '2026-12-03', price: '10000' });
+    read({ day: '2026-12-11', price: '9500' });
+    expect(change()[0]).toMatchObject({
+      on: '2026-12-11',
+      since: '2026-12-03',
+      sessions: 6,
+      amount: dollars('-5000'),
+      previousValue: dollars('100000'),
+    });
+  });
+
+  it('spans a market holiday without counting it', () => {
+    // Thanksgiving is 2026-11-26; the server did not read 11-25.
+    read({ day: '2026-11-24', price: '10000' });
+    read({ day: '2026-11-27', price: '10100' });
+    expect(change()[0]).toMatchObject({ since: '2026-11-24', sessions: 2 });
+  });
+
+  it('compares crypto with the calendar day before, or says how many days', () => {
     const type = 'cryptocurrency';
     read({ day: '2026-12-11', price: '10000', type });
     read({ day: '2026-12-14', price: '10100', type });
-    expect(change()).toEqual([null]);
+    expect(change()[0]).toMatchObject({ since: '2026-12-11', sessions: 3 });
     read({ day: '2026-12-15', price: '10200', type });
-    expect(change()[0]?.amount).toEqual(dollars('1000'));
+    expect(change()[0]).toMatchObject({
+      sessions: 1,
+      amount: dollars('1000'),
+    });
+  });
+
+  it('compares with a stale close the source has not moved on', () => {
+    read({ day: '2026-12-10', price: '10000' });
+    // The broker's price moves on; the source's close stays at 12-10.
+    read({
+      day: '2026-12-11',
+      price: '10100',
+      closed: '2026-12-10',
+      close: '10000',
+    });
+    expect(change()[0]).toMatchObject({ since: '2026-12-10', sessions: 1 });
+    read({
+      day: '2026-12-14',
+      price: '10300',
+      closed: '2026-12-10',
+      close: '10000',
+    });
+    expect(change()[0]).toMatchObject({
+      on: '2026-12-14',
+      since: '2026-12-10',
+      sessions: 2,
+      amount: dollars('3000'),
+    });
+  });
+
+  it('says a new holding has no close before its first day, until the next', () => {
+    const usdPrice = (units: string) => ({ code: 'USD', units, scale: 2 });
+    // Five shares of a bond fund, first read on 12-11.
+    const withBond = (day: string, units: string): Read => ({
+      day,
+      price: '10100',
+      others: [
+        {
+          ...FIXTURE_SECURITIES[1],
+          closePrice: usdPrice(units),
+          closePriceAsOf: day,
+        },
+      ],
+      positions: [
+        {
+          securityExternalId: 'fx-index',
+          side: 'long',
+          quantity: { units: '10', scale: 0 },
+          price: usdPrice('10100'),
+          priceAsOf: day,
+          value: null,
+          costBasis: null,
+          taxLots: [],
+        },
+        {
+          securityExternalId: 'fx-bond',
+          side: 'long',
+          quantity: { units: '5', scale: 0 },
+          price: usdPrice(units),
+          priceAsOf: day,
+          value: null,
+          costBasis: null,
+          taxLots: [],
+        },
+      ],
+    });
+    const bond = () =>
+      store.portfolioHoldings().positions.find(p => p.ticker === 'FXBND');
+    read(withBond('2026-12-11', '2000'));
+    expect(bond()?.dayChange).toBeNull();
+    expect(bond()?.dayChangeGap).toEqual({
+      reason: 'first-close',
+      firstClose: '2026-12-11',
+    });
+    read(withBond('2026-12-14', '2010'));
+    expect(bond()?.dayChangeGap).toBeNull();
+    expect(bond()?.dayChange).toMatchObject({
+      since: '2026-12-11',
+      sessions: 1,
+      amount: dollars('50'),
+    });
+  });
+
+  it('dates a price sent without a date that differs from the close by the read', () => {
+    read({ day: '2026-12-10', price: '10000' });
+    const undated = { priced: null, closed: '2026-12-10', close: '10000' };
+    // 7 a.m. in New York, before the market opens: the price can only be
+    // from 12-10 or before, but it is not the 12-10 close.
+    read({ day: '2026-12-11', hour: '12', price: '10100', ...undated });
+    expect(change()).toEqual([null]);
+    expect(gap()).toEqual([{ reason: 'no-price-date' }]);
+    // The same price read again later is still the one first read before
+    // the open: its day stays unknown.
+    read({ day: '2026-12-11', hour: '20', price: '10100', ...undated });
+    expect(gap()).toEqual([{ reason: 'no-price-date' }]);
+    // A new price first read at 5 p.m. in New York: 12-11 has opened, and
+    // the close is 12-10's.
+    read({ day: '2026-12-11', hour: '22', price: '10150', ...undated });
+    expect(gap()).toEqual([null]);
+    expect(change()[0]).toMatchObject({
+      on: '2026-12-11',
+      since: '2026-12-10',
+      sessions: 1,
+      amount: dollars('1500'),
+    });
   });
 
   it('takes the date of an undated price from the close it equals, and no other', () => {
@@ -231,6 +373,7 @@ describe('day change', () => {
     read(friday);
     read({ ...monday, activity: [{ ...split, date: '2026-12-11' }] });
     expect(change()).toEqual([null]);
+    expect(gap()).toEqual([{ reason: 'split' }]);
   });
 
   it('is unknown until activity is read after the price, then finds the split, dated late', () => {
@@ -261,6 +404,12 @@ describe('day change', () => {
     read({ ...friday, window: null });
     read({ ...monday, ...patch });
     expect(change()).toEqual([null]);
+  });
+
+  it('says when activity was not read for the days it covers', () => {
+    read({ day: '2026-12-10', price: '10000', window: null });
+    read({ day: '2026-12-11', price: '10100', window: null });
+    expect(gap()).toEqual([{ reason: 'activity' }]);
   });
 
   it('is unknown when only another broker reports the split', () => {
@@ -295,6 +444,7 @@ describe('day change', () => {
     const want = {
       on: '2026-12-11',
       since: '2026-12-10',
+      sessions: 1,
       amount: dollars('10000'),
       previousValue: dollars('100000'),
     };
@@ -320,6 +470,7 @@ describe('day change', () => {
     expect(change()[0]).toMatchObject({
       on: '2026-11-27',
       since: '2026-11-25',
+      sessions: 1,
       amount: dollars('1000'),
     });
   });
@@ -924,6 +1075,20 @@ describe('one holding', () => {
       p.cost && p.cost.minor,
     ]);
   const cost = (minor: string) => ({ costBasis: dollars(minor) });
+
+  it('lists the closes its day change is worked out from, the newest first', () => {
+    read({ day: '2026-12-10', price: '10000' });
+    read({ day: '2026-12-11', price: '10100' });
+    // Dated again on Saturday: still Friday's close, at another broker too.
+    read({ day: '2026-12-12', price: '10100' });
+    read({ broker: 'two', day: '2026-12-14', price: '10200' });
+    // Prices are kept with no trailing zeros.
+    expect(holding().closes).toEqual([
+      { day: '2026-12-14', price: { code: 'USD', units: '102', scale: 0 } },
+      { day: '2026-12-11', price: { code: 'USD', units: '101', scale: 0 } },
+      { day: '2026-12-10', price: { code: 'USD', units: '100', scale: 0 } },
+    ]);
+  });
 
   it('adds up its accounts by day, each keeping what it held until its next read', () => {
     read({

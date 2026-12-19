@@ -123,9 +123,14 @@ export function HoldingsSection({
       isDescending: sort.key === key ? !sort.isDescending : key !== 'name',
     });
 
-  const { splitSuspects, shorts, costShorts } = total;
+  const { splitSuspects, shorts, costShorts, firsts, span } = total;
   const unknownDay =
-    total.day.missing - total.waiting - total.later.count - splitSuspects;
+    total.day.missing -
+    total.waiting -
+    total.later.count -
+    splitSuspects -
+    firsts -
+    span.count;
   // A holding with no cost has no gain either. One with a cost and no price
   // has no gain only, so the two totals can leave out different holdings.
   const hasCost = total.cost.value !== null;
@@ -204,6 +209,24 @@ export function HoldingsSection({
           count: splitSuspects,
           defaultValue_one:
             'Day change is unknown for {{count}} holding, and its value may be wrong: its price moved by about the size of a split.',
+        },
+      ),
+    span.count > 0 &&
+      t(
+        '* Day change leaves out {{count}} holdings with no close kept for the trading day before: their rows show the change since their last close.',
+        {
+          count: span.count,
+          defaultValue_one:
+            '* Day change leaves out {{count}} holding with no close kept for the trading day before: its row shows the change since its last close.',
+        },
+      ),
+    firsts > 0 &&
+      t(
+        'Day change is not known yet for {{count}} holdings new to Big Money: no earlier close is kept to compare with. It shows from the next trading day.',
+        {
+          count: firsts,
+          defaultValue_one:
+            'Day change is not known yet for {{count}} holding new to Big Money: no earlier close is kept to compare with. It shows from the next trading day.',
         },
       ),
     unknownDay > 0 &&
@@ -313,12 +336,27 @@ export function HoldingsSection({
             </View>
           </>
         ) : (
-          <OptionTabs
-            label={t('Group')}
-            options={groupings}
-            value={grouping}
-            onChange={setGrouping}
-          />
+          <>
+            <Button
+              variant="bare"
+              aria-pressed={sort.key === 'move'}
+              onPress={() => setSort({ key: 'move', isDescending: true })}
+              style={{
+                fontSize: 12,
+                color:
+                  sort.key === 'move' ? theme.pageText : theme.pageTextSubdued,
+                fontWeight: sort.key === 'move' ? 600 : 400,
+              }}
+            >
+              <Trans>Biggest moves first</Trans>
+            </Button>
+            <OptionTabs
+              label={t('Group')}
+              options={groupings}
+              value={grouping}
+              onChange={setGrouping}
+            />
+          </>
         )}
       </View>
       {rows.length === 0 ? (

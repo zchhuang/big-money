@@ -21,6 +21,7 @@ import { HoldingSummary } from './HoldingSummary';
 import { LotsSection } from './LotsSection';
 import { bySize, isTotalPartial } from './portfolioFigures';
 import { PortfolioNote } from './PortfolioNote';
+import { PriceHistory } from './PriceHistory';
 import { usePortfolioMoney } from './usePortfolioMoney';
 import type { PortfolioCurrency } from './usePortfolioMoney';
 import { WhereHeld } from './WhereHeld';
@@ -55,6 +56,7 @@ export function CurrencyHolding({
   const everything = { search: '', accountId: null, kind: null };
   const day = latestPriceDay(positions);
   const rows = holdingRows(positions, everything, 'combined', day, currency);
+  const only = rows.length === 1 ? rows[0] : null;
   const byAccount = sortRows(
     holdingRows(positions, everything, 'account', day, currency),
     { key: 'value', isDescending: true },
@@ -117,12 +119,27 @@ export function CurrencyHolding({
           />
         </View>
         {rows.length > 0 && (
-          <View style={{ width: atLeastMediumWidth ? 380 : undefined }}>
+          <View
+            style={{ width: atLeastMediumWidth ? 380 : undefined, gap: 24 }}
+          >
             <WhereHeld
               rows={byAccount}
               earned={[...earned.values()]}
               money={money}
               names={names}
+            />
+            <PriceHistory
+              closes={detail.closes.filter(
+                ({ price }) => price.code === currency.code,
+              )}
+              price={only?.price ?? null}
+              pricedOn={only?.pricedOn ?? null}
+              change={
+                positions.find(({ dayChange }) => dayChange?.on === day)
+                  ?.dayChange ?? null
+              }
+              gap={only?.dayGap ?? null}
+              currencyCode={currency.code}
             />
           </View>
         )}

@@ -672,30 +672,53 @@ and an earlier one cannot be read from Plaid's holdings later.
 - A connection linked again brings new security IDs, so its closes start a new
   series. A holding's day change reads its own security's closes only, so it
   is unknown again for the first day.
+- Plaid sends only the latest close, so a server first reads a security with
+  nothing to compare it with: the day change is known from the next trading
+  day it reads. The connection refresh runs every six hours
+  (`REFRESH_EVERY_MS`), so at least one read falls between a close and the
+  next open; no extra job is needed.
+- A holding's page lists its closes, the newest first, at most thirty, one
+  per trading day (`PortfolioHoldingDetail.closes`, `portfolio/holding.ts`).
 
 ### Day change
 
 `portfolio/day-change.ts`. A position at its price, less the same shares at the
-close of the trading day before (`PortfolioDayChange`: both days, the amount,
-and the earlier value for a percentage). Both values are rounded to cents
+latest kept close from a trading day before (`PortfolioDayChange`: both days,
+how many trading days apart they are as `sessions`, the amount, and the
+earlier value for a percentage). Both values are rounded to cents
 first, so it is the difference between two figures a person could check.
 
 - The later day is the price's own date. A price the broker sends without one
-  takes the date of the latest close when the two prices are equal; otherwise
-  its day is unknown.
+  takes the date of the latest close when the two prices are equal. A US
+  dollar price that differs from that close is newer than it: when the read
+  that first saw it was made before a second trading day after the close had
+  opened (9:30 in New York, `sessionOpenedBy`), it can only be from the next
+  trading day, and takes that date. Otherwise its day is unknown.
 - A price dated on a weekend or a market holiday is the last close dated again,
   so it counts as that trading day's: Saturday still shows Friday's change.
   Each holding has that day as `pricedOn`, whether or not its change is known.
-- The earlier price is a kept close, never a broker's midday price. It must be
-  from the previous trading day, or for crypto from the calendar day before. An
-  older close is not used: the change would cover several days.
+- The earlier price is a kept close, never a broker's midday price: the latest
+  one from a trading day before the price's (for crypto, a calendar day
+  before). Normally that is the trading day before, and `sessions` is 1. When
+  the server read no close for it (it was off, or the source skipped a day),
+  the change is from the older close and `sessions` counts the trading days it
+  covers (`tradingDaysBetween`). The Portfolio's day change leaves such a
+  change out, so two periods are never added up; the holding's row and page
+  show it as the change since that day. Until 2026-12-18 an older close was
+  never used and the change was unknown.
 - `portfolio/trading-days.ts` works out the New York Stock Exchange's holidays
   from its standing rules. Only prices in US dollars use them; in another
   currency every weekday is a trading day, so the day after that country's
   holiday is unknown. So is the day after a one-off closing.
-- `null` is unknown, never zero: the first day, a day the server was off, or a
-  split, spin-off or merger dated on or after the day of the earlier close, at
-  any broker that holds the security.
+- `null` is unknown, never zero: no close kept from before the price's day (a
+  security new to the server), or a split, spin-off or merger dated on or after
+  the day of the earlier close, at any broker that holds the security.
+- **Why it is unknown** is on each holding as `dayChangeGap`
+  (`PortfolioDayChangeGap`), so the screens can say so rather than a bare
+  "unknown": `first-close` (new; with the first close's day), `no-price`,
+  `no-price-date`, `split`, `activity` (activity not read for the period) or
+  `shares` (a share count the records do not explain). Null when the change is
+  known, and for cash. A split is named before activity and shares.
 - It is also unknown until the connection's activity answers for the whole
   period: read from the earlier close's day to the price's, with no record of
   those days refused, and asked for after this price was first read. A split nobody has
@@ -943,7 +966,14 @@ The Portfolio page (`/portfolio`, `components/portfolio/` in the app) reads
 - Positions with one `holdingId` and side are one row. A row's average cost is
   unknown when any part's cost is; its sums leave the part out and say so.
 - The day change is for the latest day any holding other than crypto has a price
-  for. A holding priced before that day is "not yet" and is left out.
+  for, from the trading day before (`sessions` 1). A holding priced before that
+  day says "no price since" its day, and is left out. So is one whose change
+  is from an older close: its row shows that change "since" its day. A holding
+  with no change says why (`dayChangeText.ts`): "new today", "no price date",
+  and so on, and its page says it in a sentence.
+- The holdings can be sorted by the biggest move of the day, up or down
+  ("Biggest moves first" on a computer, the sort list on a phone). Changes
+  over several days and unknown ones come last.
 - The split of the change (`valueSplit.ts`) is the last value less the first,
   less `added` and `started`: the rest is the market's. It ends on the last day
   `added` is known for, and is unknown when a day before that is not.
