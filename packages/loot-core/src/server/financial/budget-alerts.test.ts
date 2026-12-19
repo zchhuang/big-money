@@ -121,6 +121,42 @@ describe('readBudgetAlerts', () => {
     await spend(rent, 100);
     expect(await ofRent()).toEqual(['over']);
   });
+
+  it('leaves out a group outside the month and a sorted payment (L064)', async () => {
+    const groupId = await runHandler(handlers['category-group-create'], {
+      name: 'Outside the month',
+    });
+    const oneOffs = await runHandler(handlers['category-create'], {
+      name: 'One-offs',
+      groupId,
+    });
+    await setBudget(oneOffs, 10000);
+    await spend(oneOffs, 84000);
+    await setBudget(food, 50000);
+    await spend(food, 10000);
+    const sorted = uuidv4();
+    await runHandler(handlers['transactions-batch-update'], {
+      added: [
+        { id: sorted, account, category: food, amount: -35000, date: TODAY },
+      ],
+    });
+    await sheet.waitOnSpreadsheet();
+    const ids = async () =>
+      (await readBudgetAlerts({ ...SETTINGS, month: false }, TODAY)).crossings
+        .map(({ categoryId }) => categoryId)
+        .sort();
+    expect(await ids()).toEqual([food, oneOffs].sort());
+
+    await runHandler(handlers['preferences/save'], {
+      id: 'budget-outside-month-groups',
+      value: JSON.stringify([groupId]),
+    });
+    await runHandler(handlers['preferences/save'], {
+      id: 'budget-sorted-spending',
+      value: JSON.stringify({ [sorted]: 'oneOff' }),
+    });
+    expect(await ids()).toEqual([]);
+  });
 });
 
 describe('alerts-budget-report', () => {

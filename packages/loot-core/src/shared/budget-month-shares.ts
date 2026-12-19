@@ -6,6 +6,8 @@ import type {
   OverTimeGroup,
   Spending,
 } from './budget-over-time';
+import { NOTHING_OUTSIDE_MONTH, sumLeftOutByCategory } from './one-offs';
+import type { OutsideMonth } from './one-offs';
 
 /** A bill still to pay. Signed cents; null when the amount is unknown. */
 export type CategorizedBill = {
@@ -33,6 +35,11 @@ export type MonthShares = {
   groups: ShareGroup[];
   /** What hidden groups add to the total, if anything. */
   hidden: Spending | null;
+  /**
+   * What is kept outside the month (L064): its groups, and the sorted payments
+   * left in their category. Null when there is none. Not spending, so no part.
+   */
+  outside: Spending | null;
   total: Spending;
   /** Bills that are in none of the groups, as their category is unknown. */
   unplacedDue: number;
@@ -43,35 +50,77 @@ export function buildMonthShares(
   budget: BudgetOverTime,
   month: string,
   bills: readonly CategorizedBill[],
+  { groups: outsideGroups, payments }: OutsideMonth = NOTHING_OUTSIDE_MONTH,
 ): MonthShares {
+  const leftOut = sumLeftOutByCategory(payments, month);
+  const outsideCategories = new Set(
+    budget.groups
+      .filter(({ id }) => outsideGroups.has(id))
+      .flatMap(({ categories }) => categories.map(({ id }) => id)),
+  );
   const dueIn = new Map<string | null, number>();
   for (const { categoryId, amount } of bills) {
+    // A bill outside the month is not spending to come.
+    if (categoryId != null && outsideCategories.has(categoryId)) continue;
     dueIn.set(categoryId, (dueIn.get(categoryId) ?? 0) - (amount ?? 0));
   }
 
-  const read = budget.groups.map(group => {
-    const now = group.months.find(entry => entry.month === month);
-    const categories = group.categories.map(category => ({
-      ...category,
-      due: dueIn.get(category.id) ?? 0,
-    }));
-    return {
-      ...group,
-      categories,
-      spent: now?.spent ?? 0,
-      budgeted: now?.budgeted ?? 0,
-      due: add(categories.map(({ due }) => due)),
-      left: add(categories.map(({ left }) => left)) + (group.hidden?.left ?? 0),
-      overspentCount: categories.filter(({ isOverspent }) => isOverspent)
-        .length,
-    };
-  });
+  const isOutside = ({ id }: { id: string }) => outsideGroups.has(id);
+  const outsideSpending = add(
+    budget.groups
+      .filter(isOutside)
+      .map(
+        group => group.months.find(entry => entry.month === month)?.spent ?? 0,
+      ),
+  );
+  const outsideBudgeted = add(
+    budget.groups
+      .filter(isOutside)
+      .map(
+        group =>
+          group.months.find(entry => entry.month === month)?.budgeted ?? 0,
+      ),
+  );
+  let sortedOut = 0;
+
+  const read = budget.groups
+    .filter(group => !isOutside(group))
+    .map(group => {
+      const now = group.months.find(entry => entry.month === month);
+      // A sorted payment is spending of no usual month: it leaves the figures.
+      const without = (id: string) => 0 - (leftOut.get(id) ?? 0);
+      const categories = group.categories.map(category => ({
+        ...category,
+        spent: category.spent - without(category.id),
+        due: dueIn.get(category.id) ?? 0,
+      }));
+      const groupOut = add(group.categories.map(({ id }) => without(id)));
+      sortedOut += groupOut;
+      return {
+        ...group,
+        categories,
+        spent: (now?.spent ?? 0) - groupOut,
+        budgeted: now?.budgeted ?? 0,
+        due: add(categories.map(({ due }) => due)),
+        left:
+          add(categories.map(({ left }) => left)) + (group.hidden?.left ?? 0),
+        overspentCount: categories.filter(({ isOverspent }) => isOverspent)
+          .length,
+      };
+    });
 
   const entry = budget.months.find(({ month: id }) => id === month);
   const total = { spent: entry?.spent ?? 0, budgeted: entry?.budgeted ?? 0 };
+  const outside = {
+    spent: outsideSpending + sortedOut,
+    budgeted: outsideBudgeted,
+  };
   const hidden = {
-    spent: total.spent - add(read.map(({ spent }) => spent)),
-    budgeted: total.budgeted - add(read.map(({ budgeted }) => budgeted)),
+    spent: total.spent - outside.spent - add(read.map(({ spent }) => spent)),
+    budgeted:
+      total.budgeted -
+      outside.budgeted -
+      add(read.map(({ budgeted }) => budgeted)),
   };
   // A refund in one group does not make the others a larger part.
   const out = add([...read, hidden].map(({ spent }) => Math.max(0, spent)));
@@ -84,6 +133,10 @@ export function buildMonthShares(
       }))
       .sort((a, b) => b.spent - a.spent || b.due - a.due),
     hidden: hidden.spent || hidden.budgeted ? hidden : null,
+    outside:
+      outsideGroups.size > 0 || outside.spent || outside.budgeted
+        ? outside
+        : null,
     total,
     unplacedDue: add([...dueIn.values()]) - add(read.map(({ due }) => due)),
   };

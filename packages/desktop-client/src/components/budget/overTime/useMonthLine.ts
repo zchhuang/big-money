@@ -12,7 +12,9 @@ import type {
   BudgetOverTime,
   BudgetType,
 } from '@actual-app/core/shared/budget-over-time';
+import { getOutsideCategories } from '@actual-app/core/shared/one-offs';
 
+import { useOutsideMonth } from '#components/budget/one-offs/useOutsideMonth';
 import { useCategories } from '#hooks/useCategories';
 import { useQuery } from '#hooks/useQuery';
 
@@ -57,21 +59,47 @@ export function useMonthLine({
     () => getDaySpendingQuery(start, end),
     [start, end],
   );
-  if (error) return { kind: 'failed' };
-  if (spending == null || categories == null || bills.kind === 'loading') {
+  // Kept outside the month (L064): not spending, nor in a usual month.
+  const outside = useOutsideMonth(start, end);
+  if (error || outside.kind === 'failed') return { kind: 'failed' };
+  if (
+    spending == null ||
+    categories == null ||
+    bills.kind === 'loading' ||
+    outside.kind === 'loading'
+  ) {
     return { kind: 'loading' };
   }
-  const due = bills.kind === 'ready' ? bills.bills : [];
+  const { groups: outsideGroups, payments } = outside.outside;
+  const counted = getSpendingCategories(
+    budgetType,
+    categories.grouped,
+    outsideGroups,
+  );
+  const due = (bills.kind === 'ready' ? bills.bills : []).filter(
+    ({ category }) =>
+      category == null ||
+      !getOutsideCategories(categories.grouped, outsideGroups).has(category.id),
+  );
+  const budgeted =
+    (budget.months.find(entry => entry.month === month)?.budgeted ?? 0) -
+    budget.groups
+      .filter(({ id }) => outsideGroups.has(id))
+      .reduce(
+        (total, { months }) =>
+          total + (months.find(entry => entry.month === month)?.budgeted ?? 0),
+        0,
+      );
   return {
     kind: 'ready',
     line: buildMonthLine({
       month,
       today,
-      budgeted:
-        budget.months.find(entry => entry.month === month)?.budgeted ?? 0,
+      budgeted,
       spending,
-      categories: getSpendingCategories(budgetType, categories.grouped),
+      categories: counted,
       due: due.map(({ occurrences }) => occurrences[0]),
+      leftOut: payments,
     }),
     due,
     isWithoutBills: bills.kind === 'failed',

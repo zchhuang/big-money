@@ -14,6 +14,19 @@ import { isSpendingDue } from '#shared/budget-month-line';
 import { buildOverTime, toMonthCells } from '#shared/budget-over-time';
 import { getCurrency } from '#shared/currencies';
 import * as monthUtils from '#shared/months';
+import {
+  getLeftOutIds,
+  getLeftOutPaymentsQuery,
+  getOutsideCategories,
+} from '#shared/one-offs';
+import type { LeftOutPayment, OutsideMonth } from '#shared/one-offs';
+import {
+  OUTSIDE_MONTH_GROUPS_PREF,
+  parseOutsideMonthGroups,
+  parseSortedSpending,
+  SORTED_SPENDING_PREF,
+} from '#shared/outside-month';
+import { getScheduleCategory } from '#shared/schedule-category';
 import type { BudgetAlertReport, BudgetAlertSettings } from '#types/models';
 
 import { getAlertSettings, sendBudgetAlertReport } from './alerts';
@@ -46,10 +59,34 @@ async function readMonth(budget: AskedBudget) {
   });
 }
 
+/** What is kept outside this month (L064). */
+async function readOutside(budget: AskedBudget): Promise<OutsideMonth> {
+  const prefs = await budget.prefs();
+  const groups = parseOutsideMonthGroups(prefs[OUTSIDE_MONTH_GROUPS_PREF]);
+  const ids = getLeftOutIds(parseSortedSpending(prefs[SORTED_SPENDING_PREF]));
+  const month = monthUtils.getMonth(budget.today);
+  const payments =
+    ids.length > 0
+      ? await budget.rows<LeftOutPayment>(
+          getLeftOutPaymentsQuery(
+            ids,
+            monthUtils.firstDayOfMonth(month),
+            monthUtils.lastDayOfMonth(month),
+          ),
+        )
+      : [];
+  return { groups, payments };
+}
+
 /** What scheduled payments still take from this month. */
-async function readDue(budget: AskedBudget) {
-  const [{ schedules, scheduleAccounts, waiting }, accounts] =
+async function readDue(budget: AskedBudget, outside: OutsideMonth) {
+  const [{ schedules, scheduleAccounts, waiting, transactions }, accounts] =
     await Promise.all([readSchedules(budget), budget.accounts()]);
+  const groups = await budget.categories();
+  const outsideCategories = getOutsideCategories(groups, outside.groups);
+  const known = new Set(
+    groups.flatMap(({ categories }) => categories ?? []).map(({ id }) => id),
+  );
   const byId = new Map(schedules.map(schedule => [schedule.id, schedule]));
   const offBudget = new Set(
     accounts.filter(({ offbudget }) => offbudget).map(({ id }) => id),
@@ -58,7 +95,11 @@ async function readDue(budget: AskedBudget) {
     (total, occurrence) => {
       const schedule = byId.get(occurrence.scheduleId);
       return schedule &&
-        isSpendingDue(occurrence, schedule, scheduleAccounts, offBudget)
+        isSpendingDue(occurrence, schedule, scheduleAccounts, offBudget) &&
+        // A bill outside the month is not spending to come.
+        !outsideCategories.has(
+          getScheduleCategory(schedule, transactions, known) ?? '',
+        )
         ? total - (occurrence.amount ?? 0)
         : total;
     },
@@ -77,10 +118,12 @@ export async function readBudgetAlerts(
   });
   const code = (await budget.prefs()).defaultCurrencyCode || DEFAULT_CURRENCY;
   const scale = getCurrency(code).decimalPlaces;
+  const outside = await readOutside(budget);
   const crossings = getCrossings(
     await readMonth(budget),
-    settings.month ? await readDue(budget) : 0,
+    settings.month ? await readDue(budget, outside) : 0,
     { today, unit: 10 ** scale, settings },
+    outside,
   );
 
   const close = crossings.flatMap(({ level, categoryId }) =>

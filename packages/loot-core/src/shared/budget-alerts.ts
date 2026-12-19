@@ -3,6 +3,8 @@ import type { BudgetAlertSettings } from '#types/models/alert';
 
 import type { BudgetOverTime, OverTimeCategory } from './budget-over-time';
 import * as monthUtils from './months';
+import { NOTHING_OUTSIDE_MONTH, sumLeftOutByCategory } from './one-offs';
+import type { OutsideMonth } from './one-offs';
 import { q } from './query';
 
 /** How many finished months say whether a category is one bill a month. */
@@ -54,12 +56,16 @@ function isAheadOfMonth(spent: number, limit: number, today: string) {
 }
 
 function judgeCategory(
-  { id, name, spent, left }: OverTimeCategory,
+  { id, name, spent: all, left }: OverTimeCategory,
+  /** What sorted payments of the month take out of it. Positive. */
+  leftOut: number,
   { today, unit, settings }: Day,
 ): BudgetCrossing | null {
   const own = settings.categories.find(({ categoryId }) => categoryId === id);
   if (own?.close === null) return null;
-  const limit = spent + left;
+  // The limit stays the budget's own; only what counts as spent is less.
+  const limit = all + left;
+  const spent = all - leftOut;
   // No budget, or a debt from earlier months has used it up: nothing to cross.
   if (limit <= 0 || spent <= 0) return null;
 
@@ -85,13 +91,17 @@ function judgeCategory(
 function judgeMonth(
   { months }: BudgetOverTime,
   due: number,
+  /** What is outside the month, from its spending and its budget. */
+  outside: { spent: number; budgeted: number },
   { today, settings }: Day,
 ): BudgetCrossing | null {
   const month = months.find(
     entry => entry.month === monthUtils.getMonth(today),
   );
-  if (!settings.month || !month || month.budgeted <= 0) return null;
-  const { spent, budgeted: limit } = month;
+  if (!settings.month || !month) return null;
+  const spent = month.spent - outside.spent;
+  const limit = month.budgeted - outside.budgeted;
+  if (limit <= 0) return null;
   const crossing = { categoryId: null, name: null, spent, limit, due };
   // As the Budget page has it: the bills to come are as good as spent.
   if (
@@ -111,18 +121,46 @@ function judgeMonth(
 /**
  * The budgets that are close to their limit or over it, the month first. The
  * figures are the Budget page's own (`buildOverTime`), so the two agree.
- * `due` is what scheduled payments still take from the month.
+ * `due` is what scheduled payments still take from the month. A group kept
+ * outside the month has no alert, and payments sorted as other than usual
+ * are not counted (L064).
  */
 export function getCrossings(
   budget: BudgetOverTime,
   due: number,
   day: Day,
+  { groups: outsideGroups, payments }: OutsideMonth = NOTHING_OUTSIDE_MONTH,
 ): BudgetCrossing[] {
+  const month = monthUtils.getMonth(day.today);
+  const leftOut = sumLeftOutByCategory(payments, month);
+  const outOf = (id: string) => 0 - (leftOut.get(id) ?? 0);
+  const [outside, inside] = [true, false].map(isOutside =>
+    budget.groups.filter(({ id }) => outsideGroups.has(id) === isOutside),
+  );
+  const ofMonth = outside.map(({ months }) =>
+    months.find(entry => entry.month === month),
+  );
+  const sortedOut = inside
+    .flatMap(({ categories }) => categories)
+    .reduce((total, { id }) => total + outOf(id), 0);
   return [
-    judgeMonth(budget, due, day),
-    ...budget.groups
+    judgeMonth(
+      budget,
+      due,
+      {
+        spent:
+          ofMonth.reduce((total, entry) => total + (entry?.spent ?? 0), 0) +
+          sortedOut,
+        budgeted: ofMonth.reduce(
+          (total, entry) => total + (entry?.budgeted ?? 0),
+          0,
+        ),
+      },
+      day,
+    ),
+    ...inside
       .flatMap(({ categories }) => categories)
-      .map(category => judgeCategory(category, day)),
+      .map(category => judgeCategory(category, outOf(category.id), day)),
   ].filter(crossing => crossing !== null);
 }
 
