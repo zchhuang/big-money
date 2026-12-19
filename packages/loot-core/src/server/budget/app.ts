@@ -19,12 +19,14 @@ import * as cleanupActions from './cleanup-template';
 import { storeNoteCleanups } from './cleanup-template-notes';
 import * as goalActions from './goal-template';
 import { setAmounts } from './set-amounts';
+import { setUpBudget } from './setup';
 import { sortCategories } from './sort-categories';
 import * as goalNoteActions from './template-notes';
 
 export type BudgetHandlers = {
   'budget/budget-amount': typeof actions.setBudget;
   'budget/set-amounts': typeof setAmounts;
+  'budget/setup': typeof setUpBudget;
   'budget/copy-previous-month': typeof actions.copyPreviousMonth;
   'budget/copy-single-month': typeof actions.copySinglePreviousMonth;
   'budget/set-zero': typeof actions.setZero;
@@ -75,6 +77,7 @@ export const app = createApp<BudgetHandlers>();
 
 app.method('budget/budget-amount', mutator(undoable(actions.setBudget)));
 app.method('budget/set-amounts', mutator(undoable(setAmounts)));
+app.method('budget/setup', mutator(undoable(setUpBudget)));
 app.method(
   'budget/copy-previous-month',
   mutator(undoable(actions.copyPreviousMonth)),

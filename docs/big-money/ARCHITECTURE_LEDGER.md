@@ -1970,3 +1970,45 @@ Plan: [property-value](../../plans/property-value.md).
   gain since then in the dialog. It stores nothing else.
 - **Not chosen:** a linked mortgage (net worth already subtracts the loan),
   Portfolio, documents.
+
+### L064 — One-offs and moved money live outside the month
+
+**Status:** contract on `claude/budget-setup-contract` (2026-12-19); the
+writing, the analysis and the pages follow in tracks T1–T5 of
+[w9-3-budget-setup](../../plans/w9-3-budget-setup.md).
+
+- **Decision (2026-12-19, owner: "Go for budget onboarding", taking the
+  design's recommendations; each can still be changed):**
+  - **D1:** a one-off lives in a category of its own, in a category group kept
+    **outside the month**. Rejected: a record beside the transaction (the
+    budget's own figures would still count it) and a `#one-off` tag (L060's
+    reasons).
+  - **D2:** money moved to the person's own off-budget accounts is never
+    spending: a "Moved to investments" category in the same group.
+  - **D3:** one "One-offs" category, not one per kind or per budget group.
+  - **D4:** setup reads 12 full months; a usual month comes from the last 6.
+  - **D5:** L057's figure stays (a usual month without one-offs, +10%); the
+    median and the range are shown beside it as facts.
+  - **D6:** a payment confirmed as yearly becomes a yearly schedule.
+  - **D7:** past payments sorted as one-offs or moved money keep their category
+    and are only remembered as sorted. Moving them into the group is an option
+    the person turns on and confirms (`SetupPlan.moveExisting`).
+- **Storage:** two synced preferences, no migration.
+  `budget-outside-month-groups` is a JSON array of group ids;
+  `budget-sorted-spending` is a JSON object of transaction id to
+  `SpendingKind` (`usual`, `yearly`, `oneOff`, `moved`). Both are read and
+  written only through `#shared/outside-month`, which drops what it cannot
+  read.
+- **Who reads it:** a suggestion, budget alerts, "Where it went" and the month
+  line leave out a group outside the month and any sorted payment that is not
+  `usual`. The one-offs tally (`/budget/one-offs`) counts both. Actual's own
+  budget cells are not changed: a category outside the month is budgeted like
+  any other, and its spending is paid from what the person has.
+- **Contract:** types in `shared/suggested-budget/models.ts` (`SortItem`,
+  `SortChoice`, `YearlyCost`, `SetupPlan`, `SetupResult`). The handler
+  `budget/setup` writes a plan as one undoable change and, like
+  `budget/set-amounts`, writes nothing if an amount differs from what was seen.
+  Routes: `/budget/setup` and `/budget/one-offs`, which open `/budget` until
+  built.
+- **Never silent:** a payment is sorted only by the person's choice. A
+  suggestion is shown as one, never applied unseen.

@@ -35,7 +35,9 @@ import { AppSearchProvider } from './appSearch/AppSearchProvider';
 import { AddToBudgetProvider } from './banksync/AddToBudgetProvider';
 import { ConnectionsRedirect } from './banksync/ConnectionsRedirect';
 import { BankSyncStatus } from './BankSyncStatus';
+import { OneOffsPage } from './budget/one-offs/OneOffsPage';
 import { BudgetOverTimePage } from './budget/overTime/BudgetOverTimePage';
+import { BudgetSetupPage } from './budget/setup/BudgetSetupPage';
 import { SuggestedBudgetPage } from './budget/suggest/SuggestedBudgetPage';
 import { CommandBar } from './CommandBar';
 import { ContextMenu } from './ContextMenu';
@@ -368,6 +370,30 @@ export function FinancesApp() {
                               resetKeys={[location.pathname]}
                             >
                               <SuggestedBudgetPage />
+                            </ErrorBoundary>
+                          }
+                        />
+
+                        <Route
+                          path="/budget/setup"
+                          element={
+                            <ErrorBoundary
+                              FallbackComponent={FeatureErrorFallback}
+                              resetKeys={[location.pathname]}
+                            >
+                              <BudgetSetupPage />
+                            </ErrorBoundary>
+                          }
+                        />
+
+                        <Route
+                          path="/budget/one-offs"
+                          element={
+                            <ErrorBoundary
+                              FallbackComponent={FeatureErrorFallback}
+                              resetKeys={[location.pathname]}
+                            >
+                              <OneOffsPage />
                             </ErrorBoundary>
                           }
                         />

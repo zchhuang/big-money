@@ -1044,6 +1044,9 @@ an integration accounts for both local records and provider access/billing.
   to its months, how steady it is, and the purchases that put a month out of
   line, each to leave out or count. Figures of other households are left out by
   the owner's decision.
+  **Next (2026-12-19):** setup from 12 months, with one-offs and money moved
+  to investments kept outside the month and tallied (L064,
+  `plans/w9-3-budget-setup.md`). The contract is in; the tracks follow.
 
 **Done when:** reports reconcile to underlying transactions/holdings without
 counting wallet transfers or brokerage cash twice, and distinguish historical
