@@ -137,6 +137,17 @@ export function useSearchDestinations(): SearchDestinations {
       Icon: details.budget.Icon,
     },
     {
+      id: 'budget-setup',
+      name: t('Set up budget'),
+      keywords: words(
+        t(
+          'set up from your spending, onboarding, one-offs, yearly costs, sort payments',
+        ),
+      ),
+      path: '/budget/setup',
+      Icon: details.budget.Icon,
+    },
+    {
       id: 'uncategorized',
       name: t('Uncategorized transactions'),
       keywords: words(t('no category, missing category')),
