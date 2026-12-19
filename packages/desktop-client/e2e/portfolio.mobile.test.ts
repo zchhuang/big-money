@@ -35,7 +35,9 @@ test.describe('Mobile Portfolio', () => {
     await expect(page).toMatchThemeScreenshots();
 
     await portfolioPage.holdings.getByRole('button', { name: 'Day' }).click();
-    await expect(portfolioPage.holding('MT50')).toContainText('not yet');
+    await expect(portfolioPage.holding('MT50')).toContainText(
+      'no price since Dec 9',
+    );
     await portfolioPage.holding('HTMX').scrollIntoViewIfNeeded();
     await expect(portfolioPage.holdings).toMatchThemeScreenshots();
   });
