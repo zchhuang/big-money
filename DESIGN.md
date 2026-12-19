@@ -655,6 +655,38 @@ Under the line, beside the months. It took the place of the group panels and the
 - **The bar at the foot** stays in view with the total and "Budget N categories".
   On a phone it stands where the tabs are elsewhere.
 
+### Budget Setup
+
+`/budget/setup` (`components/budget/setup/`), opened from "Set up from your
+spending" on the Budget page when the month has nothing budgeted. Four steps,
+shown as segments under the title (numbers only on a phone): Look back, Sort,
+Amounts, Set up. With under 3 full months Sort is skipped.
+
+- **Kinds:** usual spending is solid `chartSeries1`; a yearly cost an outline
+  with a dashed foot; a one-off hatched `chartSeries6`; money moved, not spent,
+  a dotted outline. The same four marks are used in every step and the key.
+- **Look back:** the answer first ("A usual month came to about X"), then the 12
+  months as columns stacked by kind. Months outside the usual window are
+  dimmer; a partial month is dashed. Below, a strip of facts, with
+  uncategorized spending linked to Review.
+- **Sort:** one panel per suggested kind, side by side on a wide window. Each
+  payment has its reason in one line and three choices; the suggestion is
+  dashed and nothing is chosen until the person chooses. "Take the suggestions
+  for the N left" is one visible press under the panels. A side panel lists
+  what goes outside the month and what becomes yearly.
+- **Amounts:** one panel per group, side by side on a wide window. A row is the
+  category, its reason line, a strip (the usual range as a band, each month a
+  dot, left-out payments as rings, the median a tick, each on the category's
+  own scale) and the amount as a field. Details stand beside the list, or under
+  the row on a phone.
+- **Set up:** what will be written, in three panels, and the box "Also move the
+  N past one-offs into Outside the month", off by default. One gold press
+  writes it all as one change. The result offers Undo and "Copy to the next
+  months".
+- **The bar at the foot** says the step and holds Back or Cancel and the next
+  step; only "Set up budget" is gold. On a phone it stands where the tabs are,
+  with 44px targets.
+
 ### Names Corrected In Place
 
 A name the app filled in (from the bank, the standard set or a payee) can be

@@ -5,6 +5,8 @@ import type {
   BudgetType,
 } from '@actual-app/core/shared/budget-over-time';
 
+import { SetUpFromSpendingButton } from '#components/budget/setup/SetUpFromSpendingButton';
+
 import { CoverButton } from './CoverButton';
 import { FillMonthButton } from './FillMonthButton';
 
@@ -24,6 +26,8 @@ export function MonthActions({
 }: MonthActionsProps) {
   const { isNarrowWidth } = useResponsive();
   const overspent = budget.overspent.at(0);
+  const isEmpty =
+    (budget.months.find(entry => entry.month === month)?.budgeted ?? 0) === 0;
 
   return (
     <View
@@ -33,6 +37,7 @@ export function MonthActions({
         gap: 8,
       }}
     >
+      {isEmpty && <SetUpFromSpendingButton />}
       <FillMonthButton
         budgetType={budgetType}
         month={month}
