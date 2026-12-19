@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { isMarketHoliday, previousTradingDay } from './trading-days';
+import {
+  isMarketHoliday,
+  previousTradingDay,
+  sessionOpenedBy,
+  tradingDaysBetween,
+} from './trading-days';
 
 // docs/big-money/FINANCIAL_DATA.md, Day change. Dates are the NYSE's own
 // published closings.
@@ -112,5 +117,37 @@ describe('previousTradingDay', () => {
 
   it('keeps a US holiday as a day for a price in another currency', () => {
     expect(previousTradingDay('2026-11-27', 'CAD')).toBe('2026-11-26');
+  });
+});
+
+describe('tradingDaysBetween', () => {
+  it.each([
+    ['the next day', '2026-12-10', '2026-12-11', 'USD', 1],
+    ['Friday to Monday', '2026-12-11', '2026-12-14', 'USD', 1],
+    ['a week', '2026-12-03', '2026-12-11', 'USD', 6],
+    ['across Thanksgiving', '2026-11-24', '2026-11-27', 'USD', 2],
+    ['across Thanksgiving, elsewhere', '2026-11-24', '2026-11-27', 'CAD', 3],
+  ])('counts %s', (_case, since, on, code, count) => {
+    expect(tradingDaysBetween(since, on, code)).toBe(count);
+  });
+});
+
+describe('sessionOpenedBy', () => {
+  it.each([
+    // 2026-12-11 is a Friday; New York is UTC-5 in December.
+    ['before the open', '2026-12-11T14:29:00Z', '2026-12-10'],
+    ['at the open', '2026-12-11T14:30:00Z', '2026-12-11'],
+    ['after the close', '2026-12-11T22:00:00Z', '2026-12-11'],
+    [
+      'after midnight UTC, still Friday in New York',
+      '2026-12-12T03:00:00Z',
+      '2026-12-11',
+    ],
+    ['on a Sunday', '2026-12-13T18:00:00Z', '2026-12-11'],
+    ['on a holiday', '2026-11-26T18:00:00Z', '2026-11-25'],
+    // Summer time: UTC-4.
+    ['at the open in summer', '2026-07-08T13:30:00Z', '2026-07-08'],
+  ])('is the last day opened %s', (_case, time, day) => {
+    expect(sessionOpenedBy(time)).toBe(day);
   });
 });

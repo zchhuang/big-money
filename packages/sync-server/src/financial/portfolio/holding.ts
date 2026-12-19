@@ -1,11 +1,15 @@
 import type {
+  PortfolioClose,
   PortfolioHoldingHistory,
   PortfolioLot,
 } from '@actual-app/core/types/models';
 
 import type { Currency, Money } from '#financial/models';
 
+import { isAlwaysOpen } from './day-change';
+import type { DayChangeInputs } from './day-change';
 import type { HoldingSnapshot, Position, Security } from './models';
+import { tradingDayOf } from './trading-days';
 import {
   divideHalfAwayFromZero,
   positionValue,
@@ -202,4 +206,37 @@ export function holdingHistory(
           })),
       };
     });
+}
+
+/** How many of a holding's closes its page lists. */
+export const HOLDING_CLOSES = 30;
+
+/**
+ * The closes kept for a holding's securities, the newest first, one per
+ * trading day: a close dated again on a weekend or a holiday is that trading
+ * day's. When two brokers' securities have one for the same day, the later
+ * dated, then the first security's, is kept.
+ */
+export function holdingCloses(
+  closes: DayChangeInputs['closes'],
+  isThis: (securityId: string) => boolean,
+  securities: ReadonlyMap<string, Security>,
+): PortfolioClose[] {
+  const byDay = new Map<string, { dated: string; close: PortfolioClose }>();
+  for (const [securityId, kept] of closes) {
+    if (!isThis(securityId)) continue;
+    const security = securities.get(securityId);
+    for (const { day: dated, price } of kept) {
+      const day = isAlwaysOpen(security)
+        ? dated
+        : tradingDayOf(dated, price.code);
+      const known = byDay.get(day);
+      if (known && known.dated >= dated) continue;
+      byDay.set(day, { dated, close: { day, price } });
+    }
+  }
+  return [...byDay.values()]
+    .map(({ close }) => close)
+    .sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0))
+    .slice(0, HOLDING_CLOSES);
 }

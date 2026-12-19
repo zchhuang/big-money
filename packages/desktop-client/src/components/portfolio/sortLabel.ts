@@ -15,6 +15,8 @@ export function sortLabel(t: TFunction, key: SortKey): string {
       return t('Day change');
     case 'dayPercent':
       return t('Day %');
+    case 'move':
+      return t('Biggest move');
     case 'averageCost':
       return t('Avg cost');
     case 'cost':

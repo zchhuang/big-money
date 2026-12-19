@@ -79,8 +79,11 @@ function position(
     weight: null,
     valueBreak: null,
     isSplitSuspected: false,
+    dayChangeGap: null,
     dayChange: {
       on: '2026-12-10',
+      since: '2026-12-09',
+      sessions: 1,
       amount: usd('500'),
       previousValue: usd('99500'),
     },
@@ -155,6 +158,10 @@ function detailOf(
           { date: '2026-12-10', value: usd('200000'), cost: usd('160000') },
         ],
       },
+    ],
+    closes: [
+      { day: '2026-12-09', price: { ...currency, units: '9950' } },
+      { day: '2026-12-08', price: { ...currency, units: '9900' } },
     ],
     activity: [],
     ...patch,
@@ -241,6 +248,63 @@ describe('HoldingPage', () => {
       '1,000.00',
       '+200.00',
     ]);
+  });
+
+  it('lists the prices its day change is worked out from', async () => {
+    answer = { data: detailOf() };
+    renderPage();
+    expect(
+      await screen.findByText(
+        'Day change compares 100.00 on Dec 10 with the close of 99.50 on Dec 9.',
+      ),
+    ).toBeTruthy();
+    expect(rowsOf('Price history')).toEqual([
+      ['Dec 10 latest price', '100.00', '+0.50%'],
+      ['Dec 9 close', '99.50', '+0.51%'],
+      ['Dec 8 close', '99.00', '—'],
+    ]);
+  });
+
+  it('says a holding is new rather than a bare unknown', async () => {
+    const gap = { reason: 'first-close', firstClose: '2026-12-10' } as const;
+    answer = {
+      data: detailOf({
+        positions: [
+          position('taxable', { dayChange: null, dayChangeGap: gap }),
+        ],
+        closes: [],
+      }),
+    };
+    renderPage();
+    const sentence =
+      'New: the first close kept is from Dec 10. The change shows from the next trading day.';
+    expect(await cell('Day change, Dec 10')).toContain(sentence);
+    expect(screen.getAllByText(sentence)).toHaveLength(2);
+  });
+
+  it('names a change from an older close by its day', async () => {
+    const older = {
+      on: '2026-12-10',
+      since: '2026-12-08',
+      sessions: 2,
+      amount: usd('1000'),
+      previousValue: usd('99000'),
+    };
+    answer = {
+      data: detailOf({
+        positions: [
+          position('taxable', { dayChange: older }),
+          position('ira', { dayChange: older }),
+        ],
+      }),
+    };
+    renderPage();
+    expect(await cell('Change since Dec 8')).toContain('+20.00');
+    expect(
+      screen.getByText(
+        'No close was kept for the trading day before Dec 10, so the change compares 100.00 with the close of 99.00 on Dec 8, 2 trading days earlier.',
+      ),
+    ).toBeTruthy();
   });
 
   it('says unknown, never zero, for a cost the broker does not send', async () => {

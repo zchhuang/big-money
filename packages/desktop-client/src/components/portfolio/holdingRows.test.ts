@@ -4,6 +4,7 @@ import {
   groupRows,
   holdingRows,
   latestPriceDay,
+  shownDay,
   sortRows,
   totalOf,
 } from './holdingRows';
@@ -53,12 +54,14 @@ function position(
     dayChange: day && {
       on: day.on,
       since: '2026-12-09',
+      sessions: 1,
       amount: money(day.amount),
       previousValue: money(day.before),
     },
     weight: null,
     valueBreak: null,
     isSplitSuspected: false,
+    dayChangeGap: null,
     ...patch,
   };
 }
@@ -266,9 +269,84 @@ describe('the day change', () => {
     });
     expect(latestPriceDay([positions[1]])).toBe('2026-12-12');
   });
+
+  it('keeps a change from an older close out of the day, and shows it since then', () => {
+    const positions = [
+      position('HTMX', 'a'),
+      position(
+        'GAP',
+        'a',
+        {},
+        {
+          dayChange: {
+            on: '2026-12-10',
+            since: '2026-12-07',
+            sessions: 3,
+            amount: money(30),
+            previousValue: money(970),
+          },
+        },
+      ),
+    ];
+    const rows = rowsOf(positions);
+    const total = totalOf(rows);
+    expect(total.day).toEqual({ value: 10n, missing: 1 });
+    expect(total.span).toEqual({
+      count: 1,
+      since: '2026-12-07',
+      value: 30n,
+      base: 970n,
+    });
+    expect(shownDay(rows[1])).toEqual({
+      sum: { value: 30n, missing: 0 },
+      base: 970n,
+      since: '2026-12-07',
+    });
+  });
+
+  it('counts a holding new to the server, and says why on its row', () => {
+    const gap = { reason: 'first-close', firstClose: '2026-12-10' } as const;
+    const rows = rowsOf([
+      position('HTMX', 'a'),
+      position('NEW', 'a', { day: null }, { dayChangeGap: gap }),
+    ]);
+    expect(totalOf(rows).firsts).toBe(1);
+    expect(rows[1].dayGap).toEqual(gap);
+  });
 });
 
 describe('sortRows', () => {
+  it("sorts by the size of the day's move, up or down, and leaves out older changes", () => {
+    const day = (amount: number) => ({
+      on: '2026-12-10',
+      amount,
+      before: 1000,
+    });
+    const rows = rowsOf([
+      position('UP', 'a', { day: day(20) }),
+      position('DOWN', 'a', { day: day(-50) }),
+      position('FLAT', 'a', { day: day(1) }),
+      position(
+        'OLDER',
+        'a',
+        {},
+        {
+          dayChange: {
+            on: '2026-12-10',
+            since: '2026-12-07',
+            sessions: 3,
+            amount: money(900),
+            previousValue: money(1000),
+          },
+        },
+      ),
+    ]);
+    const order = (key: 'move' | 'dayPercent') =>
+      sortRows(rows, { key, isDescending: true }).map(row => row.ticker);
+    expect(order('move')).toEqual(['DOWN', 'UP', 'FLAT', 'OLDER']);
+    expect(order('dayPercent')).toEqual(['UP', 'FLAT', 'DOWN', 'OLDER']);
+  });
+
   it('puts what is not known last, whichever way it sorts', () => {
     const rows = rowsOf([
       position('LOW', 'a', { gain: -50 }),

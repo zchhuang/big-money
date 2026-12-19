@@ -161,12 +161,14 @@ function position(
     dayChange: {
       on: '2026-12-10',
       since: '2026-12-09',
+      sessions: 1,
       amount: usd('1000'),
       previousValue: usd('99000'),
     },
     weight: null,
     valueBreak: null,
     isSplitSuspected: false,
+    dayChangeGap: null,
     ...patch,
   };
 }
@@ -598,6 +600,7 @@ describe('PortfolioPage', () => {
     const late = {
       on: '2026-12-09',
       since: '2026-12-08',
+      sessions: 1,
       amount: usd('99900'),
       previousValue: usd('1000'),
     };
@@ -726,6 +729,43 @@ describe('PortfolioPage', () => {
       expect(screen.queryByText(/prices and activity/)).toBeNull();
     });
 
+    it('says why a day change is not known, and sorts by the biggest move', async () => {
+      const change = (minor: string) => ({
+        on: '2026-12-10',
+        since: '2026-12-09',
+        sessions: 1,
+        amount: usd(minor),
+        previousValue: usd('100000'),
+      });
+      reply([
+        position('HTMX', 'Taxable', { dayChange: change('1000') }),
+        position('DROP', 'Taxable', { dayChange: change('-3000') }),
+        position('NEW', 'Taxable', {
+          dayChange: null,
+          dayChangeGap: { reason: 'first-close', firstClose: '2026-12-10' },
+        }),
+      ]);
+      renderPage();
+      expect(await shown('NEW', 'Day change')).toBe('new today');
+      expect(
+        screen.getByText(
+          'Day change is not known yet for 1 holding new to Big Money: no earlier close is kept to compare with. It shows from the next trading day.',
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(/until its prices and activity/)).toBeNull();
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Biggest moves first' }),
+      );
+      const order = within(await holdings())
+        .getAllByRole('rowheader')
+        .map(header => header.textContent);
+      expect(order.slice(0, 3).map(name => name?.slice(0, 4))).toEqual([
+        'DROP',
+        'HTMX',
+        'NEW ',
+      ]);
+    });
+
     it('reads what is not known as unknown, and says what totals leave out', async () => {
       reply([
         position('HTMX', 'Taxable'),
@@ -744,7 +784,7 @@ describe('PortfolioPage', () => {
       ]) {
         expect(await shown('NONE', column)).toBe('unknown');
       }
-      expect(await shown('MT50', 'Day change')).toBe('not yet');
+      expect(await shown('MT50', 'Day change')).toBe('no price since Dec 9');
       expect(await shown('Total', 'Day change')).toBe('+10.00*');
       expect(await shown('Total', 'Value')).toBe('2,000.00*');
       const day = await cell('Day change, Dec 10');
@@ -766,6 +806,7 @@ describe('PortfolioPage', () => {
           dayChange: {
             on: '2026-12-13',
             since: '2026-12-12',
+            sessions: 1,
             amount: usd('-5000'),
             previousValue: usd('105000'),
           },

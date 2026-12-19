@@ -103,3 +103,49 @@ export function tradingDayOf(date: string, currencyCode: string): string {
     ? date
     : previousTradingDay(date, currencyCode);
 }
+
+/**
+ * How many trading days a change from the close of `since` to a price on
+ * `on` covers: 1 for the trading day after.
+ */
+export function tradingDaysBetween(
+  since: string,
+  on: string,
+  currencyCode: string,
+): number {
+  let count = 0;
+  for (let day = on; day > since; day = previousTradingDay(day, currencyCode)) {
+    count++;
+  }
+  return count;
+}
+
+// The New York Stock Exchange opens at 9:30 in New York.
+const OPENS_AT = '09:30';
+const NEW_YORK = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/New_York',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/**
+ * The latest US trading day that had opened by `time` (an ISO time): a price
+ * read then can be from no later day.
+ */
+export function sessionOpenedBy(time: string): string {
+  const parts = Object.fromEntries(
+    NEW_YORK.formatToParts(new Date(time)).map(({ type, value }) => [
+      type,
+      value,
+    ]),
+  );
+  const date = `${parts.year}-${parts.month}-${parts.day}`;
+  const clock = `${parts.hour}:${parts.minute}`;
+  return isOpen(date, 'USD') && clock >= OPENS_AT
+    ? date
+    : previousTradingDay(date, 'USD');
+}

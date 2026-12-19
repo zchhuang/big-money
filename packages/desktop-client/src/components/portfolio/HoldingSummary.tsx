@@ -8,7 +8,8 @@ import * as monthUtils from '@actual-app/core/shared/months';
 import { useLocale } from '#hooks/useLocale';
 
 import { Amount } from './Amount';
-import { percentOf, totalOf } from './holdingRows';
+import { dayUnknownSentence } from './dayChangeText';
+import { percentOf, shownDay, totalOf } from './holdingRows';
 import type { HoldingRow } from './holdingRows';
 import { formatPercent, formatPrice, formatQuantity } from './portfolioFigures';
 import { Private } from './Private';
@@ -43,6 +44,7 @@ export function HoldingSummary({
   const locale = useLocale();
   const figures = totalOf(rows);
   const only = rows.length === 1 ? rows[0] : null;
+  const shown = shownDay(figures);
   const accounts = new Set(rows.flatMap(({ accountIds }) => accountIds)).size;
 
   const shortDay = (date: string) => monthUtils.format(date, 'MMM d', locale);
@@ -75,19 +77,27 @@ export function HoldingSummary({
     {
       key: 'day',
       label:
-        day === null
-          ? t('Day change')
-          : t('Day change, {{date}}', { date: shortDay(day) }),
-      figure: <Amount sum={figures.day} money={money} isChange />,
+        shown.since !== null
+          ? t('Change since {{date}}', { date: shortDay(shown.since) })
+          : day === null
+            ? t('Day change')
+            : t('Day change, {{date}}', { date: shortDay(day) }),
+      figure: <Amount sum={shown.sum} money={money} isChange />,
       context:
-        figures.day.value === null
+        shown.sum.value === null
           ? figures.splitSuspects === figures.day.missing
             ? t('price moved by about the size of a split')
-            : t('waiting for prices and activity')
+            : figures.waiting > 0 &&
+                figures.waiting === figures.day.missing &&
+                only?.pricedOn
+              ? t('no price since {{date}}', {
+                  date: shortDay(only.pricedOn),
+                })
+              : dayUnknownSentence(t, only?.dayGap ?? null, shortDay)
           : join(
-              signed(percentOf(figures.day.value, figures.dayBase), 2),
-              figures.day.missing > 0 &&
-                t('{{count}} unknown', { count: figures.day.missing }),
+              signed(percentOf(shown.sum.value, shown.base), 2),
+              shown.sum.missing > 0 &&
+                t('{{count}} unknown', { count: shown.sum.missing }),
             ),
     },
     {
