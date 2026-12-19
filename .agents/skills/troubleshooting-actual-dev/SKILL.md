@@ -91,8 +91,11 @@ behind it shows "What answered at this address is not a Big Money server".
 **Dev server**
 
 - `yarn start` builds the plugins-service worker and the loot-core browser
-  backend, then serves Vite on port 3001. `yarn start:server-dev` adds the sync
-  server on port 5006. All storage is SQLite; no external services are needed.
+  backend, then serves Vite on port 3001. `yarn start:test-server` adds a sync
+  server on port 5007 with throwaway data in `.local-data/test-server`; use it
+  for demo data and testing. Port 5006 is the owner's real server: never start,
+  stop, or test on it (`docs/big-money/SERVER.md`). All storage is SQLite; no
+  external services are needed.
 - The Vite dev server serves many unbundled modules. If the browser hits
   `ERR_INSUFFICIENT_RESOURCES`, run `yarn build:browser` and serve
   `packages/desktop-client/build/` with the headers

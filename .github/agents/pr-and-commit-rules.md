@@ -6,13 +6,11 @@ This file lists the PR and commit rules you have to apply yourself.
 
 ### `[AI]` prefix on PR titles
 
-**ALL pull request titles MUST be prefixed with `[AI]`** — you have to apply it
-yourself.
+Start every pull request title with `[AI]`. No hook checks PR titles, so apply
+it yourself; the prefix is how AI-authored PRs are told apart in triage.
 
-**Examples:**
-
-- `[AI] Fix type error in account validation`
-- `Fix type error in account validation` (MISSING PREFIX — NOT ALLOWED)
+- `[AI] Fix type error in account validation`: correct
+- `Fix type error in account validation`: missing the prefix
 
 ### Describe the change: the PR is the audit log
 
