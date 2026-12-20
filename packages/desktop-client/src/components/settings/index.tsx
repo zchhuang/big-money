@@ -42,6 +42,7 @@ import { ExperimentalFeatures } from './Experimental';
 import { ExportBudget } from './Export';
 import { FormatSettings } from './Format';
 import { LanguageSettings } from './LanguageSettings';
+import { MarketData } from './MarketData';
 import { PhoneNotifications } from './PhoneNotifications';
 import { RepairTransactions } from './RepairTransactions';
 import { ResetCache, ResetSync } from './Reset';
@@ -311,6 +312,7 @@ export function GeneralSettings() {
       {serverURL && <BudgetAlerts />}
       {serverURL && <PhoneNotifications />}
       {serverURL && <AiSuggestions />}
+      {serverURL && <MarketData />}
       {serverURL && <AssistantAccess />}
       {serverURL && (
         <SettingsGroup title={t('Security')}>

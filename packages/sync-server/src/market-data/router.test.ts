@@ -1,0 +1,188 @@
+import express from 'express';
+import request from 'supertest';
+
+import { getAccountDb } from '#account-db';
+import { readEncryptionKey } from '#plaid/user-ownership-migration';
+import { createProfileSecrets } from '#profiles/secrets';
+import { profileOf, withConnectorSecretsKey } from '#profiles/secrets-testing';
+
+import { fakeFetch, json } from './testing';
+
+import { createMarketDataRouter, createMarketDataRuntime } from './index';
+
+// The routes on the server's own account database, with an invented
+// provider behind a fake fetch. genericAdmin (valid-token) and genericUser
+// (valid-token-user) each have a profile of their own.
+withConnectorSecretsKey();
+const OWNER = 'valid-token';
+const OTHER = 'valid-token-user';
+const KEY = 'fixture-tiingo-key-0001';
+
+let answer: (url: URL) => Response;
+const provider = fakeFetch(url => answer(url));
+const changes: [string, boolean][] = [];
+
+function clear() {
+  getAccountDb().mutate('DELETE FROM market_daily_bars');
+  getAccountDb().mutate('DELETE FROM market_quotes');
+  getAccountDb().mutate('DELETE FROM market_instruments');
+}
+beforeEach(() => {
+  clear();
+  provider.seen.length = 0;
+  changes.length = 0;
+  answer = () => json([]);
+});
+afterEach(clear);
+
+const app = express()
+  .use(express.json())
+  .use(
+    createMarketDataRouter({
+      runtime: () => {
+        const key = readEncryptionKey();
+        if (!key) return null;
+        return createMarketDataRuntime({
+          db: getAccountDb().db,
+          secrets: () => createProfileSecrets(getAccountDb().db, key),
+          fetch: provider.fetch,
+        });
+      },
+      onTiingoKeyChanged: (profileId, hasKey) =>
+        changes.push([profileId, hasKey]),
+    }),
+  );
+
+function settings(token: string) {
+  return request(app).get('/settings').set('x-actual-token', token);
+}
+function change(token: string, body: object) {
+  return request(app)
+    .patch('/settings')
+    .set('x-actual-token', token)
+    .send(body);
+}
+function search(token: string, query: string) {
+  return request(app)
+    .post('/search')
+    .set('x-actual-token', token)
+    .send({ query });
+}
+
+describe('the market-data routes', () => {
+  it('need a session', async () => {
+    for (const res of [
+      await request(app).get('/settings'),
+      await request(app).post('/search').send({ query: 'fix' }),
+      await request(app)
+        .post('/quote')
+        .send({ symbols: ['FIXA'] }),
+      await request(app).post('/history').send({ symbol: 'FIXA' }),
+    ]) {
+      expect(res.status).toBe(401);
+    }
+    expect(provider.seen).toEqual([]);
+  });
+
+  it("keep each profile's key sealed and its own, never sending it back", async () => {
+    expect((await settings(OWNER)).body.data).toEqual({
+      hasTiingoKey: false,
+      hasAlphaVantageKey: false,
+    });
+    const saved = await change(OWNER, { tiingoKey: ` ${KEY} ` });
+    expect(saved.status).toBe(200);
+    expect(saved.body.data).toEqual({
+      hasTiingoKey: true,
+      hasAlphaVantageKey: false,
+    });
+    expect(JSON.stringify(saved.body)).not.toContain(KEY);
+    expect(changes).toEqual([[profileOf('genericAdmin'), true]]);
+
+    // Sealed in profile_secrets under the owner's profile only.
+    const stored: { value: string } | undefined = getAccountDb()
+      .db.prepare(
+        "SELECT value FROM profile_secrets WHERE profile_id = ? AND name = 'tiingo_apiKey'",
+      )
+      .get(profileOf('genericAdmin'));
+    expect(stored?.value).toBeTruthy();
+    expect(stored?.value).not.toContain(KEY);
+    expect((await settings(OTHER)).body.data.hasTiingoKey).toBe(false);
+
+    // The other person has no key, so nothing is asked with the owner's.
+    const refused = await search(OTHER, 'fixture');
+    expect(refused.status).toBe(409);
+    expect(refused.body.reason).toBe('market-data-no-key');
+    expect(provider.seen).toEqual([]);
+
+    answer = () =>
+      json([
+        {
+          ticker: 'FIXA',
+          name: 'Fixture A Corp',
+          assetType: 'Stock',
+          isActive: true,
+        },
+      ]);
+    const found = await search(OWNER, 'fixture');
+    expect(found.body.data).toEqual({
+      instruments: [
+        {
+          symbol: 'FIXA',
+          name: 'Fixture A Corp',
+          assetType: 'stock',
+          exchange: null,
+          isActive: true,
+        },
+      ],
+      source: 'tiingo',
+    });
+    expect(provider.seen[0].headers.authorization).toBe(`Token ${KEY}`);
+
+    const removed = await change(OWNER, { tiingoKey: null });
+    expect(removed.body.data.hasTiingoKey).toBe(false);
+    expect(changes.at(-1)).toEqual([profileOf('genericAdmin'), false]);
+  });
+
+  it('refuse a bad key, symbol or range before asking anyone', async () => {
+    await change(OWNER, { tiingoKey: KEY });
+    for (const [res, reason] of [
+      [
+        await change(OWNER, { tiingoKey: 'two words' }),
+        'market-data-invalid-key',
+      ],
+      [await change(OWNER, { tiingoKey: 42 }), 'market-data-invalid-key'],
+      [
+        await request(app)
+          .post('/quote')
+          .set('x-actual-token', OWNER)
+          .send({ symbols: ['not a ticker'] }),
+        'market-data-invalid',
+      ],
+      [
+        await request(app)
+          .post('/history')
+          .set('x-actual-token', OWNER)
+          .send({ symbol: 'FIXA', range: '2w' }),
+        'market-data-invalid',
+      ],
+    ] as const) {
+      expect(res.status).toBe(400);
+      expect(res.body.reason).toBe(reason);
+    }
+    expect(provider.seen).toEqual([]);
+    await change(OWNER, { tiingoKey: null });
+  });
+
+  it("pass on Tiingo's 429 with when to try again", async () => {
+    await change(OWNER, { tiingoKey: KEY });
+    answer = () => json({ detail: 'fixture' }, 429, { 'Retry-After': '90' });
+    const res = await request(app)
+      .post('/history')
+      .set('x-actual-token', OWNER)
+      .send({ symbol: 'FIXA', range: '1y' });
+    expect(res.status).toBe(429);
+    expect(res.body.reason).toBe('market-data-rate-limited');
+    expect(res.headers['retry-after']).toBe('90');
+    await change(OWNER, { tiingoKey: null });
+  });
+});

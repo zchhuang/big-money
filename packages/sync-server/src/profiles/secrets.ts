@@ -15,6 +15,8 @@ export const CONNECTOR_SECRETS = {
   pluggyai: ['pluggyai_clientId', 'pluggyai_clientSecret', 'pluggyai_itemIds'],
   akahu: ['akahu_userToken', 'akahu_appToken'],
   enablebanking: ['enablebanking_applicationId', 'enablebanking_secretKey'],
+  // Market data (W5.8): each is a credential of its own provider.
+  marketdata: ['tiingo_apiKey', 'alphavantage_apiKey'],
 } as const;
 
 type Connector = keyof typeof CONNECTOR_SECRETS;

@@ -123,6 +123,17 @@ Linking a bank is `plaid.call` with `linkTokenCreate`, then `linkTokenGet` (and
 `plaid.link` as the sign-in moves) until the person is done, `itemPublicTokenExchange`, `itemGet`, `accountsGet`, then
 `bank.linked` and a `job.queued` for the first refresh.
 
+## Market data
+
+- **`market.request`**: one request to a market-data provider (`tiingo` or
+  `alphavantage`) and its `call` (`search`, `quote`, `meta`, `daily`).
+  `refused`: our own limit stopped it, so nothing was sent; `code` says why
+  (`LIMIT_REACHED`, or after a request `RATE_LIMITED`, `KEY_REFUSED`,
+  `NOT_FOUND`, `UNAVAILABLE`). `symbols` is how many tickers it named, never
+  which. See [MARKET_DATA.md](MARKET_DATA.md).
+- **`market.refresh`**: one nightly refresh: how many tickers were `current`,
+  `updated`, `backfilled` or `failed`.
+
 ## The server
 
 - **`server.start`**, **`server.features`** (Plaid and backups on or off),

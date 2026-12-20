@@ -106,6 +106,7 @@ const JOB_TYPES = [
   'backups.offsite',
   'backups.run',
   'connectors.refresh',
+  'market-data.refresh',
   'plaid.activity-backfill',
   'plaid.link-finish',
 ] as const;
@@ -168,6 +169,7 @@ export const EVENTS = {
       'alerts',
       'refresh',
       'backup',
+      'market-data',
     ),
     fatal: flag,
     ...error,
@@ -316,6 +318,27 @@ export const EVENTS = {
     left: count,
     stopped: oneOf(...APP_STOPS),
     round: shortId,
+  },
+
+  /** One request to a market-data provider. Never a ticker or a query. */
+  'market.request': {
+    provider: oneOf('tiingo', 'alphavantage'),
+    call: oneOf('search', 'quote', 'meta', 'daily'),
+    /** `refused`: our own limit, so nothing was sent. */
+    outcome: oneOf('ok', 'failed', 'refused'),
+    code: upperCode,
+    status: count,
+    symbols: count,
+    ms: count,
+  },
+  /** One nightly refresh of daily prices, by what became of each ticker. */
+  'market.refresh': {
+    symbols: count,
+    current: count,
+    updated: count,
+    backfilled: count,
+    failed: count,
+    ms: count,
   },
 
   'backup.written': {

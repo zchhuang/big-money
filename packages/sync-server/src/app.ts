@@ -28,6 +28,7 @@ import * as simpleFinApp from './app-simplefin/app-simplefin';
 import * as syncApp from './app-sync';
 import {
   backupSetupChanged,
+  marketDataKeyChanged,
   plaidRuntimeForJobs,
   startBackgroundJobs as startBackgroundJobsFor,
 } from './background-jobs';
@@ -47,6 +48,8 @@ import { config } from './load-config';
 import { logUnexpected } from './logging/errors';
 import { logRequests } from './logging/http';
 import { log } from './logging/logger';
+import { createMarketDataRouter } from './market-data/index';
+import { getMarketDataRuntime } from './market-data/server';
 import { readPlaidConfig } from './plaid/config';
 import {
   handlers as plaidHandlers,
@@ -245,6 +248,16 @@ app.use(
       caller,
       createFinancialStore(db, createVault(vaultKey), caller.profileId),
     );
+  }),
+);
+
+// Public market data (W5.8): any US stock, ETF or mutual fund, with each
+// profile's own provider key, sealed with the server's key. No bank needed.
+app.use(
+  '/market-data',
+  createMarketDataRouter({
+    runtime: getMarketDataRuntime,
+    onTiingoKeyChanged: marketDataKeyChanged,
   }),
 );
 
