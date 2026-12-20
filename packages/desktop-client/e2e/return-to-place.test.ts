@@ -29,6 +29,9 @@ test.describe('Returning to a page', () => {
 
     await budget.click();
     await expect(page).toHaveURL(/\/budget\/table$/);
+    // The address changes before the page shows; until then the tabs
+    // still belong to Wealth, where its link goes to the first view.
+    await expect(budget).toHaveAttribute('aria-current', 'page');
     await wealth.click();
     await expect(page).toHaveURL(/\/wealth\/moved$/);
 

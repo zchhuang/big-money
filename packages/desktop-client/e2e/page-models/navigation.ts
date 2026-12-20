@@ -181,6 +181,8 @@ export class Navigation {
     await this.goToBudgetOverTimePage();
     await this.page.getByRole('link', { name: 'Table', exact: true }).click();
     await this.page.getByRole('link', { name: 'classic table' }).click();
+    // The link sits where the classic table has figures: no hover on them.
+    await this.page.mouse.move(0, 0);
 
     const budgetPage = new BudgetPage(this.page);
     await budgetPage.waitFor({ state: 'visible' });
