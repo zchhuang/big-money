@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   isMarketHoliday,
+  marketDate,
   previousTradingDay,
   sessionOpenedBy,
   tradingDaysBetween,
@@ -149,5 +150,16 @@ describe('sessionOpenedBy', () => {
     ['at the open in summer', '2026-07-08T13:30:00Z', '2026-07-08'],
   ])('is the last day opened %s', (_case, time, day) => {
     expect(sessionOpenedBy(time)).toBe(day);
+  });
+});
+
+describe('marketDate', () => {
+  it.each([
+    ['midday', '2026-12-11T17:00:00Z', '2026-12-11'],
+    ['a Friday evening, Saturday in UTC', '2026-12-12T02:00:00Z', '2026-12-11'],
+    ['just after midnight in New York', '2026-12-12T05:00:00Z', '2026-12-12'],
+    ['a summer evening', '2027-07-09T03:59:00Z', '2027-07-08'],
+  ])('is the New York date at %s', (_case, time, date) => {
+    expect(marketDate(time)).toBe(date);
   });
 });

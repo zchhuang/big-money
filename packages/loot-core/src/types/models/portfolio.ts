@@ -362,9 +362,9 @@ export type PortfolioHoldingDetail = {
   lots: PortfolioLot[];
   history: PortfolioHoldingHistory[];
   /**
-   * The closing prices kept for it, the newest first, at most
-   * thirty of them: what its day change is worked out from. One per
-   * trading day the server read; days it did not read are missing.
+   * The closing prices kept for it, the newest first, at most 400 of
+   * them: what its day change is worked out from, and its price chart. One
+   * per trading day the server read; days it did not read are missing.
    */
   closes: PortfolioClose[];
   /** The newest first. */

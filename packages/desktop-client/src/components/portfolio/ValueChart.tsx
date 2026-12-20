@@ -1,4 +1,4 @@
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { styles } from '@actual-app/components/styles';
@@ -23,7 +23,6 @@ import { useLocale } from '#hooks/useLocale';
 import { usePrivacyMode } from '#hooks/usePrivacyMode';
 import { useWideLayout } from '#hooks/useWideLayout';
 
-import type { MoneyFormat } from './usePortfolioMoney';
 import type { ValuePoint } from './valueSplit';
 
 // Recharts hides the ring of the chart, which takes the arrow keys.
@@ -34,15 +33,22 @@ const focusRing = css({
   },
 });
 
-const DAY = 86_400_000;
 // With this few days the line is hard to see: each one is a dot too.
 const FEW_POINTS = 10;
 
+/** A figure of the chart, as its own exact amount. */
+export type ChartFormat = (
+  amount: bigint,
+  options?: { whole?: boolean },
+) => string;
+
 type ValueChartProps = {
   points: readonly ValuePoint[];
-  money: MoneyFormat;
-  /** What the dashed line is, in the tooltip. */
-  putInLabel: string;
+  format: ChartFormat;
+  /** What the solid line is, in the tooltip. */
+  valueLabel?: string;
+  /** What the dashed line is, in the tooltip. Without it there is none. */
+  putInLabel?: string;
   /**
    * Draws the dashed line across days it is not known for. Money put in is
    * counted over them; a cost nobody sent is a gap.
@@ -50,27 +56,59 @@ type ValueChartProps = {
   isPutInJoined?: boolean;
   /** The chart in a sentence, for assistive technology. */
   label: string;
+  /** Its figures are hidden in privacy mode, as amounts the user holds. */
+  isPrivateFigure?: boolean;
 };
+
+/**
+ * Up to `count` ticks from the first day to the last, each on a whole day.
+ * Days are counted by date, so a change of clocks moves none of them.
+ */
+function dayTicks(first: string, last: string, count: number) {
+  const days = monthUtils.differenceInCalendarDays(last, first);
+  const steps = Math.max(Math.min(count, days + 1) - 1, 1);
+  const offsets = new Set(
+    Array.from({ length: steps + 1 }, (_, index) =>
+      Math.round((days * index) / steps),
+    ),
+  );
+  return [...offsets].map(offset =>
+    monthUtils.parseDate(monthUtils.addDays(first, offset)).getTime(),
+  );
+}
 
 /**
  * What the holdings were worth, over what was put in. A day whose value is
  * not known leaves a gap, in the dashed line too unless `isPutInJoined`. It is
- * not drawn before the first day it is known for, or after the last.
+ * not drawn before the first day it is known for, or after the last. A known
+ * day between two gaps is a dot. With nothing known, it says so.
  */
 export function ValueChart({
   points,
-  money,
+  format,
+  valueLabel,
   putInLabel,
   isPutInJoined = false,
   label,
+  isPrivateFigure = true,
 }: ValueChartProps) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
   const { isWide } = useWideLayout();
   const locale = useLocale();
-  const isPrivate = usePrivacyMode();
+  const isPrivate = usePrivacyMode() && isPrivateFigure;
   const animationProps = useRechartsAnimation({ animationDuration: 300 });
   if (points.length < 2) return null;
+  if (points.every(({ value, putIn }) => value === null && putIn === null)) {
+    return (
+      <span
+        role="note"
+        style={{ fontSize: 12, color: theme.pageTextSubdued, padding: '8px 0' }}
+      >
+        <Trans>No day in this range has a known value to draw.</Trans>
+      </span>
+    );
+  }
 
   const data = points.map(point => ({
     date: point.date,
@@ -82,13 +120,17 @@ export function ValueChart({
   }));
   const first = data[0];
   const last = data[data.length - 1];
-  const span = last.time - first.time;
-  const tickFormat = span > 400 * DAY ? "MMM ''yy" : 'MMM d';
-  const tickCount = Math.min(isNarrowWidth ? 3 : 7, Math.round(span / DAY) + 1);
-  const ticks = Array.from(
-    { length: tickCount },
-    (_, index) => first.time + (span * index) / Math.max(tickCount - 1, 1),
-  );
+  const tickFormat =
+    monthUtils.differenceInCalendarDays(last.date, first.date) > 400
+      ? "MMM ''yy"
+      : 'MMM d';
+  const ticks = dayTicks(first.date, last.date, isNarrowWidth ? 3 : 7);
+  // A known day with no known day beside it has no line to be on.
+  const isAlone = (index: number) =>
+    data[index]?.value !== null &&
+    (data[index - 1]?.value ?? null) === null &&
+    (data[index + 1]?.value ?? null) === null;
+  const hasDots = data.length <= FEW_POINTS;
 
   return (
     <View
@@ -130,7 +172,7 @@ export function ValueChart({
               tickFormatter={(value: number) =>
                 isPrivate
                   ? '…'
-                  : money(BigInt(Math.round(value)), { whole: true })
+                  : format(BigInt(Math.round(value)), { whole: true })
               }
               tick={{ fill: theme.pageTextSubdued }}
               tickLine={false}
@@ -162,8 +204,10 @@ export function ValueChart({
                       {monthUtils.format(point.date, 'MMM d, yyyy', locale)}
                     </span>
                     {[
-                      { name: t('Value'), amount: point.value },
-                      { name: putInLabel, amount: point.putIn },
+                      { name: valueLabel ?? t('Value'), amount: point.value },
+                      ...(putInLabel === undefined
+                        ? []
+                        : [{ name: putInLabel, amount: point.putIn }]),
                     ].map(({ name, amount }) => (
                       <View
                         key={name}
@@ -179,36 +223,47 @@ export function ValueChart({
                             ? t('unknown')
                             : isPrivate
                               ? '…'
-                              : money(amount)}
+                              : format(amount)}
                         </FinancialText>
                       </View>
                     ))}
+                    {point.isPartial && (
+                      <span style={{ color: theme.pageTextSubdued }}>
+                        <Trans>A holding had no value this day.</Trans>
+                      </span>
+                    )}
                   </View>
                 );
               }}
             />
-            <Line
-              dataKey="putIn"
-              type="stepAfter"
-              stroke={theme.pageTextSubdued}
-              strokeWidth={1.5}
-              strokeDasharray="4 4"
-              dot={false}
-              connectNulls={isPutInJoined}
-              activeDot={{ r: 3 }}
-              {...animationProps}
-            />
+            {putInLabel !== undefined && (
+              <Line
+                dataKey="putIn"
+                type="stepAfter"
+                stroke={theme.pageTextSubdued}
+                strokeWidth={1.5}
+                strokeDasharray="4 4"
+                dot={false}
+                connectNulls={isPutInJoined}
+                activeDot={{ r: 3 }}
+                {...animationProps}
+              />
+            )}
             <Line
               dataKey="value"
               stroke={theme.pageText}
               strokeWidth={2}
-              dot={
-                data.length <= FEW_POINTS && {
-                  r: 3,
-                  fill: theme.pageText,
-                  strokeWidth: 0,
-                }
-              }
+              dot={({ index, cx, cy }) => (
+                <circle
+                  key={index}
+                  className="value-dot"
+                  cx={cx}
+                  cy={cy}
+                  r={3}
+                  fill={theme.pageText}
+                  visibility={hasDots || isAlone(index) ? 'visible' : 'hidden'}
+                />
+              )}
               activeDot={{ r: 4 }}
               {...animationProps}
             />

@@ -19,6 +19,8 @@ import { toneOf } from './Amount';
 import { dayUnknownSentence } from './dayChangeText';
 import { figureTableClass } from './figureTable';
 import { formatPercent, formatPrice } from './portfolioFigures';
+import { PriceChart } from './PriceChart';
+import { hasWeekdayBetween } from './priceDays';
 
 // Rows shown before "Show older".
 const FIRST_ROWS = 8;
@@ -33,6 +35,8 @@ type PriceHistoryProps = {
   change: PortfolioDayChange | null;
   gap: PortfolioDayChangeGap | null;
   currencyCode: string;
+  /** Sold, it has no day change: only the closes kept while it was held. */
+  isHeld: boolean;
 };
 
 function decimal({ units, scale }: PortfolioPrice) {
@@ -47,6 +51,7 @@ export function PriceHistory({
   change,
   gap,
   currencyCode,
+  isHeld,
 }: PriceHistoryProps) {
   const { t } = useTranslation();
   const locale = useLocale();
@@ -74,29 +79,32 @@ export function PriceHistory({
         <Trans>Price history</Trans>
       </h2>
       <span style={{ ...dim, fontSize: 12 }}>
-        {change && from && price
-          ? change.sessions === 1
-            ? t(
-                'Day change compares {{price}} on {{on}} with the close of {{close}} on {{since}}.',
-                {
-                  price: formatPrice(price, currencyCode),
-                  on: shortDay(change.on),
-                  close: formatPrice(from.price, currencyCode),
-                  since: shortDay(change.since),
-                },
-              )
-            : t(
-                'No close was kept for the trading day before {{on}}, so the change compares {{price}} with the close of {{close}} on {{since}}, {{count}} trading days earlier.',
-                {
-                  price: formatPrice(price, currencyCode),
-                  on: shortDay(change.on),
-                  close: formatPrice(from.price, currencyCode),
-                  since: shortDay(change.since),
-                  count: change.sessions,
-                },
-              )
-          : dayUnknownSentence(t, gap, shortDay)}
+        {!isHeld
+          ? t('You no longer hold it. These are the closes kept while you did.')
+          : change && from && price
+            ? change.sessions === 1
+              ? t(
+                  'Day change compares {{price}} on {{on}} with the close of {{close}} on {{since}}.',
+                  {
+                    price: formatPrice(price, currencyCode),
+                    on: shortDay(change.on),
+                    close: formatPrice(from.price, currencyCode),
+                    since: shortDay(change.since),
+                  },
+                )
+              : t(
+                  'No close was kept for the trading day before {{on}}, so the change compares {{price}} with the close of {{close}} on {{since}}, {{count}} trading days earlier.',
+                  {
+                    price: formatPrice(price, currencyCode),
+                    on: shortDay(change.on),
+                    close: formatPrice(from.price, currencyCode),
+                    since: shortDay(change.since),
+                    count: change.sessions,
+                  },
+                )
+            : dayUnknownSentence(t, gap, shortDay)}
       </span>
+      <PriceChart closes={closes} currencyCode={currencyCode} />
       {rows.length === 0 ? (
         <span style={dim}>
           <Trans>No closing price has been kept for it yet.</Trans>
@@ -126,6 +134,11 @@ export function PriceHistory({
                   decimal(older.price) !== 0
                     ? (decimal(row.price) / decimal(older.price) - 1) * 100
                     : null;
+                // A change over days with no close is not a day's change.
+                const since =
+                  older && hasWeekdayBetween(older.day, row.day)
+                    ? older.day
+                    : null;
                 return (
                   <tr key={`${row.day}:${row.isLatest}`}>
                     <th scope="row">
@@ -152,6 +165,12 @@ export function PriceHistory({
                       {percent === null
                         ? '—'
                         : formatPercent(percent, { digits: 2, signed: true })}
+                      {percent !== null && since !== null && (
+                        <span style={dim}>
+                          {' '}
+                          {t('since {{date}}', { date: shortDay(since) })}
+                        </span>
+                      )}
                     </td>
                   </tr>
                 );

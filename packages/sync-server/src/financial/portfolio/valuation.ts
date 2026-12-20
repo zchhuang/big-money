@@ -13,6 +13,7 @@ import type {
   Security,
 } from './models';
 import { snapshotChanges } from './selection';
+import { marketDate } from './trading-days';
 
 // Pure valuation of holdings snapshots (W5.1; W5 plan, section 4). Every
 // money figure is exact integer arithmetic. The order is fixed: each
@@ -251,14 +252,11 @@ export function valueSnapshot(
   };
 }
 
-function calendarDate(timestamp: string) {
-  return new Date(timestamp).toISOString().slice(0, 10);
-}
-
 /**
  * The account's value on each day its current snapshot changed: the
  * snapshot `currentSnapshot` picks at each moment one was first or last
- * read (selection.ts). Days are UTC. Several changes in one day keep the
+ * read (selection.ts). Days are New York dates (`marketDate`), so an
+ * evening read in America is not the next day. Several changes in one day keep the
  * last with every holding valued, else the last: a later read with a
  * holding unpriced never replaces a complete one that day (its point is
  * then marked by `unknownValues`). A day that ends on the previous point's
@@ -299,7 +297,7 @@ export function valueDays(
   };
   const byDate = new Map<string, HoldingSnapshot>();
   for (const { at, snapshot } of snapshotChanges(snapshots)) {
-    const date = calendarDate(at);
+    const date = marketDate(at);
     const kept = byDate.get(date);
     if (
       kept &&

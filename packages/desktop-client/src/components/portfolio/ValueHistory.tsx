@@ -16,6 +16,7 @@ import { ChartKey } from './ChartKey';
 import type { MoneyFormat } from './usePortfolioMoney';
 import { ValueChart } from './ValueChart';
 import {
+  isStale,
   pointsInRange,
   PORTFOLIO_RANGES,
   splitChange,
@@ -56,8 +57,10 @@ export function ValueHistory({ points, money }: ValueHistoryProps) {
     );
   }
 
-  const shown = pointsInRange(points, range);
+  const today = monthUtils.currentDay();
+  const shown = pointsInRange(points, range, today);
   const split = splitChange(shown);
+  const line = valuePoints(shown);
   const picker = (
     <RangePicker ranges={PORTFOLIO_RANGES} range={range} onChange={setRange} />
   );
@@ -124,9 +127,16 @@ export function ValueHistory({ points, money }: ValueHistoryProps) {
         )}
         {!isNarrowWidth && <View style={{ marginLeft: 'auto' }}>{picker}</View>}
       </View>
+      {isStale(last.date, today) && (
+        <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+          {t('The last read was on {{date}}; nothing newer is known.', {
+            date: day(last.date),
+          })}
+        </span>
+      )}
       <ValueChart
-        points={valuePoints(shown)}
-        money={money}
+        points={line}
+        format={money}
         putInLabel={t('What you put in')}
         isPutInJoined
         label={
@@ -139,6 +149,13 @@ export function ValueHistory({ points, money }: ValueHistoryProps) {
         }
       />
       {isNarrowWidth && picker}
+      {line.some(({ isPartial }) => isPartial) && (
+        <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+          {t(
+            'Days when a holding had no value are left out of the line, so a missing price is not drawn as a drop.',
+          )}
+        </span>
+      )}
       <View
         style={{
           flexDirection: isNarrowWidth ? 'column' : 'row',

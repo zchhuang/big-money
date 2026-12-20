@@ -13,7 +13,7 @@ import { useLocale } from '#hooks/useLocale';
 import { ChartKey } from './ChartKey';
 import type { MoneyFormat } from './usePortfolioMoney';
 import { ValueChart } from './ValueChart';
-import { pointsInRange, PORTFOLIO_RANGES } from './valueSplit';
+import { isStale, pointsInRange, PORTFOLIO_RANGES } from './valueSplit';
 import type { PortfolioRange } from './valueSplit';
 
 // Until it has this many days, the page says why the line is short.
@@ -32,9 +32,13 @@ export function HoldingHistory({ points, money }: HoldingHistoryProps) {
   const [range, setRange] = useState<PortfolioRange>('All');
 
   const first = points.at(0);
-  if (!first) return null;
+  const last = points.at(-1);
+  if (!first || !last) return null;
   const since = monthUtils.format(first.date, 'MMM d, yyyy', locale);
-  const shown = pointsInRange(points, range);
+  const today = monthUtils.currentDay();
+  const shown = pointsInRange(points, range, today);
+  const hasValue = shown.some(({ value }) => value !== null);
+  const hasCost = shown.some(({ cost }) => cost !== null);
   const picker = points.length > 1 && (
     <RangePicker ranges={PORTFOLIO_RANGES} range={range} onChange={setRange} />
   );
@@ -64,18 +68,25 @@ export function HoldingHistory({ points, money }: HoldingHistoryProps) {
               })}
         </span>
       )}
+      {isStale(last.date, today) && (
+        <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+          {t('The last read was on {{date}}; nothing newer is known.', {
+            date: monthUtils.format(last.date, 'MMM d, yyyy', locale),
+          })}
+        </span>
+      )}
       <ValueChart
         points={shown.map(({ date, value, cost }) => ({
           date,
           value: value && BigInt(value.minor),
           putIn: cost && BigInt(cost.minor),
         }))}
-        money={money}
+        format={money}
         putInLabel={t('Cost')}
         label={t('Value and cost since {{date}}', { date: since })}
       />
       {isNarrowWidth && picker}
-      {points.length > 1 && (
+      {shown.length > 1 && (hasValue || hasCost) && (
         <View
           style={{
             flexDirection: isNarrowWidth ? 'column' : 'row',
@@ -84,12 +95,16 @@ export function HoldingHistory({ points, money }: HoldingHistoryProps) {
             color: theme.pageTextSubdued,
           }}
         >
-          <ChartKey>
-            <Trans>Value of the shares held that day</Trans>
-          </ChartKey>
-          <ChartKey isDashed>
-            <Trans>What those shares cost</Trans>
-          </ChartKey>
+          {hasValue && (
+            <ChartKey>
+              <Trans>Value of the shares held that day</Trans>
+            </ChartKey>
+          )}
+          {hasCost && (
+            <ChartKey isDashed>
+              <Trans>What those shares cost</Trans>
+            </ChartKey>
+          )}
         </View>
       )}
     </View>

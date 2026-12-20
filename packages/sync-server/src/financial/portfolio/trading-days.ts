@@ -132,19 +132,34 @@ const NEW_YORK = new Intl.DateTimeFormat('en-CA', {
   hourCycle: 'h23',
 });
 
-/**
- * The latest US trading day that had opened by `time` (an ISO time): a price
- * read then can be from no later day.
- */
-export function sessionOpenedBy(time: string): string {
+function newYorkClock(time: string) {
   const parts = Object.fromEntries(
     NEW_YORK.formatToParts(new Date(time)).map(({ type, value }) => [
       type,
       value,
     ]),
   );
-  const date = `${parts.year}-${parts.month}-${parts.day}`;
-  const clock = `${parts.hour}:${parts.minute}`;
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    clock: `${parts.hour}:${parts.minute}`,
+  };
+}
+
+/**
+ * The date in New York at `time` (an ISO time): the US market's day. A read
+ * on a Friday evening in America is still Friday, though in UTC it is
+ * Saturday.
+ */
+export function marketDate(time: string): string {
+  return newYorkClock(time).date;
+}
+
+/**
+ * The latest US trading day that had opened by `time` (an ISO time): a price
+ * read then can be from no later day.
+ */
+export function sessionOpenedBy(time: string): string {
+  const { date, clock } = newYorkClock(time);
   return isOpen(date, 'USD') && clock >= OPENS_AT
     ? date
     : previousTradingDay(date, 'USD');

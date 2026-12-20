@@ -66,6 +66,9 @@ export function CurrencyHolding({
   const byAccountSize = (a: { accountId: string }, b: { accountId: string }) =>
     order.indexOf(a.accountId) - order.indexOf(b.accountId);
   const lots = detail.lots.filter(isHere).sort(byAccountSize);
+  const closes = detail.closes.filter(
+    ({ price }) => price.code === currency.code,
+  );
   const activity = detail.activity
     .filter(isHere)
     .sort((a, b) => b.date.localeCompare(a.date) || byAccountSize(a, b));
@@ -118,20 +121,21 @@ export function CurrencyHolding({
             money={money}
           />
         </View>
-        {rows.length > 0 && (
+        {/* A holding sold keeps its prices: they are the market's, not ours. */}
+        {(rows.length > 0 || closes.length > 0) && (
           <View
             style={{ width: atLeastMediumWidth ? 380 : undefined, gap: 24 }}
           >
-            <WhereHeld
-              rows={byAccount}
-              earned={[...earned.values()]}
-              money={money}
-              names={names}
-            />
+            {rows.length > 0 && (
+              <WhereHeld
+                rows={byAccount}
+                earned={[...earned.values()]}
+                money={money}
+                names={names}
+              />
+            )}
             <PriceHistory
-              closes={detail.closes.filter(
-                ({ price }) => price.code === currency.code,
-              )}
+              closes={closes}
               price={only?.price ?? null}
               pricedOn={only?.pricedOn ?? null}
               change={
@@ -140,6 +144,7 @@ export function CurrencyHolding({
               }
               gap={only?.dayGap ?? null}
               currencyCode={currency.code}
+              isHeld={rows.length > 0}
             />
           </View>
         )}

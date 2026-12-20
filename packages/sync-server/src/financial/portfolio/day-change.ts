@@ -18,6 +18,7 @@ import type {
 } from './models';
 import { isSplitRecord, isSplitSizedPrice } from './split-size';
 import {
+  marketDate,
   previousTradingDay,
   sessionOpenedBy,
   tradingDayOf,
@@ -160,8 +161,7 @@ function isCountKnown(
   const last = held[held.length - 1];
   const count = (entry: typeof first) => entry.shares.get(id) ?? 0n;
   if (held.every(entry => isSameCount(count(first), count(entry)))) return true;
-  const dayOf = (read: HoldingSnapshot) =>
-    new Date(read.observedAt).toISOString().slice(0, 10);
+  const dayOf = (read: HoldingSnapshot) => marketDate(read.observedAt);
   const now = reads[reads.length - 1];
   return addsUp(
     first,
