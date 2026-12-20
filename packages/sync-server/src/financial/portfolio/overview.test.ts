@@ -321,6 +321,8 @@ describe('portfolio overview', () => {
         unknownValues: 0,
         knownBasis: 5,
         unknownBasis: 1,
+        derivedBasis: 0,
+        partialBasis: 0,
         unreconciled: 0,
         stale: 0,
       },
@@ -338,6 +340,8 @@ describe('portfolio overview', () => {
       valueFrom: 'price',
       costBasis: null,
       unrealizedGain: null,
+      // The fixture's trades were never read.
+      basis: { source: 'unknown', gap: { reason: 'no-history' } },
     });
     const index = holdings.find(h => h.ticker === 'FXIDX');
     // 1,265.63 of 3,275.77.

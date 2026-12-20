@@ -51,6 +51,8 @@ function account(
     unknownValues: 0,
     knownBasis: 1,
     unknownBasis: 0,
+    derivedBasis: 0,
+    partialBasis: 0,
     stale: null,
     reconciliation: {
       status: 'reconciled',
@@ -119,6 +121,8 @@ beforeEach(() => {
         unknownValues: 0,
         knownBasis: 0,
         unknownBasis: 0,
+        derivedBasis: 0,
+        partialBasis: 0,
         unreconciled: 0,
         stale: 0,
       },

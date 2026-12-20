@@ -54,6 +54,8 @@ function account(
     unknownValues: 0,
     knownBasis: 4,
     unknownBasis: 0,
+    derivedBasis: 0,
+    partialBasis: 0,
     stale: null,
     reconciliation: {
       status: 'reconciled',
@@ -74,6 +76,8 @@ function totals(patch: Partial<PortfolioTotals> = {}): PortfolioTotals {
     unknownValues: 0,
     knownBasis: 4,
     unknownBasis: 0,
+    derivedBasis: 0,
+    partialBasis: 0,
     unreconciled: 0,
     stale: 0,
     ...patch,
@@ -157,6 +161,7 @@ function position(
     value: usd('100000'),
     valueFrom: 'price',
     costBasis: usd('80000'),
+    basis: { source: 'broker' },
     unrealizedGain: usd('20000'),
     dayChange: {
       on: '2026-12-10',
@@ -624,6 +629,55 @@ describe('PortfolioPage', () => {
         },
       ];
     }
+
+    it('marks a cost calculated from trades, and shows a part or why not', async () => {
+      reply([
+        position('HTMX', 'Taxable', {
+          basis: { source: 'derived', since: '2025-08-04' },
+        }),
+        position('ALDR', 'IRA', {
+          costBasis: null,
+          unrealizedGain: null,
+          basis: {
+            source: 'partial',
+            cost: usd('36000'),
+            quantity: { units: '4', scale: 0 },
+            gap: { reason: 'before-history', historyFrom: '2024-12-10' },
+          },
+        }),
+        position('KSTL', 'IRA', {
+          costBasis: null,
+          unrealizedGain: null,
+          basis: { source: 'unknown', gap: { reason: 'shares' } },
+        }),
+      ]);
+      renderPage();
+
+      expect(await shown('HTMX', 'Total cost')).toBe('800.00calc.');
+      expect(
+        (await screen.findByRole('group', { name: 'Unrealized gain' }))
+          .textContent,
+      ).toContain('1 cost from your trades');
+      expect(
+        within(await holdings()).getAllByRole('img', {
+          name: 'calculated from your trades',
+        }),
+      ).not.toHaveLength(0);
+      expect(await shown('ALDR', 'Total cost')).toBe(
+        '360.00 for 4 of 10 shares',
+      );
+      expect(await shown('ALDR', 'Gain')).toBe('unknown');
+      expect(await shown('KSTL', 'Total cost')).toBe('unknown');
+      const unknownCost = within(await holdings()).getByRole('row', {
+        name: /^KSTL/,
+      });
+      expect(
+        within(unknownCost)
+          .getByText('unknown', { selector: '[aria-description] *' })
+          .closest('[aria-description]')
+          ?.getAttribute('aria-description'),
+      ).toBe("The trades read don't add up to the shares held");
+    });
 
     it('shows one security held at two brokers as one, then by account', async () => {
       reply([

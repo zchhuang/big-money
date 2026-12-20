@@ -884,6 +884,15 @@ two, L three or more.
   user-entered basis. Wash sales are flagged only. _Accepted when:_ fixture
   sales match hand-computed gains to the cent and a confirmed 2-for-1 split
   keeps dates and total basis. _Depends on:_ W5.2.
+  **Status (2026-12-20): first slice built (`claude/derived-cost-basis`):
+  where a broker sends no cost, it is worked out from the account's trades,
+  first in first out, only when they explain the shares held; otherwise the
+  shares they explain are a partial cost and the rest unknown with a reason.
+  Every cost carries its source (`broker`, `derived`, `partial`, `unknown`),
+  and the screens mark it. A 2-for-1 split keeps each lot's date and the total
+  cost (`derived-basis.test.ts`). Realized gain, terms, income and fees by
+  year, corporate actions as review items and user-entered basis are not
+  built ([FINANCIAL_DATA.md](FINANCIAL_DATA.md#cost-from-trades)).**
 - **W5.4 — Performance and returns (M):** time-weighted and money-weighted
   returns that separate money added from money earned, from stored snapshots
   and statement month-ends; benchmarks only if a price source is chosen.

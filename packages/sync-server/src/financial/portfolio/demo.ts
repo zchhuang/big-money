@@ -5,8 +5,9 @@ import { holdingValue } from './valuation';
 
 // An invented investor for the demo budget (W5.1): three brokers, nine
 // months of reads, and every state the portfolio screens show. One fund is
-// held at two brokers, one holding has no cost, three funds are priced a day
-// late, and one broker's own total is off. Every name, figure and ID is made
+// held at two brokers, three holdings have no cost from the broker (one
+// worked out from its trades, one in part, one not at all), three funds are
+// priced a day late, and one broker's own total is off. Every name, figure and ID is made
 // up, and the same on every run. It ends on a fixed day, so screenshots do
 // not change with the calendar.
 
@@ -87,10 +88,23 @@ const ACCOUNTS: DemoAccount[] = [
           lot('2025-03-10', 20_000, 24012),
         ],
       },
-      { ticker: 'NWIX', lots: [lot('2024-06-03', 210_000, 6240)] },
+      // Its broker sends no cost; the trades read explain 60 of its shares.
+      {
+        ticker: 'NWIX',
+        lots: [
+          lot('2024-06-03', 150_000, 6240),
+          lot('2025-02-10', 60_000, 6240),
+        ],
+        isCostUnknown: true,
+      },
       { ticker: 'ALDR', lots: [lot('2024-01-22', 64_000, 8820)] },
       { ticker: 'DMNT', lots: [lot('2023-09-11', 38_000, 15605)] },
-      { ticker: 'BRKW', lots: [lot('2025-08-04', 45_000, 13150)] },
+      // Its broker sends no cost; the trades read explain all of it.
+      {
+        ticker: 'BRKW',
+        lots: [lot('2025-08-04', 45_000, 13150)],
+        isCostUnknown: true,
+      },
       { ticker: 'FERN', lots: [lot('2024-11-18', 80_000, 4666)] },
       { ticker: 'PRLN', lots: [lot('2025-05-19', 55_000, 7995)] },
       { ticker: 'CNDL', lots: [lot('2025-01-13', 150_000, 4490)] },
@@ -345,9 +359,9 @@ function accountBatches(
 
   // Bought before the first read, and within the two years a broker sends.
   activity.push(
-    ...account.holdings.flatMap(({ ticker, lots: bought, isCostUnknown }) =>
+    ...account.holdings.flatMap(({ ticker, lots: bought }) =>
       bought
-        .filter(({ on }) => on >= '2024-12-10' && !isCostUnknown)
+        .filter(({ on }) => on >= '2024-12-10')
         .map(({ on, thousandths, cents }): SourceActivity => ({
           externalId: `${account.id}-${on}-buy-${ticker}`,
           sourceAccountId: account.id,

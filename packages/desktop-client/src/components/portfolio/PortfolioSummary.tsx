@@ -121,6 +121,11 @@ export function PortfolioSummary({
                       defaultValue_one: '{{count}} cost unknown',
                     })
                   : t('{{count}} unknown', { count: totals.unknownBasis })),
+              figures.costFrom.derived > 0 &&
+                t('{{count}} costs from your trades', {
+                  count: figures.costFrom.derived,
+                  defaultValue_one: '{{count}} cost from your trades',
+                }),
             ),
     },
     {

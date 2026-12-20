@@ -39,13 +39,28 @@ it('loads whole, adds up, and holds every state the screens show', () => {
     difference: { minor: '-21240' },
   });
 
-  // One fund at two brokers, and one holding without a cost.
+  // One fund at two brokers, and three holdings without a broker's cost:
+  // one worked out from its trades, one in part, one not at all.
   const fund = positions.filter(p => p.ticker === 'HTMX');
   expect(fund).toHaveLength(2);
   expect(new Set(fund.map(p => p.holdingId)).size).toBe(1);
-  expect(
-    positions.filter(p => !p.isCash && p.costBasis === null).map(p => p.ticker),
-  ).toEqual(['KSTL']);
+  const basis = (ticker: string) =>
+    positions.find(p => p.ticker === ticker)?.basis;
+  expect(basis('BRKW')).toEqual({ source: 'derived', since: '2025-08-04' });
+  expect(positions.find(p => p.ticker === 'BRKW')?.costBasis?.minor).toBe(
+    '591750',
+  );
+  expect(basis('NWIX')).toMatchObject({
+    source: 'partial',
+    quantity: { units: '60', scale: 0 },
+    cost: { minor: '374400' },
+    gap: { reason: 'before-history', historyFrom: '2024-12-10' },
+  });
+  expect(basis('KSTL')).toEqual({
+    source: 'unknown',
+    gap: { reason: 'before-history', historyFrom: '2024-12-10' },
+  });
+  expect(basis('ALDR')).toEqual({ source: 'broker' });
   // The 401(k)'s funds are a day behind the rest.
   expect(
     positions

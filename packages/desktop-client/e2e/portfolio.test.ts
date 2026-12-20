@@ -33,7 +33,7 @@ test.describe('Portfolio', () => {
       '3 not priced yet',
     );
     await expect(portfolioPage.cell('Unrealized gain')).toContainText(
-      '1 cost unknown',
+      '2 costs unknown',
     );
     await expect(portfolioPage.account('401(k)')).toContainText(
       '! 212.40 short of the broker',
@@ -44,6 +44,7 @@ test.describe('Portfolio', () => {
       'Brokerage, Roth IRA',
     );
     await expect(portfolioPage.holding('KSTL')).toContainText('unknown');
+    await expect(portfolioPage.holding('BRKW')).toContainText('calc.');
 
     await expect(page).toMatchThemeScreenshots();
   });
@@ -114,6 +115,31 @@ test.describe('Portfolio', () => {
     ).toContainText('unknown');
     await expect(page.getByRole('region', { name: 'Tax lots' })).toContainText(
       'Dates not reported',
+    );
+
+    // No cost from the broker, but its trades explain every share.
+    await page
+      .getByRole('navigation', { name: 'Up' })
+      .getByRole('link', { name: 'Portfolio' })
+      .click();
+    await portfolioPage.holdings
+      .getByRole('link', { name: 'BRKW', exact: true })
+      .click();
+    await expect(page.getByRole('group', { name: 'Total cost' })).toContainText(
+      'calculated from your trades',
+    );
+    await expect(page).toMatchThemeScreenshots();
+
+    // Its trades explain 60 of its 210 shares.
+    await page
+      .getByRole('navigation', { name: 'Up' })
+      .getByRole('link', { name: 'Portfolio' })
+      .click();
+    await portfolioPage.holdings
+      .getByRole('link', { name: 'NWIX', exact: true })
+      .click();
+    await expect(page.getByRole('group', { name: 'Total cost' })).toContainText(
+      'for 60 of 210 shares',
     );
   });
 

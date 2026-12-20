@@ -1,4 +1,5 @@
 import type {
+  PortfolioBasisGap,
   PortfolioDayChangeGap,
   PortfolioHoldings,
   PortfolioMoney,
@@ -41,9 +42,28 @@ export const HOLDING_KINDS: readonly HoldingKind[] = [
   'cash',
 ];
 
+/** Where the parts' cost comes from, when the broker sends none (W5.3). */
+export type CostFrom = {
+  /** Parts whose cost was calculated from the account's trades. */
+  derived: number;
+  /**
+   * The parts whose cost is known for some shares only: what those shares
+   * cost, and how many they are (null across several securities). Null with
+   * none. `cost` leaves these parts out.
+   */
+  partial: {
+    cost: bigint;
+    quantity: PortfolioQuantity | null;
+    parts: number;
+  } | null;
+  /** Why the first part without a whole cost has none. */
+  gap: PortfolioBasisGap | null;
+};
+
 export type Figures = {
   value: Sum;
   cost: Sum;
+  costFrom: CostFrom;
   gain: Sum;
   /** What the parts whose gain is known cost: what it is a percentage of. */
   gainBase: bigint;
@@ -200,6 +220,66 @@ export function latestPriceDay(
   return days.length === 0 ? null : days.reduce((a, b) => (a > b ? a : b));
 }
 
+const NONE_FROM: CostFrom = { derived: 0, partial: null, gap: null };
+function addCostFrom(a: CostFrom, b: CostFrom): CostFrom {
+  const partial =
+    a.partial && b.partial
+      ? {
+          cost: a.partial.cost + b.partial.cost,
+          // Shares of different securities do not add up.
+          quantity: null,
+          parts: a.partial.parts + b.partial.parts,
+        }
+      : (a.partial ?? b.partial);
+  return { derived: a.derived + b.derived, partial, gap: a.gap ?? b.gap };
+}
+function costFromOf(position: PortfolioPosition): CostFrom {
+  const { basis } = position;
+  switch (basis?.source) {
+    case 'derived':
+      return { ...NONE_FROM, derived: 1 };
+    case 'partial':
+      return {
+        derived: 0,
+        partial: {
+          cost: BigInt(basis.cost.minor),
+          quantity: basis.quantity,
+          parts: 1,
+        },
+        gap: basis.gap,
+      };
+    case 'unknown':
+      return { ...NONE_FROM, gap: basis.gap };
+    default:
+      return NONE_FROM;
+  }
+}
+/** The parts' cost sources together; quantities only of one security. */
+export function costFromAll(positions: readonly PortfolioPosition[]): CostFrom {
+  const parts = positions.map(costFromOf);
+  const holdings = new Set(
+    positions
+      .filter(({ basis }) => basis?.source === 'partial')
+      .map(({ holdingId }) => holdingId),
+  );
+  const joined = parts.reduce(addCostFrom, NONE_FROM);
+  return joined.partial && holdings.size === 1
+    ? {
+        ...joined,
+        partial: {
+          ...joined.partial,
+          quantity: addQuantities(
+            positions.flatMap(({ basis }) =>
+              basis?.source === 'partial' ? [basis.quantity] : [],
+            ),
+          ),
+        },
+      }
+    : joined.partial
+      ? { ...joined, partial: { ...joined.partial, quantity: null } }
+      : joined;
+}
+
 function figuresOf(
   positions: readonly PortfolioPosition[],
   day: string | null,
@@ -220,6 +300,7 @@ function figuresOf(
           : null,
       ),
     ),
+    costFrom: costFromAll(invested),
     gainBase: invested.reduce(
       (sum, { value, unrealizedGain }) =>
         value && unrealizedGain
@@ -433,6 +514,10 @@ export function totalOf(rows: readonly HoldingRow[]): Figures {
   return {
     value: total('value'),
     cost: total('cost'),
+    costFrom: rows.reduce(
+      (sum, { costFrom }) => addCostFrom(sum, costFrom),
+      NONE_FROM,
+    ),
     gain: total('gain'),
     gainBase: rows.reduce((sum, { gainBase }) => sum + gainBase, 0n),
     day: total('day'),

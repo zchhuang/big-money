@@ -862,7 +862,7 @@ Unknown is never zero.
 line as well as in its total, once.
 
 **Unrealized gain** is value − cost basis for a long position whose basis is
-known. A `null` basis gives a `null` gain, counted in `unknownBasis`; a short
+known: the broker's, or one worked out from the trades (Cost from trades). A `null` basis gives a `null` gain, counted in `unknownBasis`; a short
 position's gain is unknown until lots (W5.3). Cash has no gain and is not
 counted as unknown. An account's or a currency total's `unrealizedGain` is
 the sum of the known gains, counted in `knownBasis`: `null` when
@@ -981,6 +981,64 @@ The Portfolio page (`/portfolio`, `components/portfolio/` in the app) reads
 - The split of the change (`valueSplit.ts`) is the last value less the first,
   less `added` and `started`: the rest is the market's. It ends on the last day
   `added` is known for, and is unknown when a day before that is not.
+
+### Cost from trades
+
+Since 2026-12-20 (W5.3, first slice; `portfolio/derived-basis.ts`). A broker
+often sends no cost for a position (Plaid's `cost_basis` is null for many
+Fidelity holdings). Big Money then works it out from the account's activity,
+when it can show it is right, and never otherwise.
+
+- **The broker wins.** A position's own cost, or its tax lots' when they
+  cover every share, is used as sent (`basis.source` `broker`). Nothing below
+  runs for it.
+- **Replay.** The records of the position's account and holding
+  (`holdingId`), from the connection that sent the snapshot and not flagged
+  missing, dated up to the snapshot's day, oldest first (within one day,
+  what adds shares first). Each buy is a lot: its shares at its price, to the
+  cent, plus its fees; with no price, the cash it took. A reinvested dividend
+  is a buy. A sale, or shares moved out, takes the oldest lots first, and its
+  part of a lot's cost leaves with it, rounded half away from zero; the lot
+  keeps the rest exactly. A split or a stock distribution spreads its shares
+  over the lots, so each keeps its date and the total cost is unchanged. Cash
+  dividends and fee records change no cost. Shares, compared at 18 decimals,
+  are exact: no tolerance.
+- **What the records do not explain** were held before the first day read
+  (`coverage.from`). They are the oldest lot, so sales take them first, and
+  they have no cost.
+- **Result** (`PortfolioHolding.basis`):
+  - `derived`, with `since`, the day of the oldest share held, when every
+    share held has a cost. It is the position's `costBasis`, and its gain is
+    known. The holding page lists its lots (`isDerived`).
+  - `partial`, with the cost and number of the shares that have one, and
+    `gap`, why the rest do not. `costBasis` and the gain stay null; a total
+    with one is partial.
+  - `unknown`, with `gap`:
+    - `before-history`: no share held was bought within the trades read;
+    - `no-history`: the connection's activity was never read;
+    - `activity`: activity was not read up to the snapshot, or after it was
+      read, or a record was refused (`coversPeriod`);
+    - `shares`: the records explain more shares than are held, or sell
+      shares not held;
+    - `transfer-in` and `unpriced` (as `gap` of a partial or alone): shares
+      moved in without a cost, or bought without a price or amount;
+    - `corporate-action`: a spin-off, merger, exercise, assignment or expiry,
+      or a cancel or unknown record that moved shares;
+    - `short` and `option`: not worked out.
+- **Counts.** An account and a currency total count `derivedBasis` (within
+  `knownBasis`) and `partialBasis` (within `unknownBasis`).
+- **History.** The holding page's cost by day works each day's snapshot out
+  the same way, from the records up to that day.
+
+**Limits.** Plaid serves at most 24 months of investment activity, and
+**Load history** (`plaid.activity-backfill`) already reads back to that
+limit (today − 730 days); the daily refresh reads only the last month until
+it is loaded. A position bought before the window, or moved in from another
+broker, keeps those shares unknown, so its gain stays unknown; only a sale of
+all of them makes the rest whole. Fractional shares a broker rounds
+differently from its own records (a quantity of 3 decimals against records of 6) do not add up exactly and read `shares`. A trade the holdings show before
+the activity does reads `activity` until the next read. Realized gains, terms,
+wash sales, and a cost entered by hand are later W5.3 slices.
 
 ### Tracking accounts
 

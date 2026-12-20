@@ -1,10 +1,12 @@
 import type {
+  PortfolioBasis,
   PortfolioHolding,
   PortfolioValuePoint,
 } from '@actual-app/core/types/models';
 
 import type { Currency, Money } from '#financial/models';
 
+import type { BasedPosition } from './derived-basis';
 import type {
   HoldingSnapshot,
   Position,
@@ -92,6 +94,33 @@ export function positionValue(
   return { value: reported, valueFrom: reported === null ? null : 'broker' };
 }
 
+/**
+ * Where a position's cost comes from: the broker's when it sends one, else
+ * what its trades say (derived-basis.ts). A position no one worked out has
+ * none.
+ */
+export function basisOf(position: BasedPosition): PortfolioBasis {
+  const { derived } = position;
+  if (!derived) {
+    return position.costBasis
+      ? { source: 'broker' }
+      : { source: 'unknown', gap: { reason: 'no-history' } };
+  }
+  switch (derived.source) {
+    case 'derived':
+      return { source: 'derived', since: derived.since };
+    case 'partial':
+      return {
+        source: 'partial',
+        cost: derived.cost,
+        quantity: derived.quantity,
+        gap: derived.gap,
+      };
+    default:
+      return { source: 'unknown', gap: derived.gap };
+  }
+}
+
 function isCashSecurity(security: Security | undefined) {
   return security?.type === 'cash' || security?.isCashEquivalent === true;
 }
@@ -133,6 +162,10 @@ export type SnapshotValuation = {
   /** Non-cash holdings whose gain is known. */
   knownBasis: number;
   unknownBasis: number;
+  /** Of `knownBasis`, those whose cost is calculated from trades. */
+  derivedBasis: number;
+  /** Of `unknownBasis`, those whose cost is known for some shares. */
+  partialBasis: number;
   holdingBreaks: number;
   priceAsOf: string | null;
 };
@@ -149,7 +182,7 @@ export function largestFirst(a: Money | null, b: Money | null) {
 
 /** Values every position of a snapshot in the account's currency. */
 export function valueSnapshot(
-  positions: readonly Position[],
+  positions: readonly BasedPosition[],
   securities: ReadonlyMap<string, Security>,
   currency: Currency,
 ): SnapshotValuation {
@@ -159,6 +192,8 @@ export function valueSnapshot(
   let unknownValues = 0;
   let knownBasis = 0;
   let unknownBasis = 0;
+  let derivedBasis = 0;
+  let partialBasis = 0;
   let holdingBreaks = 0;
   let priceAsOf: string | null = null;
   const rows = positions.map(position => {
@@ -193,8 +228,10 @@ export function valueSnapshot(
         unrealizedGain = value - BigInt(position.costBasis.minor);
         gain += unrealizedGain;
         knownBasis++;
+        if (position.derived?.source === 'derived') derivedBasis++;
       } else {
         unknownBasis++;
+        if (position.derived?.source === 'partial') partialBasis++;
       }
     }
     if (
@@ -227,6 +264,7 @@ export function valueSnapshot(
     value: row.value === null ? null : money(currency, row.value),
     valueFrom: row.valueFrom,
     costBasis: row.position.costBasis,
+    basis: row.isCash ? null : basisOf(row.position),
     unrealizedGain:
       row.unrealizedGain === null ? null : money(currency, row.unrealizedGain),
     weight: row.value === null ? null : weightOf(row.value, total),
@@ -247,6 +285,8 @@ export function valueSnapshot(
     unknownValues,
     knownBasis,
     unknownBasis,
+    derivedBasis,
+    partialBasis,
     holdingBreaks,
     priceAsOf,
   };

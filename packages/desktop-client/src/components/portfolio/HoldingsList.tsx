@@ -10,6 +10,7 @@ import { css } from '@emotion/css';
 import { useLocale } from '#hooks/useLocale';
 
 import { Amount, toneOf } from './Amount';
+import { CostAmount } from './CostAmount';
 import { dayUnknownLabel, sinceLabel } from './dayChangeText';
 import { HoldingName } from './HoldingName';
 import { percentOf, shownDay } from './holdingRows';
@@ -72,7 +73,12 @@ export function HoldingsList({
     if (second === 'cost') {
       return (
         <span style={dim}>
-          <Amount sum={figures.cost} money={money} />
+          <CostAmount
+            sum={figures.cost}
+            costFrom={figures.costFrom}
+            money={money}
+            held={row?.quantity}
+          />
           {row?.averageCost && (
             <span style={styles.tnum}>
               {' '}

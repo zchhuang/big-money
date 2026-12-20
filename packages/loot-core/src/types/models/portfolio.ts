@@ -50,6 +50,60 @@ export type PortfolioDayChangeGap =
   /** A split was reported, or the price moved by the size of one. */
   | { reason: 'split' };
 
+/**
+ * Why a position's cost is not known, or not for every share (W5.3). Big
+ * Money works a cost out from the account's trades only when they explain the
+ * shares held; otherwise it says why it cannot.
+ */
+export type PortfolioBasisGap =
+  /** Some shares were held before `historyFrom`, the first day of trades read. */
+  | { reason: 'before-history'; historyFrom: string }
+  /** The account's trades have never been read. */
+  | { reason: 'no-history' }
+  /**
+   * Trades were not read up to these holdings, or the broker sent one that
+   * could not be stored, so one may be missing.
+   */
+  | { reason: 'activity' }
+  /** The trades read do not add up to the shares held. */
+  | { reason: 'shares' }
+  /** Shares moved in from elsewhere on `on`, with no cost. */
+  | { reason: 'transfer-in'; on: string }
+  /** Shares bought on `on` with no price or amount. */
+  | { reason: 'unpriced'; on: string }
+  /**
+   * A record on `on` changed the shares in a way that moves cost between
+   * securities (a spin-off, a merger, an option exercised), or that cannot be
+   * read (a cancel, an unknown type).
+   */
+  | { reason: 'corporate-action'; on: string }
+  /** Short positions and options are not worked out. */
+  | { reason: 'short' }
+  | { reason: 'option' };
+
+/**
+ * Where a position's cost comes from (W5.3). The broker's own figure always
+ * wins; Big Money's is used only when the broker sends none.
+ */
+export type PortfolioBasis =
+  | { source: 'broker' }
+  /**
+   * Calculated from the account's trades, first in first out: they explain
+   * every share held. `since` is the purchase day of the oldest share held.
+   */
+  | { source: 'derived'; since: string }
+  /**
+   * Calculated for `quantity` of the shares only: what the rest cost is
+   * unknown, for `gap`'s reason. `costBasis` and the gain stay null.
+   */
+  | {
+      source: 'partial';
+      cost: PortfolioMoney;
+      quantity: PortfolioQuantity;
+      gap: PortfolioBasisGap;
+    }
+  | { source: 'unknown'; gap: PortfolioBasisGap };
+
 /** One position in one security, as the account's latest snapshot holds it. */
 export type PortfolioHolding = {
   securityId: string;
@@ -78,8 +132,13 @@ export type PortfolioHolding = {
    */
   value: PortfolioMoney | null;
   valueFrom: 'price' | 'broker' | null;
-  /** The position's total cost as the broker reports it; null is unknown. */
+  /**
+   * The position's total cost: the broker's, or calculated from the trades
+   * when the broker sends none (`basis` says which). Null is unknown.
+   */
   costBasis: PortfolioMoney | null;
+  /** Where `costBasis` comes from, or why it is unknown. Null for cash. */
+  basis: PortfolioBasis | null;
   /**
    * Value less cost basis, for a long position with a known basis. Null is
    * unknown (no basis, no value, or a short position), never zero. Null too
@@ -199,6 +258,10 @@ export type PortfolioAccountSummary = {
   knownBasis: number;
   /** Non-cash holdings whose gain is unknown. */
   unknownBasis: number;
+  /** Of `knownBasis`, those whose cost was calculated from the trades. */
+  derivedBasis: number;
+  /** Of `unknownBasis`, those whose cost is known for some shares only. */
+  partialBasis: number;
   stale: PortfolioStale | null;
   reconciliation: PortfolioReconciliation;
 };
@@ -219,6 +282,8 @@ export type PortfolioTotals = {
   unknownValues: number;
   knownBasis: number;
   unknownBasis: number;
+  derivedBasis: number;
+  partialBasis: number;
   unreconciled: number;
   stale: number;
 };
@@ -324,9 +389,15 @@ export type PortfolioLot = {
   side: 'long' | 'short';
   /**
    * False when the broker sends no lots: this is then the whole position,
-   * with no purchase date.
+   * with no purchase date, or a lot calculated from the trades.
    */
   isReported: boolean;
+  /**
+   * Calculated from the account's trades (W5.3), first in first out. A
+   * derived lot with no purchase date and no cost is the shares held before
+   * the trades read.
+   */
+  isDerived: boolean;
   purchasedOn: string | null;
   quantity: PortfolioQuantity;
   /** Each null is unknown, never zero. */

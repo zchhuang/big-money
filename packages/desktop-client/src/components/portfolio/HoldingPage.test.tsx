@@ -49,6 +49,8 @@ function account(accountId: string, total: string): PortfolioAccountSummary {
     unknownValues: 0,
     knownBasis: 1,
     unknownBasis: 0,
+    derivedBasis: 0,
+    partialBasis: 0,
     stale: null,
     reconciliation: { status: 'not-checked', reason: 'no-broker-total' },
   };
@@ -75,6 +77,7 @@ function position(
     value: usd('100000'),
     valueFrom: 'price',
     costBasis: usd('80000'),
+    basis: { source: 'broker' },
     unrealizedGain: usd('20000'),
     weight: null,
     valueBreak: null,
@@ -96,6 +99,7 @@ function lot(accountId: string, patch: Partial<PortfolioLot> = {}) {
     accountId,
     side: 'long',
     isReported: true,
+    isDerived: false,
     purchasedOn: '2024-05-15',
     quantity: { units: '10', scale: 0 },
     cost: usd('80000'),
@@ -144,6 +148,8 @@ function detailOf(
         unknownValues: 0,
         knownBasis: 0,
         unknownBasis: 0,
+        derivedBasis: 0,
+        partialBasis: 0,
         unreconciled: 0,
         stale: 0,
       },
@@ -315,6 +321,7 @@ describe('HoldingPage', () => {
         lots: [
           lot('taxable', {
             isReported: false,
+            isDerived: false,
             purchasedOn: null,
             cost: null,
             unrealizedGain: null,
@@ -339,6 +346,101 @@ describe('HoldingPage', () => {
       ],
     ]);
     expect(document.body.textContent).not.toMatch(/(^|[^\d.,])0\.00/);
+  });
+
+  describe('a cost the broker does not send', () => {
+    it('shows one calculated from the trades, marked, with its lots', async () => {
+      answer = {
+        data: detailOf({
+          positions: [
+            position('taxable', {
+              basis: { source: 'derived', since: '2025-08-04' },
+            }),
+          ],
+          lots: [
+            lot('taxable', {
+              isReported: false,
+              isDerived: true,
+              purchasedOn: '2025-08-04',
+            }),
+          ],
+        }),
+      };
+      renderPage();
+      expect(await cell('Total cost')).toBe(
+        'Total cost800.00calc.calculated from your trades, first in first out',
+      );
+      expect(
+        screen.getByRole('img', { name: 'calculated from your trades' }),
+      ).toBeTruthy();
+      expect(await cell('Unrealized gain')).toContain('+200.00');
+      expect(rowsOf('Tax lots')[0].slice(0, 5)).toEqual([
+        'Aug 4, 2025 1 y 4 mo',
+        'Fixture taxable',
+        '10',
+        '80.00',
+        '800.00',
+      ]);
+      expect(
+        screen.getByText(/lots are calculated from your trades/),
+      ).toBeTruthy();
+    });
+
+    it('shows what some shares cost, and why the rest is unknown', async () => {
+      answer = {
+        data: detailOf({
+          positions: [
+            position('taxable', {
+              costBasis: null,
+              unrealizedGain: null,
+              basis: {
+                source: 'partial',
+                cost: usd('36000'),
+                quantity: { units: '4', scale: 0 },
+                gap: { reason: 'before-history', historyFrom: '2024-12-10' },
+              },
+            }),
+          ],
+          lots: [
+            lot('taxable', {
+              isReported: false,
+              isDerived: true,
+              purchasedOn: null,
+              quantity: { units: '6', scale: 0 },
+              cost: null,
+              unrealizedGain: null,
+            }),
+          ],
+        }),
+      };
+      renderPage();
+      expect(await cell('Total cost')).toBe(
+        "Total cost360.00 for 4 of 10 sharesBought before December 2024, where Big Money's trade history starts",
+      );
+      expect(await cell('Unrealized gain')).toContain('unknown');
+      expect(rowsOf('Tax lots')[0][0]).toBe('Before the trades read');
+    });
+
+    it('says why it is unknown, never zero', async () => {
+      answer = {
+        data: detailOf({
+          positions: [
+            position('taxable', {
+              costBasis: null,
+              unrealizedGain: null,
+              basis: {
+                source: 'unknown',
+                gap: { reason: 'transfer-in', on: '2026-03-02' },
+              },
+            }),
+          ],
+        }),
+      };
+      renderPage();
+      expect(await cell('Total cost')).toBe(
+        'Total costunknownShares moved in on Mar 2, 2026 without their cost',
+      );
+    });
   });
 
   it('adds up the dividends paid out, and lists a day by account, the largest first', async () => {
