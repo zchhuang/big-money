@@ -2,6 +2,7 @@
 name: meditate
 description: Audit and evolve the brain vault - prune outdated notes, distill new principles, and review skills for rules that should become checks. Use every few weeks, after a burst of reflect runs, or when asked to "meditate" or "audit the brain". Typed only - "/meditate".
 disable-model-invocation: true
+schedule: 'Standalone order after several reflect stages have written to brain/ since the last meditate'
 ---
 
 # Meditate
