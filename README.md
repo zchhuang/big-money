@@ -46,9 +46,9 @@ budgets, and test/demo data separate.
 
 Use the [Big Money repository](https://github.com/zchhuang/big-money) for this
 fork's code and support. Big Money releases and feature status are independent
-of Actual Budget. Historical engine documentation remains in `packages/docs/`;
-its upstream links describe inherited functionality rather than this fork's
-hosting or product guarantees.
+of Actual Budget. For how the inherited engine works, see
+[Actual's documentation](https://actualbudget.org/docs/); it describes upstream
+Actual, not this fork's hosting or product guarantees.
 
 ## Credits and License
 

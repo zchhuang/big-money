@@ -23,15 +23,11 @@ function svg(body, w = 1024, h = 1024) {
 
 // Shapes. Each is a 1024-unit drawing; render() scales it to the target size.
 const shapes = {
-  // Opaque square: iOS, maskable PWA icons and Android launchers mask it themselves.
+  // Opaque square: iOS and maskable PWA icons mask it themselves.
   square: svg(art),
   // Rounded square on transparent: favicons, PWA "any" icons, Linux, Windows.
   rounded: svg(
     `<clipPath id="c"><rect width="1024" height="1024" rx="224"/></clipPath><g clip-path="url(#c)">${art}</g>`,
-  ),
-  // Circle: Android's legacy round launcher.
-  round: svg(
-    `<clipPath id="c"><circle cx="512" cy="512" r="512"/></clipPath><g clip-path="url(#c)">${art}</g>`,
   ),
   // macOS grid: an 824-unit rounded square with a soft shadow, inside a 1024 canvas.
   mac: svg(
@@ -39,12 +35,6 @@ const shapes = {
       `<clipPath id="c"><rect width="1024" height="1024" rx="230"/></clipPath></defs>` +
       `<rect x="100" y="100" width="824" height="824" rx="185" fill="${CARBON}" filter="url(#s)"/>` +
       `<g transform="translate(100 100) scale(0.8047)"><g clip-path="url(#c)">${art}</g></g>`,
-  ),
-  // Android adaptive foreground: 108 dp canvas, 72 dp shown. The dollar keeps
-  // its crop at the 72 dp edge and runs on into the bleed; the background
-  // layer is Carbon (values/ic_launcher_background.xml).
-  foreground: svg(
-    `<g transform="translate(170.67 170.67) scale(0.6667)">${glyph}</g>`,
   ),
 };
 
@@ -129,7 +119,6 @@ const web = 'packages/desktop-client/public';
 const electron = 'packages/desktop-electron';
 const appx = `${electron}/appx`;
 const ios = 'packages/mobile-client/ios/App/App/Assets.xcassets';
-const res = 'packages/mobile-client/android/app/src/main/res';
 
 // Web app
 writeFileSync(
@@ -209,44 +198,6 @@ for (const f of [
   'splash-2732x2732-2.png',
 ]) {
   await centred(`${ios}/Splash.imageset/${f}`, 2732, 2732, 360, CARBON);
-}
-
-// Android
-for (const [dir, s] of Object.entries({
-  mdpi: 48,
-  hdpi: 72,
-  xhdpi: 96,
-  xxhdpi: 144,
-  xxxhdpi: 192,
-})) {
-  await render('rounded', s, `${res}/mipmap-${dir}/ic_launcher.png`);
-  await render('round', s, `${res}/mipmap-${dir}/ic_launcher_round.png`);
-  await render(
-    'foreground',
-    s * 2.25,
-    `${res}/mipmap-${dir}/ic_launcher_foreground.png`,
-  );
-}
-for (const [dir, w, h] of [
-  ['drawable', 480, 320],
-  ['drawable-land-mdpi', 480, 320],
-  ['drawable-land-hdpi', 800, 480],
-  ['drawable-land-xhdpi', 1280, 720],
-  ['drawable-land-xxhdpi', 1600, 960],
-  ['drawable-land-xxxhdpi', 1920, 1280],
-  ['drawable-port-mdpi', 320, 480],
-  ['drawable-port-hdpi', 480, 800],
-  ['drawable-port-xhdpi', 720, 1280],
-  ['drawable-port-xxhdpi', 960, 1600],
-  ['drawable-port-xxxhdpi', 1280, 1920],
-]) {
-  await centred(
-    `${res}/${dir}/splash.png`,
-    w,
-    h,
-    Math.round(Math.min(w, h) * 0.2),
-    CARBON,
-  );
 }
 
 console.log('App icons written.');

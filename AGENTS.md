@@ -131,7 +131,6 @@ the last change that could affect it. The `verify-done` skill is the procedure.
 | `crdt`                 | `@actual-app/crdt`        | CRDT sync implementation                                       |
 | `plugins-service`      | `plugins-service`         | Plugin service worker                                          |
 | `eslint-plugin-actual` | —                         | Custom lint rules (`actual/*`), configured in `.oxlintrc.json` |
-| `docs`                 | `docs`                    | Docusaurus site; use the `writing-actual-docs` skill           |
 
 Do not edit build output (`packages/*/{dist,lib-dist,build}/`, `.lage/`) or the
 generated icons in `packages/component-library/src/icons/`.
