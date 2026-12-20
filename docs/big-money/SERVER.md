@@ -40,7 +40,10 @@ what each line of the log means.
    (tests, types, lint and a server build) ran on that commit and nothing on it
    failed. The browser and screenshot tests run on the pull request only.
    `deploy <branch>` takes another branch; `--skip-checks` skips the question.
-   It also refuses a version that lacks a migration the running one has.
+   It also refuses a version that lacks a migration the running one has, and
+   one whose version is not newer than the running one: every deploy is a
+   release, cut with `yarn version:bump` ([RELEASES.md](RELEASES.md)).
+   `--same-version` overrides that, for an emergency only.
 2. Copies the running version, checks out the new one in the copy, and builds
    it. The server keeps running, and a failed build changes nothing.
 3. Stops the server, copies the data, and starts the new version. This is the

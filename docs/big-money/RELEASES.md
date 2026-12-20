@@ -6,28 +6,52 @@ at **1.10.0** on 2026-12-18. The fork itself is based on Actual **v26.11.0**
 
 ## The scheme
 
-`MAJOR.MINOR.PATCH`, counted by Big Money alone:
+`MAJOR.MINOR.PATCH`, counted by Big Money alone. **Every deploy to the real
+server is a release** (owner's rule, 2026-12-20): it carries a newer version
+than the one running, and its changes are in [CHANGELOG.md](../../CHANGELOG.md).
 
-| Change                                  | Bump  | Example         |
-| --------------------------------------- | ----- | --------------- |
-| A release: a set of merged work on main | minor | 1.10.0 → 1.11.0 |
-| A fix to the last release only          | patch | 1.11.0 → 1.11.1 |
-| A change the owner calls a new era      | major | 1.x → 2.0.0     |
+| Change                                        | Bump  | Command                   | Example         |
+| --------------------------------------------- | ----- | ------------------------- | --------------- |
+| A release: the work merged since the last one | minor | `yarn version:bump`       | 1.10.0 → 1.11.0 |
+| A fix to the last release only                | patch | `yarn version:bump patch` | 1.11.0 → 1.11.1 |
+| A big change: a new era of the app            | major | `yarn version:bump major` | 1.x → 2.0.0     |
 
-Minor numbers keep counting past 9 (1.9 → 1.10 → 1.11). The major number
-changes only when the owner says so.
+Minor numbers keep counting past 9 (1.9 → 1.10 → 1.11). A major bump is for a
+change big enough that the owner would call it a new app (a redesign, a new
+storage model, a rewrite of a core screen); ask the owner when unsure.
+
+## The changelog
+
+Each pull request still adds one note to `upcoming-release-notes/` (the
+`writing-release-notes` skill; CI checks it). A release moves every waiting
+note into a new entry at the top of `CHANGELOG.md`, under its version and date,
+grouped as Features, Enhancements, Bugfixes and Maintenance, with a link to the
+pull request that added it, and deletes the notes. So the notes folder holds
+what is merged but not released, and the changelog holds what each version
+brought. CI skips the release-note check on a pull request that changes
+`CHANGELOG.md`, because a release removes notes instead of adding one.
 
 ## Cutting a release
 
-1. On a branch from `main`, run `yarn version:bump` (or `yarn version:bump
-   patch`). It sets the same version in the root and every package
-   `package.json` and the iPhone app's `MARKETING_VERSION`, and nothing else.
-2. Add the bump to a PR, `[AI] Release 1.11.0`, and merge it.
+1. On a branch from `main` with enough history for the pull request links
+   (`git fetch --depth=1000 origin main` in a shallow clone), run
+   `yarn version:bump` (or `patch` or `major`). It sets the same version in the
+   root and every package `package.json` and the iPhone app's
+   `MARKETING_VERSION`, and writes the changelog entry. It refuses, changing
+   nothing, when there are no notes, a note has no known category, or an exact
+   version is not newer.
+2. Read the new entry; edit the wording if a line is unclear. Add the change
+   to a PR, `[AI] Release 1.11.0`, and merge it. Work can also ride along:
+   a feature PR may end with its own release commit.
 3. Tag the merge commit `v1.11.0` and publish a GitHub release from that tag
-   (`gh release create v1.11.0 --generate-notes`).
+   (`gh release create v1.11.0 --notes-file <the entry>`), so the app's update
+   check sees it.
+4. `~/BigMoney/big-money deploy`.
 
-`~/BigMoney/big-money deploy` installs by commit, not by version, so deploying
-between releases still works; `status` prints the version and the commit.
+`deploy` refuses a commit whose version is not newer than the running one and
+says to cut a release first; nightly updates skip it and say so in `status`.
+`deploy --same-version` overrides that, for an emergency only. `status` prints
+the running version and the version waiting on `main`.
 
 ## Where the version shows and is compared
 

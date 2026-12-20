@@ -148,7 +148,8 @@ generated icons in `packages/component-library/src/icons/`.
 - Create each new component in its own file.
 - Minimize mocks in tests; prefer real implementations.
 - User-facing changes need a release note in `upcoming-release-notes/` (use the
-  `writing-release-notes` skill).
+  `writing-release-notes` skill). Every deploy is a release: `yarn
+  version:bump` moves the notes into `CHANGELOG.md` (RELEASES.md).
 
 ### Module Responsibilities
 
