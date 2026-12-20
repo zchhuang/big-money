@@ -39,6 +39,7 @@ import { OneOffsPage } from './budget/one-offs/OneOffsPage';
 import { BudgetOverTimePage } from './budget/overTime/BudgetOverTimePage';
 import { BudgetSetupPage } from './budget/setup/BudgetSetupPage';
 import { SuggestedBudgetPage } from './budget/suggest/SuggestedBudgetPage';
+import { BudgetTablePage } from './budget/yearGrid/BudgetTablePage';
 import { CommandBar } from './CommandBar';
 import { ContextMenu } from './ContextMenu';
 import { EnableBankingCallback } from './EnableBankingCallback';
@@ -400,6 +401,18 @@ export function FinancesApp() {
 
                         <Route
                           path="/budget/table"
+                          element={
+                            <ErrorBoundary
+                              FallbackComponent={FeatureErrorFallback}
+                              resetKeys={[location.pathname]}
+                            >
+                              <BudgetTablePage />
+                            </ErrorBoundary>
+                          }
+                        />
+
+                        <Route
+                          path="/budget/classic"
                           element={
                             <ErrorBoundary
                               FallbackComponent={FeatureErrorFallback}
@@ -772,6 +785,10 @@ export function FinancesApp() {
                       <Route path="/wealth/*" element={<MobileNavTabs />} />
                       <Route path="/budget" element={<MobileNavTabs />} />
                       <Route path="/budget/table" element={<MobileNavTabs />} />
+                      <Route
+                        path="/budget/classic"
+                        element={<MobileNavTabs />}
+                      />
                       <Route path="/accounts" element={<MobileNavTabs />} />
                       <Route path="/accounts/:id" element={<MobileNavTabs />} />
                       <Route path="/settings/*" element={<MobileNavTabs />} />

@@ -176,10 +176,11 @@ export class Navigation {
     return overTimePage;
   }
 
-  /** The table of one or more months, the second view of Budget. */
+  /** The classic table of one or more months, under Budget's Table. */
   async goToBudgetPage() {
     await this.goToBudgetOverTimePage();
     await this.page.getByRole('link', { name: 'Table', exact: true }).click();
+    await this.page.getByRole('link', { name: 'classic table' }).click();
 
     const budgetPage = new BudgetPage(this.page);
     await budgetPage.waitFor({ state: 'visible' });

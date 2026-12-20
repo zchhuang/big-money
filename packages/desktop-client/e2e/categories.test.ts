@@ -60,7 +60,7 @@ test.describe('Categories', () => {
     await expect(categoryIn('Pets', 'Clothing')).toBeVisible();
     await expect(categoryIn('Usual Expenses', 'Clothing')).toHaveCount(0);
 
-    await page.goto('/budget/table');
+    await page.goto('/budget/classic');
     const table = page.getByTestId('budget-table');
     await expect(table.getByText('Pets', { exact: true })).toBeVisible();
     await expect(

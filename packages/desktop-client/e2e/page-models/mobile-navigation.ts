@@ -82,12 +82,13 @@ export class MobileNavigation {
     );
   }
 
-  /** The table of one month, the second view of Budget. */
+  /** The classic table of one month, under Budget's Table. */
   async goToBudgetPage() {
     const budgetPage = new MobileBudgetPage(this.page);
-    if (this.page.url().endsWith('/budget/table')) return budgetPage;
+    if (this.page.url().endsWith('/budget/classic')) return budgetPage;
     await this.goToBudgetOverTimePage();
     await this.page.getByRole('link', { name: 'Table', exact: true }).click();
+    await this.page.getByRole('link', { name: 'classic table' }).click();
     await budgetPage.waitFor();
     return budgetPage;
   }

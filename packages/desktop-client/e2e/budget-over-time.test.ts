@@ -127,8 +127,14 @@ test.describe('Budget over time', () => {
   test('shares its month with the table', async () => {
     await page.getByRole('button', { name: 'Previous month' }).click();
     await page.getByRole('link', { name: 'Table', exact: true }).click();
-    await expect(page.getByTestId('budget-table')).toBeVisible();
-    await expect(page.locator('[data-month="2016-12"]').first()).toBeVisible();
+    await expect(page.getByTestId('budget-year-grid')).toBeVisible();
+    // The grid's months are the ones before the month chosen.
+    await expect(
+      page.getByRole('button', { name: 'Open November 2016' }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Open December 2016' }),
+    ).toHaveCount(0);
   });
 
   test('reads a tracking budget, and fills its month', async () => {

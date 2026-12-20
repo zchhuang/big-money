@@ -93,8 +93,8 @@ function getBudgetTourSteps({
       scrollTarget: '[data-testid="budget-table-scroll-container"]',
       placement: 'center',
       before: async () => {
-        if (window.location.pathname !== '/budget/table') {
-          navigate('/budget/table');
+        if (window.location.pathname !== '/budget/classic') {
+          navigate('/budget/classic');
         }
         await waitForElement('[data-testid="budget-table"]');
       },

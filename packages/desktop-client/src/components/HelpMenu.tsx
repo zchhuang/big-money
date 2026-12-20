@@ -21,6 +21,7 @@ const getPageDocs = (page: string) => {
   switch (page) {
     case '/budget':
     case '/budget/table':
+    case '/budget/classic':
       return 'https://actualbudget.org/docs/getting-started/envelope-budgeting';
     case '/reports':
       return 'https://actualbudget.org/docs/reports/';
