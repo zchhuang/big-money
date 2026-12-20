@@ -18,6 +18,7 @@ export type * from './import-transaction';
 export type * from './held';
 export type * from './inference';
 export type * from './ledger-plan';
+export type * from './market-data';
 export type * from './nearby-payee';
 export type * from './note';
 export type * from './openid';

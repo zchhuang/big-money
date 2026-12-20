@@ -10,6 +10,7 @@ const SETTINGS_PAGE_BY_ANCHOR = {
   'ai-suggestions': 'general',
   'ai-all-names': 'general',
   'ai-automatic': 'general',
+  'market-data': 'general',
   'assistant-access': 'general',
   authentication: 'general',
   encryption: 'general',

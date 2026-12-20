@@ -2025,3 +2025,50 @@ writing, the analysis and the pages follow in tracks T1–T5 of
   rows still add up. In the tally, a payment is moved money when it is sorted
   `moved` or is a transfer; sorted `yearly` payments leave the month but are
   not tallied.
+
+### L065 — Market data is public, kept once per server, fetched with a profile's own key
+
+**Status:** implemented on `claude/market-data-tiingo` (2026-12-20, W5.8),
+server, loot-core handlers and the key setting; the search screen, security
+page and watchlists follow. Migration `1798700000000-market-data`. Contract:
+[MARKET_DATA.md](MARKET_DATA.md).
+
+- **Decision (owner, 2026-12-20):** Tiingo's free tier is the primary source of
+  search, quotes and daily history for US stocks, ETFs and mutual funds; Alpha
+  Vantage is a fallback for search and quotes only.
+- **Storage is not profile-scoped.** `market_instruments`, `market_quotes` and
+  `market_daily_bars` hold public prices, once for the server, keyed by ticker
+  (and source and day for bars), never by a Plaid `security_id`. Nothing says
+  who asked for a ticker: there is no lookup log. The only trace is that a
+  ticker is stored at all and when a provider was last asked about it.
+- **Keys are per profile and sealed**, in `profile_secrets`
+  (`CONNECTOR_SECRETS.marketdata`: `tiingo_apiKey`, `alphavantage_apiKey`),
+  like connector secrets (L010). A profile without a key gets nothing, never
+  another profile's. Requests by different profiles for the same ticker share
+  one request and one stored copy.
+- **Provider bars are their own source.** They never write
+  `portfolio_close_prices` (L033), so a broker's close stays what the broker
+  said. Held securities are matched to tickers by ticker and type (L034); a
+  ticker stored as another kind of security is left alone.
+- **History:** the whole history once (from the ticker's first day), then only
+  the days after the last stored one; a split or dividend among new days reads
+  the whole history again, because every adjusted close before it changes.
+  Prices are exact decimal text, read from the decimal a provider printed.
+- **Limits** are kept in memory per profile and provider, under the free tiers
+  (Tiingo 50 an hour, 1,000 a day, 500 tickers a month; Alpha Vantage 5 a
+  minute, 25 a day), so the provider never has to refuse. A 429 pauses that key
+  for as long as the provider said. The monthly count is seeded at start from
+  the tickers the server asked about this month.
+- **Nightly job** `market-data.refresh` (L007), one schedule per profile with a
+  Tiingo key, at 01:30 New York time.
+
+Rejected:
+
+- Profile-scoped price tables: the same public prices once per person, and a
+  per-person record of what each looked up.
+- A server-wide key: keys belong to a profile, and Tiingo's free terms are for
+  one person's own use.
+- Writing provider closes into `portfolio_close_prices`: a broker's price and a
+  data vendor's would be mixed with no way to tell them apart.
+- Alpha Vantage history: 25 requests a day cannot backfill and keep up many
+  tickers, and two sources of bars would need reconciling.

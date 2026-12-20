@@ -274,6 +274,11 @@ export function useSearchDestinations(): SearchDestinations {
             t('send all names to AI, Venmo, Zelle, people, privacy'),
           ),
           setting(
+            'market-data',
+            t('Market data'),
+            t('stock prices, ticker, Tiingo API key, Alpha Vantage, quotes'),
+          ),
+          setting(
             'ai-automatic',
             t('Categorize new transactions automatically'),
             t('auto categorize by default, AI categories, bank sync'),

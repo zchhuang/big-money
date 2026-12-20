@@ -65,7 +65,17 @@ import {
 } from './alerts/index';
 import type { EventReport, SourceReport } from './alerts/models';
 import { alertsVaultKey } from './alerts/vault-key';
+import { createPortfolioRepository } from './financial/portfolio/repository';
 import { createFinancialStore } from './financial/store';
+import {
+  heldInstruments,
+  marketDataRefreshJob,
+  profilesWithTiingoKey,
+  reconcileMarketDataRefreshes,
+  scheduleMarketDataRefresh,
+  unscheduleMarketDataRefresh,
+} from './market-data/index';
+import { getMarketDataRuntime } from './market-data/server';
 import { createProfileService } from './profiles/service';
 
 /** Plaid's runtime, or null when it is off or its configuration is invalid. */
@@ -170,6 +180,7 @@ export function registerBackgroundJobs(
   if (alertsKey) {
     registerAlertJobs({ db, vaultKey: alertsKey, plaid, backups });
   }
+  registerMarketDataJob(db);
   if (!plaid) return { alertsOn: alertsKey !== null };
   registerJob(activityBackfillJob(plaid));
   registerJob(linkFinishJob({ service: plaid.service, jobs: getServerJobs }));
@@ -194,6 +205,40 @@ export function registerBackgroundJobs(
     ),
   );
   return { alertsOn: alertsKey !== null };
+}
+
+/**
+ * Market data (W5.8) needs the server key, which keeps each profile's
+ * provider key sealed; no bank. Held securities are read only with it too.
+ */
+function registerMarketDataJob(db: Database.Database) {
+  const runtime = getMarketDataRuntime();
+  const vaultKey = alertsVaultKey();
+  if (!runtime || !vaultKey) return;
+  const vault = createVault(vaultKey);
+  registerJob(
+    marketDataRefreshJob({
+      open: profileId => runtime.open(profileId),
+      held: profileId =>
+        heldInstruments(
+          createPortfolioRepository(db, vault, profileId).securities(),
+        ),
+      storedSymbols: () => runtime.repository.symbolsWithHistory(),
+      storedType: symbol =>
+        runtime.repository.instrument(symbol)?.assetType ?? null,
+    }),
+  );
+}
+
+/**
+ * A profile's Tiingo key was saved or removed: its nightly refresh starts or
+ * stops. Nothing to do before jobs start; startup reconciles.
+ */
+export function marketDataKeyChanged(profileId: string, hasKey: boolean) {
+  const jobs = getServerJobs();
+  if (!jobs || !getMarketDataRuntime()) return;
+  if (hasKey) scheduleMarketDataRefresh(jobs, profileId);
+  else unscheduleMarketDataRefresh(jobs, profileId);
 }
 
 /**
@@ -387,6 +432,13 @@ export function startBackgroundJobs(
     scheduleConnectionRefreshes(jobs, plaid?.store ?? null);
   } catch {
     console.warn('Scheduling connection refreshes failed');
+  }
+  if (getMarketDataRuntime()) {
+    try {
+      reconcileMarketDataRefreshes(jobs, profilesWithTiingoKey(db));
+    } catch {
+      console.warn('Scheduling market-data refreshes failed');
+    }
   }
   if (alertsOn) {
     try {

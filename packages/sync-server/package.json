@@ -57,6 +57,7 @@
     "#alerts/*": "./src/alerts/*.ts",
     "#backups/*": "./src/backups/*.ts",
     "#inference/*": "./src/inference/*.ts",
+    "#market-data/*": "./src/market-data/*.ts",
     "#read-keys/*": "./src/read-keys/*.ts"
   },
   "publishConfig": {
@@ -100,6 +101,7 @@
       "#alerts/*": "./build/src/alerts/*.js",
       "#backups/*": "./build/src/backups/*.js",
       "#inference/*": "./build/src/inference/*.js",
+      "#market-data/*": "./build/src/market-data/*.js",
       "#read-keys/*": "./build/src/read-keys/*.js"
     }
   },

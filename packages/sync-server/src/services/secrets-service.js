@@ -20,6 +20,8 @@ export const SecretName = {
   akahu_appToken: 'akahu_appToken',
   enablebanking_applicationId: 'enablebanking_applicationId',
   enablebanking_secretKey: 'enablebanking_secretKey',
+  tiingo_apiKey: 'tiingo_apiKey',
+  alphavantage_apiKey: 'alphavantage_apiKey',
 };
 
 // Each financial profile has its own secrets, sealed with the server key

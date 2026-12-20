@@ -123,6 +123,7 @@ const MOUNTS: [string, unknown?][] = [
   ['/financial'],
   ['/alerts'],
   ['/inference'],
+  ['/market-data'],
   // Closed to read keys: the overview refreshes what it shows, and readers
   // see equity's value through /financial/portfolio. Documents stay the
   // owner's.

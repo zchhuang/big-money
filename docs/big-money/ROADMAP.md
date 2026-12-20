@@ -906,6 +906,18 @@ two, L three or more.
   what-if contribution scenarios. Never places orders or moves money.
   _Accepted when:_ on the fixture every class ends inside its band with the
   fewest trades and nothing is sent anywhere. _Depends on:_ W5.3 and W5.5.
+- **W5.8 — Market data and lookup (M):** look up any US stock, ETF or mutual
+  fund by ticker or name, get a quote, and keep its daily price history on the
+  server, apart from what brokers report. Tiingo's free tier first; Alpha
+  Vantage stands in for quotes and search only. Each profile saves its own
+  keys; a nightly job appends new days for stored tickers and held securities.
+  _Accepted when:_ against fixture responses, a first history request backfills
+  once and later ones fetch only days after the last stored one, the limits
+  refuse before the provider would, and a 429 waits as long as it said.
+  **Status (2026-12-20): server, loot-core handlers and the key setting built
+  (`claude/market-data-tiingo`, L065, [MARKET_DATA.md](MARKET_DATA.md)); the
+  search screen, the security page and watchlists come next. A live Tiingo call
+  is not yet verified.** _Depends on:_ W6.1 for keys per profile; W8.1 jobs.
 
 **Done when:** a supplied brokerage snapshot reconciles to the application;
 contributions are not reported as gains; corporate actions and missing price/cost
