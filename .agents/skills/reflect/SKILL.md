@@ -1,6 +1,7 @@
 ---
 name: reflect
 description: Mine the current conversation for durable learnings and route each to the place it will change future work - a brain note, a skill edit, or a mechanical check. Use when wrapping up a long task, right after the user corrected the agent, or when the user says "reflect", "remember this" or "capture what we learned".
+schedule: 'Follow-up stage after an execute and quality pair that took corrections or retries, to capture what the next cook should know'
 ---
 
 # Reflect

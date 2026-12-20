@@ -1,0 +1,21 @@
+# Noodle (https://github.com/poteto/noodle): a loop that schedules skills with a
+# `schedule:` field from the todos.md backlog and runs each order in its own
+# worktree. Supervised: agents work on their own, and every result lands as a
+# PR for review (see the execute skill). Never approve a local merge into main.
+mode = "supervised"
+
+[routing.defaults]
+provider = "claude"
+model = "claude-opus-5-5"
+
+[skills]
+paths = [".agents/skills"]
+
+[adapters.backlog]
+skill = "todo"
+
+[adapters.backlog.scripts]
+sync = "scripts/noodle/backlog-sync"
+add = "scripts/noodle/backlog-add"
+done = "scripts/noodle/backlog-done"
+edit = "scripts/noodle/backlog-edit"

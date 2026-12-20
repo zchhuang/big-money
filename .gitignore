@@ -130,3 +130,6 @@ notes/
 # Agent decision logs (show-me-your-work skill)
 .audit/
 decisions.tsv
+
+# Noodle runtime state
+.noodle/
