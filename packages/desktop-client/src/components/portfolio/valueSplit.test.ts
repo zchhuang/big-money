@@ -1,7 +1,7 @@
 import type { PortfolioHistoryPoint } from '@actual-app/core/types/models';
 import { describe, expect, it } from 'vitest';
 
-import { pointsInRange, splitChange, valuePoints } from './valueSplit';
+import { isStale, pointsInRange, splitChange, valuePoints } from './valueSplit';
 
 function dayBefore(date: string) {
   return new Date(Date.parse(date) - 86_400_000).toISOString().slice(0, 10);
@@ -137,7 +137,7 @@ it('starts a range from the value held when it began', () => {
     point('2026-12-01', 1100, 60, { since: '2026-11-03' }),
     point('2026-12-10', 1200, 70, { since: '2026-12-01' }),
   ];
-  const month = pointsInRange(points, '1M');
+  const month = pointsInRange(points, '1M', '2026-12-10');
   expect(month.map(({ date, value }) => [date, value?.minor])).toEqual([
     ['2026-11-10', '1000'],
     ['2026-12-01', '1100'],
@@ -145,7 +145,7 @@ it('starts a range from the value held when it began', () => {
   ]);
   // The 50 added before the range is not counted in it.
   expect(splitChange(month)?.parts).toMatchObject({ added: 130n, market: 70n });
-  expect(pointsInRange(points, 'All')).toHaveLength(4);
+  expect(pointsInRange(points, 'All', '2026-12-10')).toHaveLength(4);
 });
 
 it('does not count a period that began before the range', () => {
@@ -155,7 +155,7 @@ it('does not count a period that began before the range', () => {
     point('2026-12-01', 1100, 60, { since: '2026-10-01' }),
     point('2026-12-10', 1200, 70, { since: '2026-12-01' }),
   ];
-  expect(splitChange(pointsInRange(points, '1M'))).toEqual({
+  expect(splitChange(pointsInRange(points, '1M', '2026-12-10'))).toEqual({
     from: '2026-12-01',
     to: '2026-12-10',
     parts: { market: 30n, added: 70n, started: 0n },
@@ -176,4 +176,54 @@ it('stops the money put in where it stops being known', () => {
     [1700n, null],
     [null, null],
   ]);
+});
+
+it('counts a range back from today, not from the last read', () => {
+  const points = [
+    point('2026-10-01', 900, null),
+    point('2026-11-03', 1000, 50, { since: '2026-10-01' }),
+    point('2026-12-01', 1100, 60, { since: '2026-11-03' }),
+  ];
+  expect(
+    pointsInRange(points, '1M', '2026-12-31').map(({ date, value }) => [
+      date,
+      value?.minor,
+    ]),
+  ).toEqual([
+    ['2026-11-30', '1000'],
+    ['2026-12-01', '1100'],
+  ]);
+  // Nothing read in the range: the last read is all there is.
+  expect(
+    pointsInRange(points, '1M', '2027-03-01').map(({ date }) => date),
+  ).toEqual(['2026-12-01']);
+});
+
+it('says a last read is stale after five days', () => {
+  expect(isStale('2026-12-10', '2026-12-14')).toBe(false);
+  expect(isStale('2026-12-10', '2026-12-15')).toBe(false);
+  expect(isStale('2026-12-10', '2026-12-16')).toBe(true);
+});
+
+it('leaves a gap, not a dip, on a day a holding had no value', () => {
+  const line = valuePoints([
+    point('2026-12-01', 1000, null),
+    // A holding worth 400 lost its price: the 600 left is not a fall.
+    point('2026-12-02', 600, 0, { unknownValues: 1 }),
+    point('2026-12-03', 1010, 0),
+  ]);
+  expect(line.map(({ value, isPartial }) => [value, isPartial])).toEqual([
+    [1000n, false],
+    [null, true],
+    [1010n, false],
+  ]);
+});
+
+it('draws a holding that never has a value out of every day alike', () => {
+  const line = valuePoints([
+    point('2026-12-01', 1000, null, { unknownValues: 1 }),
+    point('2026-12-02', 1020, 0, { unknownValues: 1 }),
+    point('2026-12-03', 700, 0, { unknownValues: 2 }),
+  ]);
+  expect(line.map(({ value }) => value)).toEqual([1000n, 1020n, null]);
 });

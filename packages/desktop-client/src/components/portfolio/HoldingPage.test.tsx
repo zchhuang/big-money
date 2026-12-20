@@ -487,6 +487,174 @@ describe('HoldingPage', () => {
   });
 });
 
+describe('HoldingPage charts', () => {
+  const history = (
+    points: Array<[string, string | null, string | null]>,
+  ): PortfolioHoldingDetail['history'] => [
+    {
+      currency,
+      points: points.map(([date, value, cost]) => ({
+        date,
+        value: value === null ? null : usd(value),
+        cost: cost === null ? null : usd(cost),
+      })),
+    },
+  ];
+  const valueChart = () =>
+    screen.findByRole('group', { name: /^Value and cost since/ });
+  const shownDots = (chart: HTMLElement) =>
+    [...chart.querySelectorAll('circle.value-dot')].filter(
+      dot => dot.getAttribute('visibility') === 'visible',
+    );
+
+  it('draws a known day between two gaps as a dot', async () => {
+    // More days than get a dot each, with one known day alone.
+    const values = [
+      '1',
+      '2',
+      '3',
+      '4',
+      null,
+      '6',
+      null,
+      '8',
+      '9',
+      '10',
+      '11',
+      '12',
+    ];
+    answer = {
+      data: detailOf({
+        history: history(
+          values.map((value, index) => [
+            `2026-12-${String(index + 1).padStart(2, '0')}`,
+            value && `${value}0000`,
+            '50000',
+          ]),
+        ),
+      }),
+    };
+    renderPage();
+    expect(shownDots(await valueChart())).toHaveLength(1);
+  });
+
+  it('puts every date on the axis at the start of its own day', async () => {
+    // Eight days, seven ticks: evenly spaced in time, most would fall
+    // between two days.
+    answer = {
+      data: detailOf({
+        history: history(
+          Array.from({ length: 8 }, (_, index) => [
+            `2026-12-0${index + 1}`,
+            String(100000 + index * 1000),
+            '50000',
+          ]),
+        ),
+      }),
+    };
+    renderPage();
+    const chart = await valueChart();
+    const days = [...chart.querySelectorAll('circle.value-dot')].map(dot =>
+      Number(dot.getAttribute('cx')),
+    );
+    const ticks = [
+      ...chart.querySelectorAll(
+        '.recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value',
+      ),
+    ].map(tick => Number(tick.getAttribute('x')));
+    expect(ticks.length).toBeGreaterThan(2);
+    for (const x of ticks) {
+      expect(days.some(day => Math.abs(day - x) < 0.01)).toBe(true);
+    }
+  });
+
+  it('says so instead of drawing a chart with nothing known', async () => {
+    answer = {
+      data: detailOf({
+        history: history([
+          ['2026-12-09', null, null],
+          ['2026-12-10', null, null],
+        ]),
+      }),
+    };
+    renderPage();
+    expect(
+      await screen.findByText(
+        'No day in this range has a known value to draw.',
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('group', { name: /^Value and cost since/ }),
+    ).toBeNull();
+    expect(screen.queryByText('What those shares cost')).toBeNull();
+    expect(screen.queryByText('Value of the shares held that day')).toBeNull();
+  });
+
+  it('keys only the lines it has', async () => {
+    answer = {
+      data: detailOf({
+        history: history([
+          ['2026-12-09', '199000', null],
+          ['2026-12-10', '200000', null],
+        ]),
+      }),
+    };
+    renderPage();
+    await valueChart();
+    expect(screen.getByText('Value of the shares held that day')).toBeTruthy();
+    expect(screen.queryByText('What those shares cost')).toBeNull();
+  });
+
+  it('names the day a change is from when closes were missed', async () => {
+    answer = {
+      data: detailOf({
+        closes: [
+          { day: '2026-12-09', price: { ...currency, units: '9950' } },
+          // Dec 7 and 8 were not read.
+          { day: '2026-12-04', price: { ...currency, units: '9900' } },
+        ],
+      }),
+    };
+    renderPage();
+    await screen.findByRole('table', { name: 'Price history' });
+    expect(rowsOf('Price history')).toEqual([
+      ['Dec 10 latest price', '100.00', '+0.50%'],
+      ['Dec 9 close', '99.50', '+0.51% since Dec 4'],
+      ['Dec 4 close', '99.00', '—'],
+    ]);
+  });
+
+  it('draws the closes kept as a line', async () => {
+    answer = { data: detailOf() };
+    renderPage();
+    const chart = await screen.findByRole('group', {
+      name: 'Closing price since Dec 8, 2026, last 99.50 on Dec 9',
+    });
+    expect(chart.querySelectorAll('circle.value-dot')).toHaveLength(2);
+  });
+
+  it('keeps the prices of a holding that was sold', async () => {
+    answer = {
+      data: detailOf({
+        positions: [],
+        lots: [],
+        activity: [record('a', { type: 'sell', subtype: 'sell' })],
+      }),
+    };
+    renderPage();
+    await screen.findByText('You no longer hold this. Its history is below.');
+    expect(rowsOf('Price history')).toEqual([
+      ['Dec 9 close', '99.50', '+0.51%'],
+      ['Dec 8 close', '99.00', '—'],
+    ]);
+    expect(
+      screen.getByText(
+        'You no longer hold it. These are the closes kept while you did.',
+      ),
+    ).toBeTruthy();
+  });
+});
+
 describe('lot figures', () => {
   it('has a total that leaves out, and counts, a lot with no cost', () => {
     const figures = lotFigures(

@@ -856,6 +856,13 @@ two, L three or more.
   - _Holding page (2026-12-15):_ `/portfolio/holdings/:id`: one security at
     every account: figures, value against cost by day, where it is held, tax
     lots, and its activity (`HoldingPage.test.tsx`, `portfolio/holdings.test.ts`).
+  - _Chart fixes and price chart (2026-12-20, `claude/portfolio-chart-fixes`):_
+    a day with a holding unvalued is a gap, not a dip; days are New York
+    dates; ranges count from today and an old last read says so; a lone known
+    day is a dot; a chart with nothing known is a note. The holding page draws
+    up to 400 stored closes as a price line above the table, also once sold
+    (`valueSplit.test.ts`, `priceDays.test.ts`, `HoldingPage.test.tsx`,
+    `valuation.test.ts`, `trading-days.test.ts`, `holding.test.ts`).
 
   _Depends on:_ W2.1; W6.1
   profiles own the records; W8.1 for the daily snapshot job (manual refresh

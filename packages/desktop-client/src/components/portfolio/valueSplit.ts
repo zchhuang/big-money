@@ -11,7 +11,20 @@ export type ValuePoint = {
   value: bigint | null;
   /** The value at the first checkpoint plus the money put in since. */
   putIn: bigint | null;
+  /**
+   * A holding had no value that day, so the sum of the others would be a
+   * dip that never happened: `value` is null.
+   */
+  isPartial?: boolean;
 };
+
+/** A last read older than this many days says so. */
+const STALE_AFTER_DAYS = 5;
+
+/** Whether the last read, on `last`, is too old to be today's figures. */
+export function isStale(last: string, today: string): boolean {
+  return Date.parse(today) - Date.parse(last) > STALE_AFTER_DAYS * 86_400_000;
+}
 
 export type ValueSplit = {
   from: string;
@@ -26,16 +39,16 @@ export type ValueSplit = {
 };
 
 /**
- * The points of the range, which ends on the last day read. The first is the
- * value held when it began.
+ * The points of the range, counted back from `today`. The first is the value
+ * held when it began. With no read since then, it is the last one.
  */
 export function pointsInRange<
   Point extends { date: string; addedSince?: string | null },
->(points: readonly Point[], range: PortfolioRange): Point[] {
+>(points: readonly Point[], range: PortfolioRange, today: string): Point[] {
   const first = points.at(0);
   const last = points.at(-1);
   if (!first || !last) return [];
-  const start = rangeStart(range, last.date, first.date);
+  const start = rangeStart(range, today, first.date);
   const after = points.findIndex(({ date }) => date > start);
   if (after === -1) return [last];
   const held = points[Math.max(after - 1, 0)];
@@ -90,16 +103,23 @@ function checkpoints(points: readonly PortfolioHistoryPoint[]): Checkpoint[] {
 
 /**
  * The line of each point, and of the money put in. Days between checkpoints
- * have no money put in of their own.
+ * have no money put in of their own. A day with more holdings unvalued than
+ * the fewest in the range is a gap: its sum leaves out what the others count.
+ * Holdings with no value on every day are left out of every day alike.
  */
 export function valuePoints(
   points: readonly PortfolioHistoryPoint[],
 ): ValuePoint[] {
-  const line: ValuePoint[] = points.map(({ date, value }) => ({
-    date,
-    value: value === null ? null : BigInt(value.minor),
-    putIn: null,
-  }));
+  const fewest = Math.min(...points.map(({ unknownValues }) => unknownValues));
+  const line: ValuePoint[] = points.map(({ date, value, unknownValues }) => {
+    const isPartial = unknownValues > fewest;
+    return {
+      date,
+      value: value === null || isPartial ? null : BigInt(value.minor),
+      putIn: null,
+      isPartial,
+    };
+  });
   const found = checkpoints(points);
   let putIn = line[found.at(0)?.index ?? 0]?.value ?? null;
   if (putIn === null) return line;

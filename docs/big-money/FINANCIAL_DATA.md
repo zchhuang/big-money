@@ -677,8 +677,11 @@ and an earlier one cannot be read from Plaid's holdings later.
   day it reads. The connection refresh runs every six hours
   (`REFRESH_EVERY_MS`), so at least one read falls between a close and the
   next open; no extra job is needed.
-- A holding's page lists its closes, the newest first, at most thirty, one
-  per trading day (`PortfolioHoldingDetail.closes`, `portfolio/holding.ts`).
+- A holding's page lists its closes, the newest first, at most 400 (more
+  than a year), one per trading day (`PortfolioHoldingDetail.closes`,
+  `portfolio/holding.ts`), and draws them as a line above the table. Each
+  change in the table is from the row below; when a weekday lies between the
+  two, it says from which day.
 
 ### Day change
 
@@ -911,8 +914,9 @@ last point is what the overview shows.
 
 **Value history.** One point per day the current snapshot changed, at each
 moment a snapshot was first or last read; the value holds until the next
-point. **Days are UTC dates**, not the user's local day; the screens label
-times in local time. Several changes in one day keep the last with every
+point. **Days are New York dates** (`marketDate` in `trading-days.ts`), the
+US market's day, so a read on a Friday evening in America is Friday, not a UTC
+Saturday; the screens label times in local time. Several changes in one day keep the last with every
 holding valued, else the last (see Tracking accounts, Unknown values); so
 the last point is the overview's snapshot unless that read is incomplete
 and an earlier one that day was not. An identical
@@ -999,14 +1003,15 @@ value history (`portfolio/tracking.ts`, pure):
   read that returns to the previous close). A month the server holds a row
   for that is no longer in the history (a restated history) is planned at
   0 too, dated on its first day.
-- **Months are UTC.** A point's day is its UTC date (as in the value
-  history), so a read at 7 p.m. on 31 December in New York (00:00 UTC on
-  1 January) closes January, not December. The server does not know the
-  budget's time zone; this matches the history the screens show. In an
-  American evening that UTC day is already tomorrow in the budget, so Wealth
-  counts a Starting Balance or market value row dated the day after its
-  today as today's (`shared/wealth/readLedger.ts`); a row a person dates
-  tomorrow still waits.
+- **Months are New York months.** A point's day is its New York date (as in
+  the value history), so a read at 7 p.m. on 31 December in New York (00:00
+  UTC on 1 January) closes December. Until 2026-12-20 days were UTC dates; a
+  month row that the change moved out of the history is planned at 0 as a
+  restated history. The server does not know the budget's time zone; this
+  matches the history the screens show. Wealth still counts a Starting Balance
+  or market value row dated the day after its today as today's
+  (`shared/wealth/readLedger.ts`), for a budget west of New York and for rows
+  written before the change; a row a person dates tomorrow still waits.
 - **Unknown values** (a holding with no price, or one in another currency):
   such a read is not a market value. A day's point is its last read with
   every holding valued, if any, else its last read (marked by

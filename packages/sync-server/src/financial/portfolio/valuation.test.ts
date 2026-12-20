@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import type { HoldingSnapshot } from './models';
 import { reconcileValue } from './reconciliation';
-import { holdingValue, roundHalfAwayFromZero } from './valuation';
+import { holdingValue, roundHalfAwayFromZero, valueHistory } from './valuation';
 
 const usd = { code: 'USD', scale: 2 };
 
@@ -158,5 +159,40 @@ describe('reconcileValue', () => {
       reason: 'broker-total-stale',
       brokerAsOf,
     });
+  });
+});
+
+describe('valueHistory', () => {
+  function read(version: number, observedAt: string): HoldingSnapshot {
+    return {
+      id: `snapshot-${version}`,
+      accountId: 'brokerage',
+      source: { provider: 'fixture-broker', connectionId: 'fixture-1' },
+      version,
+      observedAt,
+      confirmedVersion: version,
+      confirmedAt: observedAt,
+      positions: [],
+    };
+  }
+
+  it('dates a read by the day in New York, not in UTC', () => {
+    const points = valueHistory(
+      [
+        // Thursday, midday in New York.
+        read(1, '2026-12-10T17:00:00Z'),
+        // Friday at 9 p.m. in New York: already Saturday in UTC.
+        read(2, '2026-12-12T02:00:00Z'),
+        // Summer time: 8 p.m. on Wednesday July 8 in New York.
+        read(3, '2027-07-09T00:00:00Z'),
+      ],
+      new Map(),
+      usd,
+    );
+    expect(points.map(({ date }) => date)).toEqual([
+      '2026-12-10',
+      '2026-12-11',
+      '2027-07-08',
+    ]);
   });
 });

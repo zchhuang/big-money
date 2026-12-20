@@ -208,8 +208,11 @@ export function holdingHistory(
     });
 }
 
-/** How many of a holding's closes its page lists. */
-export const HOLDING_CLOSES = 30;
+/**
+ * How many of a holding's closes its page lists and charts: more than a
+ * year of trading days.
+ */
+export const HOLDING_CLOSES = 400;
 
 /**
  * The closes kept for a holding's securities, the newest first, one per
