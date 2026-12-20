@@ -271,10 +271,9 @@ gradient or gloss. The source is
 [design/app-icon/icon.svg](design/app-icon/icon.svg), a full-bleed 1024 square
 with the glyph as a path; `yarn generate:brand-assets` renders every
 platform's files from it (web favicons and PWA icons, Electron's `icon.png` and
-`icon.icns`, the Windows Store tiles, iOS and Android launchers and splash
-screens). Each platform's shape is applied there: a rounded square for favicons,
+`icon.icns`, the Windows Store tiles, iOS launchers and splash screens). Each platform's shape is applied there: a rounded square for favicons,
 Linux and Windows, an opaque square for iOS and maskable icons, macOS's 824-unit
-tile with a soft shadow, and Android's adaptive foreground. The `$` belongs to
+tile with a soft shadow. The `$` belongs to
 the icon only; the wordmark still has none. The candidates that were compared
 are listed in the agent ledger entry of 2026-12-18.
 
