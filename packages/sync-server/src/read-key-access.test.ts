@@ -188,6 +188,8 @@ const OPENED = new Set([
   'POST /financial/portfolio/overview',
   'POST /financial/portfolio/holdings',
   'GET /plaid/freshness',
+  'POST /market-data/search',
+  'POST /market-data/history',
 ]);
 
 beforeEach(() => {

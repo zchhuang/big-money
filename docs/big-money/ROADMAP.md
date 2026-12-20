@@ -917,7 +917,13 @@ two, L three or more.
   **Status (2026-12-20): server, loot-core handlers and the key setting built
   (`claude/market-data-tiingo`, L065, [MARKET_DATA.md](MARKET_DATA.md)); the
   search screen, the security page and watchlists come next. A live Tiingo call
-  is not yet verified.** _Depends on:_ W6.1 for keys per profile; W8.1 jobs.
+  is not yet verified.** **Status (2026-12-20): history is queryable
+  (`claude/market-history-query`, L066): days, weeks or months between any two
+  days, missing days and figures from stored bars, `actual market history` and
+  `actual market search`, and Claude's `market_history` and `market_search`
+  with a read-only key. Holdings are backfilled when a key is saved, at start
+  and nightly, within the free limits.** _Depends on:_ W6.1 for keys per
+  profile; W8.1 jobs.
 
 **Done when:** a supplied brokerage snapshot reconciles to the application;
 contributions are not reported as gains; corporate actions and missing price/cost

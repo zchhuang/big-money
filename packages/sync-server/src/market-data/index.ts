@@ -20,10 +20,13 @@ import type { InFlight } from './service';
 
 export { createMarketDataRouter } from './router';
 export {
+  enqueueMarketDataBackfill,
   heldInstruments,
+  marketDataBackfillJob,
   marketDataRefreshJob,
   reconcileMarketDataRefreshes,
   scheduleMarketDataRefresh,
+  tiingoKeyChanged,
   unscheduleMarketDataRefresh,
 } from './jobs';
 

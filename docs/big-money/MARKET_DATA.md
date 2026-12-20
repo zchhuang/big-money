@@ -24,12 +24,27 @@ server, its loot-core handlers and the key setting.
   arrives among new days, the whole history is read again, since every adjusted
   close before it changes. When the provider cannot be asked (a limit, an
   outage) and bars are stored, those are sent with `stale: true`.
+- **Querying history.** The same route reads a stored history between two days
+  (`from`, `to`) or over a range, as daily, weekly or monthly bars, and says
+  which trading days have no stored bar. It works out figures from the stored
+  daily bars of those days only: the return from the first close to the last,
+  with dividends (adjusted close) and without (close), the yearly rate over a
+  year or more, the largest fall of the adjusted close from an earlier high,
+  and the highest and lowest close. See [Querying](#querying).
+- **Backfill of holdings.** The `market-data.backfill` job reads the whole
+  history of every security the profile holds that has none stored yet,
+  matched by ticker and type (a ticker stored as another kind of security is
+  skipped, L034). It is queued when a Tiingo key is saved, at every server
+  start and each night, and asks nothing when every holding has history. It
+  reads at most 20 tickers a run (two requests each, 40 of Tiingo's 50 an
+  hour), then waits an hour for the rest; at a limit it waits as long as the
+  limit says. Tickers never asked about go first, so one the provider does not
+  know is tried again only after the others. Saving a key never fails for it.
 - **Nightly refresh.** The `market-data.refresh` job runs at 01:30 New York time
-  for each profile with a Tiingo key. It brings up to date every ticker with
-  stored history and every security the profile holds, matched by ticker and
-  type (a ticker stored as another kind of security is skipped). Tickers that
-  are current cost no request. At a limit it stops and retries when the limit
-  allows; what it stored stays.
+  for each profile with a Tiingo key. It queues the backfill, then brings up to
+  date every ticker with stored history. Tickers that are current cost no
+  request. At a limit it stops and retries when the limit allows; what it
+  stored stays.
 
 Prices are exact decimals, read from the decimal the provider printed and
 stored as text, never as floating point. Provider bars are a source of their
@@ -97,7 +112,11 @@ Alpha Vantage's terms are similar.
 Routes on the sync server, each with a loot-core handler
 (`packages/loot-core/src/server/market-data/app.ts`). All need a session and
 the caller's profile (`validateSessionMiddleware`, `requireProfileMiddleware`);
-none needs a budget, and read-only keys open none of them.
+none needs a budget. A read-only key opens `search` and `history` only, and
+with one they ask no provider and store nothing: `search` looks only through
+the tickers stored on the server (`source: 'stored'`), and `history` reads only
+stored bars (`storedOnly: true`). Both still need a saved Tiingo or Alpha
+Vantage key on the profile, as with a login.
 
 | Route                         | Handler                    | Body                                           |
 | ----------------------------- | -------------------------- | ---------------------------------------------- |
@@ -105,13 +124,65 @@ none needs a budget, and read-only keys open none of them.
 | `PATCH /market-data/settings` | `market-data-settings-set` | `{tiingoKey?, alphaVantageKey?}`, null removes |
 | `POST /market-data/search`    | `market-data-search`       | `{query}`, 1–64 characters                     |
 | `POST /market-data/quote`     | `market-data-quotes`       | `{symbols}`, 1–50 tickers                      |
-| `POST /market-data/history`   | `market-data-history`      | `{symbol, range}`                              |
+| `POST /market-data/history`   | `market-data-history`      | `MarketHistoryQuery`, below                    |
 
 Types are in `packages/loot-core/src/types/models/market-data.ts`. Refusals:
 `market-data-no-key` (409), `market-data-not-found` (404),
+`market-data-not-stored` (404: nothing stored, and no provider to be asked),
 `market-data-rate-limited` (429), `market-data-key-refused` and
 `market-data-unavailable` (502), `market-data-invalid` and
 `market-data-invalid-key` (400), `secrets-key-missing` (503).
+
+## Querying
+
+`POST /market-data/history` takes:
+
+| Field      | Meaning                                                                    |
+| ---------- | -------------------------------------------------------------------------- |
+| `symbol`   | The ticker                                                                 |
+| `range`    | `1m` … `max`, back from the last stored day. Default `1y`; not with `from` |
+| `from`     | First day, `YYYY-MM-DD`                                                    |
+| `to`       | Last day. Default: the last stored day                                     |
+| `interval` | `daily` (default), `weekly` or `monthly`                                   |
+| `refresh`  | `false` reads only what is stored. Ignored with a read-only key: never     |
+
+The answer (`MarketHistory`) has the bars, oldest first, with every field:
+open, high, low, close, adjusted close and volume. A weekly or monthly bar has
+the period's first open, highest high, lowest low, last closes and the volume
+added up, and is dated the period's last stored trading day. Also:
+
+- `from` and `to`: the first and last stored days the answer covers;
+  `through`: the last day stored; `historyStart`: the provider's first day.
+- `missingDays` (at most 100) and `missingDayCount`: trading days from `from`
+  (or the history's first day) to the last day covered with no stored bar.
+  The calendar knows the exchange's standing holidays and its one-off closings
+  since 1994; days after `through` are not counted, since they are not stored
+  yet.
+- `summary`: from the daily bars, whatever the interval. Prices stay exact
+  (`{code, scale, units}`); percents are numbers rounded to two places.
+  `maxDrawdown` is null when the adjusted close never fell.
+- `stale` (the provider could not be asked) and `storedOnly` (it was not).
+
+The command line and Claude ask the same route:
+
+```bash
+# Monthly closes since 2020, as CSV
+actual market history FXAIX --from 2020-01-01 --interval monthly --format csv
+# Two tickers over five years, one row each: returns, largest fall, extremes
+actual market history VTI FXAIX --range 5y --summary --format table
+# Only some columns
+actual market history VTI --range 1m --fields close,adjClose,volume --format csv
+# Find a ticker
+actual market search fidelity 500
+```
+
+`--format` is the global one (`json`, `table`, `csv`; JSON by default, with
+prices as exact decimals). Missing days and whether anything was fetched go to
+standard error, so CSV stays clean. With a read-only key nothing is fetched; a
+ticker not stored yet says so. With a login, a ticker is brought up to date
+first, and its first time its whole history is read; `--stored` asks nothing.
+From Claude, `market_history` and `market_search`
+([ASSISTANT_ACCESS.md](ASSISTANT_ACCESS.md#what-it-answers)).
 
 ## Storage
 

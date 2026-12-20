@@ -131,8 +131,10 @@ Linking a bank is `plaid.call` with `linkTokenCreate`, then `linkTokenGet` (and
   (`LIMIT_REACHED`, or after a request `RATE_LIMITED`, `KEY_REFUSED`,
   `NOT_FOUND`, `UNAVAILABLE`). `symbols` is how many tickers it named, never
   which. See [MARKET_DATA.md](MARKET_DATA.md).
-- **`market.refresh`**: one nightly refresh: how many tickers were `current`,
-  `updated`, `backfilled` or `failed`.
+- **`market.refresh`**: one run of the nightly refresh (`kind: nightly`) or of
+  the backfill of held securities (`kind: backfill`): how many tickers it had
+  to do (`symbols`), and how many were `current`, `updated`, `backfilled` or
+  `failed`.
 
 ## The server
 
