@@ -130,6 +130,17 @@ export function useSearchDestinations(): SearchDestinations {
       Icon: details.budget.Icon,
     },
     {
+      id: 'budget-check',
+      name: t('Budget check'),
+      keywords: words(
+        t(
+          'insights, over budget, rising, unused, lumpy, suggested budget, realistic',
+        ),
+      ),
+      path: '/budget/check',
+      Icon: details.budget.Icon,
+    },
+    {
       id: 'budget-classic',
       name: t('Classic budget table'),
       keywords: words(

@@ -11,6 +11,7 @@ export const GRID_FILTERS: readonly GridFilter[] = [
   'over',
   'rising',
   'unused',
+  'lumpy',
 ];
 
 export function isShown(filter: GridFilter, category: GridCategory) {

@@ -756,14 +756,35 @@ the months before the one chosen.
   before. Fewer than 3 finished months: "Too new to judge".
 - **What is kept outside the month** (L064) is left out of the months, as on
   Over time; a group kept outside it gets no flags.
-- **Filters:** All, Over most months (at least half), Rising (15% or more) and
-  Mostly unused (a usual month under 60% of this month's budget), each with
-  its count.
+- **Filters:** All, Over most months (at least half), Rising (15% or more),
+  Mostly unused (a usual month under 60% of this month's budget) and Lumpy (at
+  most 3 months over twice a usual one hold half the spending, and then no
+  other flag), each with its count.
 - **On a phone:** a row a category with what is left, a strip of 12 squares
   under it (brighter the more of the budget was spent, Outflow when over),
   and its usual month, budget and months over.
 - **The classic table** (Actual's grid, with notes, goals and the category
   menus) is a link away, at `/budget/classic`.
+
+### Budget: The Check
+
+The owner's second pick of 2026-12-20, as its own tab after Table
+(`/budget/check`, `components/budget/check/`): only the budgets that do not
+match how the money is spent, with what would.
+
+- **The answer:** "N of M budgets don't match how you spend", then how many
+  are fine. Categories with fewer than 3 finished months are not judged.
+- **A panel a kind,** in this order, a category under the first that fits:
+  over budget most months, rising, mostly unused, lumpy (the year grid's
+  flags). Two panels side by side from 1800px.
+- **A row:** name and group, a bar a month for 12 months against the budget
+  (dashed; Outflow when over), budget, usual, last 3, months over, why, and
+  the action.
+- **What to set:** a usual month plus 10% (the last 3 months for rising),
+  rounded up to 10, as budget setup's rule. "Set" changes the month chosen;
+  "Set N suggested budgets" changes them all in one step, which one undo takes
+  back. A normal button: the check has no gold action. A lumpy budget gets
+  "Review one-offs" instead.
 
 ### Budget Over Time
 

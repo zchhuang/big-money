@@ -14,6 +14,7 @@ import { OverTimeHeader } from '#components/budget/overTime/OverTimeHeader';
 import type { OverTimeState } from '#components/budget/overTime/useBudgetOverTime';
 import { useMonthSpending } from '#components/budget/overTime/useMonthSpending';
 import { useShowActivity } from '#components/budget/overTime/useShowActivity';
+import { useYearGrid } from '#components/budget/yearGrid/useYearGrid';
 import { WealthAlert } from '#components/wealth/WealthAlert';
 import { SheetNameProvider } from '#hooks/useSheetName';
 
@@ -21,7 +22,6 @@ import { overTint } from './gridColors';
 import { GRID_FILTERS, isShown, shownMonthsFor } from './gridFilter';
 import type { GridFilter } from './gridFilter';
 import { GridFilterPicker } from './GridFilterPicker';
-import { useYearGrid } from './useYearGrid';
 import { YearGridPhoneList } from './YearGridPhoneList';
 import { YearGridTable } from './YearGridTable';
 import type { FocusTotals } from './YearGridTable';

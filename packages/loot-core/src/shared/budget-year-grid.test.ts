@@ -150,6 +150,7 @@ describe('buildYearGrid', () => {
       overCount: 0,
       counted: 2,
       trend: null,
+      lastThree: null,
     });
     expect(eat.flags).toEqual([]);
   });
@@ -171,6 +172,31 @@ describe('buildYearGrid', () => {
       },
     ).groups[0].categories;
     expect(eat.months.at(-1)?.spent).toBe(30);
+  });
+
+  it('flags a few large months as lumpy, not over', () => {
+    const [eat] = grid(year(index => (index === 3 || index === 8 ? 900 : 20)))
+      .groups[0].categories;
+    expect(eat.stats.usual).toBe(20);
+    expect(eat.stats.overCount).toBe(2);
+    expect(eat.flags).toEqual(['lumpy']);
+  });
+
+  it('calls large months up to the last a change, not a lump', () => {
+    const [eat] = grid(year(index => (index > 9 ? 900 : 20))).groups[0]
+      .categories;
+    expect(eat.flags).not.toContain('lumpy');
+  });
+
+  it('judges a category from its first budget or spending', () => {
+    const sheets = year(index => (index > 9 ? 75 : 0)).map(entry =>
+      entry.month < '2026-10'
+        ? { ...entry, cells: { ...entry.cells, 'budget-eat': 0 } }
+        : entry,
+    );
+    const [eat] = grid(sheets).groups[0].categories;
+    expect(eat.stats.counted).toBe(2);
+    expect(eat.flags).toEqual([]);
   });
 
   it('gives a group kept outside the month no flags', () => {

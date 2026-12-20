@@ -80,6 +80,7 @@
     "#components/budget/overTime/useFigureLabel": "./src/components/budget/overTime/useFigureLabel.ts",
     "#components/budget/overTime/useMonthSpending": "./src/components/budget/overTime/useMonthSpending.ts",
     "#components/budget/overTime/useShowActivity": "./src/components/budget/overTime/useShowActivity.ts",
+    "#components/budget/yearGrid/useYearGrid": "./src/components/budget/yearGrid/useYearGrid.ts",
     "#components/budget/useMonthActions": "./src/components/budget/useMonthActions.ts",
     "#components/budget/util": "./src/components/budget/util.ts",
     "#components/codemirror/autocompleteTabAccept": "./src/components/codemirror/autocompleteTabAccept.ts",
