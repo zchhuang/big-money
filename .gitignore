@@ -126,3 +126,7 @@ actual.config.js
 
 # Agent working notes (debug logs, diff explanations); may contain personal data
 notes/
+
+# Agent decision logs (show-me-your-work skill)
+.audit/
+decisions.tsv
