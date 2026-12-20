@@ -30,6 +30,7 @@ export function BudgetTabs() {
             label: t('Table'),
             also: ['/budget/classic'],
           },
+          { to: '/budget/check', label: t('Check') },
         ]}
         style={{ flex: 1, borderBottom: 'none' }}
       />

@@ -13,6 +13,12 @@ const MONTHS_TO_JUDGE = 3;
 const RISING_SHARE = 0.15;
 /** A usual month under this share of the budget leaves it mostly unused. */
 const UNUSED_SHARE = 0.6;
+/** A month this many times a usual one is a large one. */
+const LARGE_MONTH = 2;
+/** Lumpy: at most this many large months... */
+const MOST_LARGE_MONTHS = 3;
+/** ...holding at least this share of what the months spent. */
+const LARGE_SHARE = 0.5;
 
 /** Integer amounts. Spending is positive; a net refund is negative. */
 export type GridMonth = { month: string; spent: number; budgeted: number };
@@ -21,8 +27,10 @@ export type GridMonth = { month: string; spent: number; budgeted: number };
  * - `over`: over its budget in at least half of the finished months.
  * - `rising`: the last three months are up on the three before.
  * - `unused`: a usual month spends well under the budget it has now.
+ * - `lumpy`: most months are small and a few large ones hold most of it; a
+ *   monthly budget suits it less than keeping those outside the month.
  */
-export type GridFlag = 'over' | 'rising' | 'unused';
+export type GridFlag = 'over' | 'rising' | 'unused' | 'lumpy';
 
 export type GridStats = {
   /** The middle of the finished months, or null with too few of them. */
@@ -33,6 +41,8 @@ export type GridStats = {
   counted: number;
   /** The last three months against the three before, in whole percent. */
   trend: number | null;
+  /** What the last three finished months spent, on average. */
+  lastThree: number | null;
 };
 
 export type GridCategory = {
@@ -40,6 +50,8 @@ export type GridCategory = {
   name: string;
   /** One for each of the grid's months. */
   months: GridMonth[];
+  /** Its budget in the month chosen. */
+  budget: number;
   stats: GridStats;
   flags: GridFlag[];
 };
@@ -91,7 +103,7 @@ function average(values: readonly number[]) {
 function statsOf(finished: readonly GridMonth[]): GridStats {
   const counted = finished.length;
   if (counted < MONTHS_TO_JUDGE) {
-    return { usual: null, overCount: 0, counted, trend: null };
+    return { usual: null, overCount: 0, counted, trend: null, lastThree: null };
   }
   const spent = finished.map(entry => entry.spent);
   const before = average(spent.slice(-6, -3));
@@ -105,12 +117,35 @@ function statsOf(finished: readonly GridMonth[]): GridStats {
       counted >= 6 && before > 0
         ? Math.round(((average(spent.slice(-3)) - before) / before) * 100)
         : null,
+    lastThree: Math.round(average(spent.slice(-3))),
   };
 }
 
-function flagsOf(stats: GridStats, budget: number): GridFlag[] {
+function isLumpy(finished: readonly GridMonth[], usual: number) {
+  const total = finished.reduce((sum, entry) => sum + entry.spent, 0);
+  const isLarge = (entry: GridMonth) =>
+    entry.spent > 0 && entry.spent > usual * LARGE_MONTH;
+  const large = finished.filter(isLarge);
+  return (
+    // Large months up to the last are a change, not a lump.
+    !isLarge(finished[finished.length - 1]) &&
+    large.length > 0 &&
+    large.length <= MOST_LARGE_MONTHS &&
+    finished.length >= 6 &&
+    large.reduce((sum, entry) => sum + entry.spent, 0) >= total * LARGE_SHARE
+  );
+}
+
+function flagsOf(
+  stats: GridStats,
+  finished: readonly GridMonth[],
+  budget: number,
+): GridFlag[] {
   const flags: GridFlag[] = [];
   if (stats.usual === null) return flags;
+  // A few large months make the others look over, or rising, when they are
+  // not: they are what to look at.
+  if (isLumpy(finished, stats.usual)) return ['lumpy'];
   const isOver = stats.overCount * 2 >= stats.counted && stats.overCount > 0;
   if (isOver) flags.push('over');
   if (!isOver && stats.trend !== null && stats.trend >= RISING_SHARE * 100) {
@@ -170,15 +205,24 @@ export function buildYearGrid({
         (leftOut.get(month)?.get(entry.id) ?? 0),
       budgeted: cells[`budget-${entry.id}`] ?? 0,
     }));
-    const stats = statsOf(
-      all.filter(({ month }) => month < judgedTo).slice(-USUAL_MONTHS),
+    const judged = all
+      .filter(({ month }) => month < judgedTo)
+      .slice(-USUAL_MONTHS);
+    // Before its first budget or spending the category was not in use: those
+    // months say nothing about it.
+    const firstUsed = judged.findIndex(
+      entry => entry.budgeted !== 0 || entry.spent !== 0,
     );
+    const finished = firstUsed === -1 ? [] : judged.slice(firstUsed);
+    const stats = statsOf(finished);
+    const budget = now[`budget-${entry.id}`] ?? 0;
     return {
       id: entry.id,
       name: entry.name,
       months: all.slice(-shown),
+      budget,
       stats,
-      flags: isOutside ? [] : flagsOf(stats, now[`budget-${entry.id}`] ?? 0),
+      flags: isOutside ? [] : flagsOf(stats, finished, budget),
     };
   };
 

@@ -29,6 +29,7 @@ export function GridFilterPicker({
     over: t('Over most months'),
     rising: t('Rising'),
     unused: t('Mostly unused'),
+    lumpy: t('Lumpy'),
   };
   return (
     <View
