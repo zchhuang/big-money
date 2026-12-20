@@ -2,7 +2,6 @@
 import React, { Fragment, useEffect, useEffectEvent } from 'react';
 import { useLocation } from 'react-router';
 
-import { send } from '@actual-app/core/platform/client/connection';
 import * as monthUtils from '@actual-app/core/shared/months';
 
 import { useMetadataPref } from '#hooks/useMetadataPref';
@@ -16,7 +15,6 @@ import { AccountAutocompleteModal } from './modals/AccountAutocompleteModal';
 import { AccountGroupsModal } from './modals/AccountGroupsModal';
 import { AccountMenuModal } from './modals/AccountMenuModal';
 import { AccountReconcileModal } from './modals/AccountReconcileModal';
-import { AkahuInitialiseModal } from './modals/AkahuInitialiseModal';
 import { AllAccountsMenuModal } from './modals/AllAccountsMenuModal';
 import { BudgetAutomationsModal } from './modals/BudgetAutomationsModal';
 import { BudgetPageMenuModal } from './modals/BudgetPageMenuModal';
@@ -40,8 +38,6 @@ import { EditUserAccess } from './modals/EditAccess';
 import { EditFieldModal } from './modals/EditFieldModal';
 import { EditRuleModal } from './modals/EditRuleModal';
 import { EditUserFinanceApp } from './modals/EditUser';
-import { EnableBankingExternalMsgModal } from './modals/EnableBankingExternalMsgModal';
-import { EnableBankingInitialiseModal } from './modals/EnableBankingInitialiseModal';
 import { EnvelopeBalanceMenuModal } from './modals/EnvelopeBalanceMenuModal';
 import { EnvelopeBudgetMenuModal } from './modals/EnvelopeBudgetMenuModal';
 import { EnvelopeBudgetMonthMenuModal } from './modals/EnvelopeBudgetMonthMenuModal';
@@ -49,8 +45,6 @@ import { EnvelopeBudgetSummaryModal } from './modals/EnvelopeBudgetSummaryModal'
 import { EnvelopeIncomeBalanceMenuModal } from './modals/EnvelopeIncomeBalanceMenuModal';
 import { FixEncryptionKeyModal } from './modals/FixEncryptionKeyModal';
 import { GoalTemplateModal } from './modals/GoalTemplateModal';
-import { GoCardlessExternalMsgModal } from './modals/GoCardlessExternalMsgModal';
-import { GoCardlessInitialiseModal } from './modals/GoCardlessInitialiseModal';
 import { HoldBufferModal } from './modals/HoldBufferModal';
 import { ImportTransactionsModal } from './modals/ImportTransactionsModal';
 import { KeyboardShortcutModal } from './modals/KeyboardShortcutModal';
@@ -72,11 +66,8 @@ import { OpenIDEnableModal } from './modals/OpenIDEnableModal';
 import { OutOfSyncMigrationsModal } from './modals/OutOfSyncMigrationsModal';
 import { PasswordEnableModal } from './modals/PasswordEnableModal';
 import { PayeeAutocompleteModal } from './modals/PayeeAutocompleteModal';
-import { PluggyAiInitialiseModal } from './modals/PluggyAiInitialiseModal';
 import { RenameCategoryModal } from './modals/RenameCategoryModal';
 import { ScheduledTransactionMenuModal } from './modals/ScheduledTransactionMenuModal';
-import { SelectLinkedAccountsModal } from './modals/SelectLinkedAccountsModal';
-import { SimpleFinInitialiseModal } from './modals/SimpleFinInitialiseModal';
 import { TrackingBalanceMenuModal } from './modals/TrackingBalanceMenuModal';
 import { TrackingBudgetMenuModal } from './modals/TrackingBudgetMenuModal';
 import { TrackingBudgetMonthMenuModal } from './modals/TrackingBudgetMonthMenuModal';
@@ -148,9 +139,6 @@ export function Modals() {
         case 'close-account':
           return <CloseAccountModal key={key} {...modal.options} />;
 
-        case 'select-linked-accounts':
-          return <SelectLinkedAccountsModal key={key} {...modal.options} />;
-
         case 'confirm-category-delete':
           return <ConfirmCategoryDeleteModal key={key} {...modal.options} />;
 
@@ -199,36 +187,6 @@ export function Modals() {
 
         case 'merge-unused-payees':
           return <MergeUnusedPayeesModal key={key} {...modal.options} />;
-
-        case 'gocardless-init':
-          return <GoCardlessInitialiseModal key={key} {...modal.options} />;
-
-        case 'simplefin-init':
-          return <SimpleFinInitialiseModal key={key} {...modal.options} />;
-
-        case 'pluggyai-init':
-          return <PluggyAiInitialiseModal key={key} {...modal.options} />;
-
-        case 'akahu-init':
-          return <AkahuInitialiseModal key={key} {...modal.options} />;
-
-        case 'enablebanking-init':
-          return <EnableBankingInitialiseModal key={key} {...modal.options} />;
-
-        case 'enablebanking-external-msg':
-          return <EnableBankingExternalMsgModal key={key} {...modal.options} />;
-
-        case 'gocardless-external-msg':
-          return (
-            <GoCardlessExternalMsgModal
-              key={key}
-              {...modal.options}
-              onClose={() => {
-                modal.options.onClose?.();
-                void send('gocardless-poll-web-token-stop');
-              }}
-            />
-          );
 
         case 'create-encryption-key':
           return <CreateEncryptionKeyModal key={key} {...modal.options} />;

@@ -87,8 +87,9 @@ HTTP and storage.
   caller handles `none`. What a task says about a bank transaction is read from
   the server's record, never from the request.
 - **Plaid is opt-in.** The server must start and behave as stock Actual when
-  `PLAID_ENABLED` is unset, except that Actual's other bank-sync connectors
-  store their secrets only with `PLAID_ENCRYPTION_KEY` set (PROFILES.md).
+  `PLAID_ENABLED` is unset, except that connector secrets (market data keys)
+  are stored only with `PLAID_ENCRYPTION_KEY` set (PROFILES.md). Actual's own
+  bank-sync connectors (GoCardless, SimpleFIN and the rest) were removed.
 
 ## Commands
 

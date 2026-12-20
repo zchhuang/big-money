@@ -12,15 +12,10 @@ import request from 'supertest';
 
 import { getAccountDb } from '#account-db';
 import { handlers as accountApp, resetAuthRateLimits } from '#app-account';
-import { handlers as enableBankingApp } from '#app-enablebanking/app-enablebanking';
-import { handlers as goCardlessApp } from '#app-gocardless/app-gocardless';
-import { handlers as pluggyApp } from '#app-pluggyai/app-pluggyai';
-import { handlers as simpleFinApp } from '#app-simplefin/app-simplefin';
 import { changePassword, resetPassword, signUp } from '#auth/service';
 import { getPathForGroupFile, getPathForUserFile } from '#util/paths';
 
 import { app } from './app';
-import { handlers as akahuApp } from './app-akahu/app-akahu';
 import { handlers as secretApp } from './app-secrets';
 import { handlers as syncApp } from './app-sync';
 import { MAX_READ_KEYS, READ_KEY_PREFIX } from './read-keys/models';
@@ -112,11 +107,6 @@ const MOUNTS: [string, unknown?][] = [
   ['/plaid/webhook'],
   ['/sync', syncApp],
   ['/account', accountApp],
-  ['/gocardless', goCardlessApp],
-  ['/simplefin', simpleFinApp],
-  ['/pluggyai', pluggyApp],
-  ['/akahu', akahuApp],
-  ['/enablebanking', enableBankingApp],
   ['/secret', secretApp],
   ['/plaid'],
   ['/backups'],
@@ -164,7 +154,7 @@ function routesOf(stack: Layer[], prefix: string): [string, string][] {
 const topLayers = stackOf(app);
 
 // Open to anyone, with or without a key: signing in, what the sign-in screen
-// asks, and what a bank or Plaid calls.
+// asks, and what Plaid calls.
 const PUBLIC = new Set([
   'GET /account/needs-bootstrap',
   'GET /account/login-methods',
@@ -173,8 +163,6 @@ const PUBLIC = new Set([
   'POST /account/login',
   'POST /account/logout',
   'POST /plaid/webhook',
-  'GET /gocardless/link',
-  'GET /enablebanking/auth_callback',
 ]);
 
 const OPENED = new Set([

@@ -1,13 +1,6 @@
 // @ts-strict-ignore
-import * as asyncStorage from '#platform/server/asyncStorage';
 import * as db from '#server/db';
 import { loadMappings } from '#server/db/mappings';
-import { post } from '#server/post';
-import * as requests from '#server/post';
-import { loadPrefs, savePrefs } from '#server/prefs';
-import { getServer } from '#server/server-config';
-import { setSyncingMode } from '#server/sync';
-import { handlers } from '#server/tests/mockSyncServer';
 import { insertRule, loadRules } from '#server/transactions/transaction-rules';
 import * as monthUtils from '#shared/months';
 import type { ImportTransactionsOpts } from '#types/api-handlers';
@@ -18,7 +11,6 @@ import {
   addTransactions,
   compareFuzzyMatchCandidates,
   reconcileTransactions,
-  simpleFinBatchSync,
 } from './sync';
 
 vi.mock('#shared/months', async () => ({
@@ -56,18 +48,11 @@ async function prepareDatabase() {
     is_income: 1,
   });
 
-  const { accounts } = await post(getServer().GOCARDLESS_SERVER + '/accounts', {
-    client_id: '',
-    group_id: '',
-    item_id: '1',
-  });
-  const acct = accounts[0];
-
   const id = await db.insertAccount({
     id: 'one',
-    account_id: acct.account_id,
-    name: acct.official_name,
-    balance_current: acct.balances.current,
+    account_id: 'fixture-account',
+    name: 'Fixture checking',
+    balance_current: 0,
   });
   await db.insertPayee({
     id: 'transfer-' + id,
@@ -75,7 +60,7 @@ async function prepareDatabase() {
     transfer_acct: id,
   });
 
-  return { id, account_id: acct.account_id };
+  return { id, account_id: 'fixture-account' };
 }
 
 async function getAllPayees() {
@@ -986,316 +971,4 @@ describe('Account sync', () => {
       expect(transactions[0].amount).toBe(-1239);
     },
   );
-});
-
-describe('SimpleFin batch sync', () => {
-  let previousGoCardlessTransactionsHandler;
-
-  function mockSimpleFinTransactions(response) {
-    vi.mocked(asyncStorage.getItem).mockResolvedValue('test-token');
-    handlers['/simplefin/transactions'] = () => response;
-  }
-
-  afterEach(() => {
-    delete handlers['/simplefin/transactions'];
-    if (previousGoCardlessTransactionsHandler) {
-      handlers['/gocardless/transactions'] =
-        previousGoCardlessTransactionsHandler;
-    } else {
-      delete handlers['/gocardless/transactions'];
-    }
-  });
-
-  test.each(['individual', 'batch'])(
-    'sends the budget ID for %s sync',
-    async mode => {
-      await loadPrefs();
-      await savePrefs({ cloudFileId: 'simplefin-budget' });
-      vi.mocked(asyncStorage.multiGet).mockResolvedValue({});
-      db.runQuery(
-        'INSERT INTO banks (id, bank_id, name, tombstone) VALUES (?, ?, ?, 0)',
-        ['sf-bank', 'sf-bank', 'Bank'],
-      );
-      const id = await db.insertAccount({
-        id: 'sf-account',
-        bank: 'sf-bank',
-        account_id: 'external-account',
-        name: 'Checking',
-        account_sync_source: 'simpleFin',
-      });
-      mockSimpleFinTransactions({
-        error_type: 'INVALID_ACCESS_TOKEN',
-        error_code: 'INVALID_ACCESS_TOKEN',
-      });
-      const request = vi.spyOn(requests, 'post');
-      try {
-        const handler =
-          mode === 'batch' ? 'simplefin-batch-sync' : 'accounts-bank-sync';
-        await accountsApp.handlers[handler]({ ids: [id] });
-        expect(request).toHaveBeenCalledWith(
-          getServer().SIMPLEFIN_SERVER + '/transactions',
-          expect.objectContaining({
-            accountId:
-              mode === 'batch' ? ['external-account'] : 'external-account',
-          }),
-          expect.objectContaining({ 'X-Actual-File-Id': 'simplefin-budget' }),
-          expect.any(Number),
-        );
-      } finally {
-        request.mockRestore();
-        await loadPrefs();
-      }
-    },
-  );
-
-  test('does not emit transaction CRDT messages when provider category appears later', async () => {
-    const providerAccountId = 'sf-account-1';
-    const acctId = await db.insertAccount({
-      id: 'acct-1',
-      account_id: providerAccountId,
-      name: 'Account 1',
-      account_sync_source: 'simpleFin',
-    });
-
-    const syncTransaction = category => {
-      mockSimpleFinTransactions({
-        [providerAccountId]: {
-          transactions: {
-            all: [
-              {
-                booked: true,
-                ...(category ? { category } : {}),
-                date: '2017-10-02',
-                payeeName: 'Coffee Shop',
-                transactionAmount: {
-                  amount: '-12.34',
-                },
-                transactionId: 'provider-tx-1',
-              },
-            ],
-            booked: [],
-            pending: [],
-          },
-          balances: [],
-          startingBalance: 0,
-        },
-        errors: {},
-      });
-
-      return accountsApp.handlers['simplefin-batch-sync']({ ids: [acctId] });
-    };
-
-    setSyncingMode('offline');
-    try {
-      const firstResult = await syncTransaction(null);
-      expect(firstResult[0].res.errors).toHaveLength(0);
-      expect(firstResult[0].res.newTransactions).toHaveLength(2);
-
-      const { count: crdtMessageCount } = await db.first<{ count: number }>(
-        'SELECT COUNT(*) as count FROM messages_crdt',
-      );
-      expect(crdtMessageCount).toBeGreaterThan(0);
-
-      global.stepForwardInTime();
-      const secondResult = await syncTransaction('provider-category');
-      expect(secondResult[0].res.errors).toHaveLength(0);
-      expect(secondResult[0].res.newTransactions).toHaveLength(0);
-      expect(secondResult[0].res.matchedTransactions).toHaveLength(0);
-
-      const secondSyncMessages = await db.all<db.DbCrdtMessage>(
-        'SELECT * FROM messages_crdt WHERE id > ? ORDER BY id',
-        [crdtMessageCount],
-      );
-
-      expect(secondSyncMessages).toHaveLength(3);
-      expect(secondSyncMessages.map(message => message.dataset)).toEqual([
-        'accounts',
-        'accounts',
-        'accounts',
-      ]);
-      expect(secondSyncMessages.map(message => message.column).sort()).toEqual([
-        'balance_current',
-        'bank_sync_status',
-        'last_sync',
-      ]);
-      expect(
-        secondSyncMessages.some(message => message.dataset === 'transactions'),
-      ).toBe(false);
-
-      const transactions = await getAllTransactions();
-      const syncedTransaction = transactions.find(
-        transaction => transaction.imported_id === 'provider-tx-1',
-      );
-      expect(syncedTransaction).toBeDefined();
-      expect(syncedTransaction.category).toBeNull();
-    } finally {
-      setSyncingMode('disabled');
-    }
-  });
-
-  test('returns ACCOUNT_MISSING error when an account is not in the response', async () => {
-    const presentAccountId = 'sf-account-1';
-    const missingAccountId = 'sf-account-2';
-
-    // Mock SimpleFin response that only returns data for one of two accounts
-    mockSimpleFinTransactions({
-      [presentAccountId]: {
-        transactions: { all: [], booked: [], pending: [] },
-        balances: [],
-        startingBalance: 0,
-      },
-      errors: {},
-    });
-
-    // Insert two accounts linked to SimpleFin
-    const acct1Id = await db.insertAccount({
-      id: 'acct-1',
-      account_id: presentAccountId,
-      name: 'Account 1',
-      account_sync_source: 'simpleFin',
-    });
-    await db.insertPayee({
-      id: 'transfer-' + acct1Id,
-      name: '',
-      transfer_acct: acct1Id,
-    });
-
-    const acct2Id = await db.insertAccount({
-      id: 'acct-2',
-      account_id: missingAccountId,
-      name: 'Account 2',
-      account_sync_source: 'simpleFin',
-    });
-    await db.insertPayee({
-      id: 'transfer-' + acct2Id,
-      name: '',
-      transfer_acct: acct2Id,
-    });
-
-    const results = await simpleFinBatchSync([
-      { id: 'acct-1', account_id: presentAccountId },
-      { id: 'acct-2', account_id: missingAccountId },
-    ]);
-
-    // The present account should succeed (no error_code)
-    const presentResult = results.find(r => r.accountId === 'acct-1');
-    expect(presentResult).toBeDefined();
-    expect(presentResult.res.error_code).toBeUndefined();
-
-    // The missing account should have ACCOUNT_MISSING error
-    const missingResult = results.find(r => r.accountId === 'acct-2');
-    expect(missingResult).toBeDefined();
-    expect(missingResult.res.error_code).toBe('ACCOUNT_MISSING');
-    expect(missingResult.res.error_type).toBe('ACCOUNT_MISSING');
-  });
-
-  test('propagates ACCOUNT_MISSING error from SimpleFin response errors', async () => {
-    const presentAccountId = 'sf-account-1';
-    const missingAccountId = 'sf-account-2';
-
-    // Mock SimpleFin response with error entry for missing account
-    mockSimpleFinTransactions({
-      [presentAccountId]: {
-        transactions: { all: [], booked: [], pending: [] },
-        balances: [],
-        startingBalance: 0,
-      },
-      errors: {
-        [missingAccountId]: [
-          {
-            error_type: 'ACCOUNT_MISSING',
-            error_code: 'ACCOUNT_MISSING',
-            reason: 'Account not found',
-          },
-        ],
-      },
-    });
-
-    const acct1Id = await db.insertAccount({
-      id: 'acct-1',
-      account_id: presentAccountId,
-      name: 'Account 1',
-      account_sync_source: 'simpleFin',
-    });
-    await db.insertPayee({
-      id: 'transfer-' + acct1Id,
-      name: '',
-      transfer_acct: acct1Id,
-    });
-
-    const acct2Id = await db.insertAccount({
-      id: 'acct-2',
-      account_id: missingAccountId,
-      name: 'Account 2',
-      account_sync_source: 'simpleFin',
-    });
-    await db.insertPayee({
-      id: 'transfer-' + acct2Id,
-      name: '',
-      transfer_acct: acct2Id,
-    });
-
-    const results = await simpleFinBatchSync([
-      { id: 'acct-1', account_id: presentAccountId },
-      { id: 'acct-2', account_id: missingAccountId },
-    ]);
-
-    // The missing account should get the ACCOUNT_MISSING error from the errors map
-    const missingResult = results.find(r => r.accountId === 'acct-2');
-    expect(missingResult).toBeDefined();
-    expect(missingResult.res.error_code).toBe('ACCOUNT_MISSING');
-    expect(missingResult.res.error_type).toBe('ACCOUNT_MISSING');
-  });
-
-  test('preserves GOCARDLESS_NOT_CONFIGURED error through bank sync pipeline', async () => {
-    vi.mocked(asyncStorage.getItem).mockResolvedValue('test-token');
-    vi.mocked(asyncStorage.multiGet).mockResolvedValue({
-      'user-id': 'user-1',
-      'user-key': 'key-1',
-    });
-
-    db.runQuery(
-      'INSERT INTO banks (id, bank_id, name, tombstone) VALUES (?, ?, ?, 0)',
-      ['bank-1', 'gc-bank', 'GoCardless Bank'],
-    );
-
-    const acctId = await db.insertAccount({
-      id: 'acct-gc-1',
-      account_id: 'ext-gc-1',
-      name: 'GoCardless Checking',
-      bank: 'bank-1',
-      account_sync_source: 'goCardless',
-    });
-    await db.insertPayee({
-      id: 'transfer-' + acctId,
-      name: '',
-      transfer_acct: acctId,
-    });
-
-    previousGoCardlessTransactionsHandler =
-      handlers['/gocardless/transactions'];
-    handlers['/gocardless/transactions'] = () => ({
-      error_type: 'GOCARDLESS_NOT_CONFIGURED',
-      error_code: 'GOCARDLESS_NOT_CONFIGURED',
-      reason: 'GoCardless credentials are missing',
-    });
-
-    const result = await accountsApp.handlers['accounts-bank-sync']({
-      ids: [acctId],
-    });
-
-    expect(result.errors).toHaveLength(1);
-    expect(result.errors[0]).toMatchObject({
-      type: 'SyncError',
-      accountId: acctId,
-      category: 'GOCARDLESS_NOT_CONFIGURED',
-      code: 'GOCARDLESS_NOT_CONFIGURED',
-    });
-
-    const account = await db.first<db.DbAccount>(
-      'SELECT * FROM accounts WHERE id = ?',
-      [acctId],
-    );
-    expect(account!.bank_sync_status).toBe('not-configured');
-  });
 });

@@ -25,8 +25,8 @@ planning targets, not claims of completed features or assigned agent tasks.
   Banking, Akahu), its provider setup, its automatic sync interval and the
   per-account link/sync-with-provider choices are out of the UI; one
   Connections page replaces Bank Sync. Hand-entered accounts and file import
-  stay as secondary ways in. Provider code on the server and in loot-core is
-  kept, unreachable. An account a budget still has on Actual's sync keeps
+  stay as secondary ways in. The provider code itself was removed from the
+  server, loot-core, the app, the API and the CLI on 2026-12-20 (owner). An account a budget still has on Actual's sync keeps
   "Unlink account", which makes it a plain account. W2.3's "replace Actual's
   own bank sync" is dropped for the same reason.
 

@@ -64,8 +64,8 @@ at most one budget row.
 - `createFinancialStore(db, vault, profileId)` and the Plaid store put the
   profile in every statement; the financial service checks the budget again.
   No query reads by an Item or record id alone.
-- Actual's other bank-sync connectors (SimpleFIN, GoCardless, Pluggy, Akahu,
-  Enable Banking) and `/secret` use the profile middleware, which also runs
+- `/secret` (market data keys, and the stored secrets of Actual's removed
+  bank-sync connectors) uses the profile middleware, which also runs
   the rest of the request inside the profile's scope (`profiles/request-scope.ts`)
   for connector code that reads secrets far below its router. Outside a scope
   `secretsService` refuses: no profile, no secret. `X-Actual-File-Id` no longer
@@ -88,22 +88,16 @@ against the person operating the server.
 
 ## Connector secrets
 
-Each profile has its own secrets for Actual's other bank-sync connectors, in
+Each profile has its own connector secrets (today the market data keys), in
 `profile_secrets`, each sealed with the server key under
-`["profile-secret-v1", profileId, name]` (`profiles/secrets.ts`). So these
-connectors need `PLAID_ENCRYPTION_KEY` like Plaid: without it `/secret`
-answers 503 `secrets-key-missing` and nothing is stored. Any signed-in person
-configures and uses their own; nobody reads or changes another's, admins
-included. Enable Banking's bank callback has no session, so the profile that
-started an authorization is remembered with its state; only that profile can
-poll or complete it, and the callback finishes it with that profile's secrets.
+`["profile-secret-v1", profileId, name]` (`profiles/secrets.ts`). So they need
+`PLAID_ENCRYPTION_KEY` like Plaid: without it `/secret` answers 503
+`secrets-key-missing` and nothing is stored. Any signed-in person configures
+and uses their own; nobody reads or changes another's, admins included.
 Deleting a budget leaves its owner's secrets, which serve their other budgets.
-SimpleFIN and Pluggy status answers `source: 'profile'` when the profile's
-secrets are set. The app offers every provider's setup to anyone signed in,
-saves without a budget, and says the credentials are the person's own; it no
-longer offers "for this budget only" or labels credentials "global" (slice
-2b). An app from before 2b, talking to this server, labels configured SimpleFIN
-or Pluggy credentials "this budget only", which is wrong but harmless.
+The secrets of Actual's removed bank-sync connectors (GoCardless, SimpleFIN,
+Pluggy, Akahu, Enable Banking) were placed the same way and may still be
+stored; nothing reads them.
 
 Migration `1797019200000-profile-secrets` decides once where each old secret
 goes, and nothing decides again later. The user decided that old secrets move
@@ -151,11 +145,9 @@ plaintext `secrets` table, and of `profile_secrets_waiting` once sealed, can
 stay in the database file's free pages until SQLite reuses them or the
 operator runs `VACUUM`.
 
-Saving a new SimpleFIN setup token drops the access key claimed from the old
-one, so the next sync claims the new token. The app no longer clears a
-budget's own SimpleFIN pair after saving shared credentials, since there is
-none. Enable Banking forgets an authorization once its result is collected,
-or 30 seconds after it finishes, and after an hour at most.
+Actual's GoCardless, SimpleFIN, Pluggy, Akahu and Enable Banking connectors
+were removed on 2026-12-20. Their secret names stay so the migration above
+still places old secrets; nothing in the app reads them any more.
 
 ## Creation and deletion
 

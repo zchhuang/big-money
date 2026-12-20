@@ -92,12 +92,12 @@ describe('logRequests', () => {
     const logged = captureLog();
     const server = express()
       .use(logRequests)
-      .get('/simplefin/accounts', (_req, res) => {
+      .get('/cors-proxy/fetch', (_req, res) => {
         res.status(500).send({ status: 'error', reason: 'provider-words' });
       });
-    await request(server).get('/simplefin/accounts');
+    await request(server).get('/cors-proxy/fetch');
     expect(await linesOf(logged)).toEqual([
-      'warn http.request method=GET route=/simplefin/simplefin/accounts status=500',
+      'warn http.request method=GET route=/cors-proxy/cors-proxy/fetch status=500',
     ]);
   });
 });

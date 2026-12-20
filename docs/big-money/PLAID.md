@@ -563,8 +563,8 @@ keeping their query.
   and Akahu providers, and the per-account "Link account" menu item.
   "Unlink account" stays only for an account a budget still has on one of
   those providers (account menu on desktop and phone, and the titlebar
-  warning of a failed update), so it can become a plain account. Their server
-  and loot-core code is kept but unreachable from the UI. The account
+  warning of a failed update), so it can become a plain account. Their code was
+  removed on 2026-12-20. The account
   header's "Refresh" button shows only for accounts mapped from Plaid and
   runs `financial-sync` alone.
 - **Automatic updates:** once an account is mapped, Connections shows the
