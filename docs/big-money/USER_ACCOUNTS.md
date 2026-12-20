@@ -180,7 +180,7 @@ first one.
   create invites;
   a stranger without an invite cannot get a session for `/plaid` or `/financial`.
 - Verification: `src/auth/auth.test.ts` (invites), `src/bank-sync-access.test.ts` (server-cost
-  routes), `src/upgrade-from-actual.test.ts`, and the e2e `accounts-auth.test.ts`.
+  routes; removed with Actual's bank-sync connectors on 2026-12-20), `src/upgrade-from-actual.test.ts`, and the e2e `accounts-auth.test.ts`.
 
 ### 6. Straight into the budget (2026-12-11)
 

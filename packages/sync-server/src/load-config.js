@@ -7,7 +7,6 @@ import convict from 'convict';
 import createDebug from 'debug';
 
 import { applyFileEnv } from './config-file-env';
-import { parseAllowedNetwork } from './util/ssrf';
 
 const require = createRequire(import.meta.url);
 const debug = createDebug('actual:config');
@@ -59,21 +58,6 @@ convict.addFormat({
 
     return val; // Let validate() handle invalid values
   },
-});
-
-convict.addFormat({
-  name: 'ipNetworks',
-  validate(values) {
-    if (!Array.isArray(values)) {
-      throw new Error('Expected an array of IP addresses or CIDR ranges');
-    }
-    values.forEach(parseAllowedNetwork);
-  },
-  coerce: value =>
-    value
-      .split(',')
-      .map(entry => entry.trim())
-      .filter(Boolean),
 });
 
 // Main config schema
@@ -147,12 +131,6 @@ const configSchema = convict({
     format: Array,
     default: ['password', 'header', 'openid'],
     env: 'ACTUAL_ALLOWED_LOGIN_METHODS',
-  },
-  simplefinAllowedNetworks: {
-    doc: 'Private IP addresses or CIDR ranges that may be used as a SimpleFIN server',
-    format: 'ipNetworks',
-    default: [],
-    env: 'ACTUAL_SIMPLEFIN_ALLOWED_NETWORKS',
   },
   trustedProxies: {
     doc: 'List of trusted proxies.',

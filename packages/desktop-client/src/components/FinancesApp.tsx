@@ -43,7 +43,6 @@ import { SuggestedBudgetPage } from './budget/suggest/SuggestedBudgetPage';
 import { BudgetTablePage } from './budget/yearGrid/BudgetTablePage';
 import { CommandBar } from './CommandBar';
 import { ContextMenu } from './ContextMenu';
-import { EnableBankingCallback } from './EnableBankingCallback';
 import { EquityPage } from './equity/EquityPage';
 import { FeatureErrorFallback } from './FeatureErrorFallback';
 import { Find } from './find/Find';
@@ -61,7 +60,7 @@ import { AccountPage } from './portfolio/AccountPage';
 import { HoldingPage } from './portfolio/HoldingPage';
 import { PortfolioPage } from './portfolio/PortfolioPage';
 import { Reports } from './reports';
-import { NarrowAlternate, WideComponent } from './responsive';
+import { NarrowAlternate } from './responsive';
 import { ReviewRedirect } from './review/ReviewRedirect';
 import { useMultiuserEnabled } from './ServerContext';
 import {
@@ -81,23 +80,6 @@ import { Tour } from './tour/Tour';
 import { TourAutoOffer } from './tour/TourAutoOffer';
 import { TourProvider } from './tour/TourProvider';
 import { WealthPage } from './wealth/WealthPage';
-
-function NarrowNotSupported({
-  redirectTo = '/budget',
-  children,
-}: {
-  redirectTo?: string;
-  children: ReactElement;
-}) {
-  const { isNarrowWidth } = useResponsive();
-  const navigate = useNavigate();
-  useEffect(() => {
-    if (isNarrowWidth) {
-      void navigate(redirectTo);
-    }
-  }, [isNarrowWidth, navigate, redirectTo]);
-  return isNarrowWidth ? null : children;
-}
 
 function WideNotSupported({
   children,
@@ -668,20 +650,6 @@ export function FinancesApp() {
                             element={<ExperimentalSettings />}
                           />
                         </Route>
-
-                        <Route
-                          path="/gocardless/link"
-                          element={
-                            <NarrowNotSupported>
-                              <WideComponent name="GoCardlessLink" />
-                            </NarrowNotSupported>
-                          }
-                        />
-
-                        <Route
-                          path="/enablebanking/auth_callback"
-                          element={<EnableBankingCallback />}
-                        />
 
                         <Route element={<AccountsLayout />}>
                           <Route

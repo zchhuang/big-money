@@ -1095,10 +1095,15 @@ owner's decision). Contract: [PLAID.md](PLAID.md) (Connections Screen).
   (GoCardless, SimpleFIN, Pluggy.ai, Enable Banking, Akahu) or per-account
   linking. Refresh, and the automatic update on the `bank-sync-interval`
   pref, run `financial-sync` for Plaid-mapped accounts only.
-- **Hidden at the UI, kept below it.** Actual's provider code in
-  `sync-server` and `loot-core` (`accounts-bank-sync` and the provider
-  handlers) is unchanged and unreachable from the app, so a later removal
-  is a separate, server-side change.
+- **Removed below the UI too (2026-12-20, owner).** The providers' server
+  routers (`/gocardless`, `/simplefin`, `/pluggyai`, `/akahu`,
+  `/enablebanking`), their loot-core handlers (`accounts-bank-sync`,
+  `simplefin-batch-sync`, linking, status, setup), the app's setup modals
+  and callback routes, `api.runBankSync` and `actual server bank-sync` are
+  gone. Kept for stored data: the `SYNC_PROVIDERS` values of
+  `account_sync_source`, the provider `SecretName`s and `CONNECTOR_SECRETS`
+  groups (the profile-secrets migration still moves them), and the
+  `bank_sync_status` messages an old linked account shows.
 - **Budgets linked before.** An account already linked to one of Actual's
   providers is no longer refreshed through it, and its menu keeps "Unlink
   account" (`isOnActualBankSync`, desktop and phone, and the failed-update
