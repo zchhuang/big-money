@@ -33,6 +33,8 @@ procedures in a skill, and product or architecture detail in `docs/big-money/`.
 | Writing or changing tests                            | [.agents/guidelines/testing.md](.agents/guidelines/testing.md)                 |
 | Rules a reviewer enforces, and noise to drop         | [.agents/review/](.agents/review/rules.md)                                     |
 | Plans, delegation briefs, scheduled routines         | [.agents/templates/](.agents/templates/plan.md)                                |
+| Principles, durable lessons, gotchas                 | [brain/principles.md](brain/principles.md), `brain` skill                      |
+| Rigorous or unattended work; subagents and models    | `/deep-mode` skill, [.agents/harness.md](.agents/harness.md)                   |
 | Build, test, lint, or import failures; test commands | `troubleshooting-actual-dev` skill                                             |
 
 ## Big Money Fork Workstreams
@@ -52,7 +54,8 @@ Read the latest and relevant entries in
 [agent-ledger/](docs/big-money/agent-ledger/README.md) first. After changes or a
 review, add one new file there, `YYYY-MM-DD-<slug>.md`, in the README's format,
 in the task commit, with no credentials or personal data. Never edit another
-task's entry or append to the frozen `AGENT_LEDGER.md` archive.
+task's entry or append to the frozen `AGENT_LEDGER.md` archive. Lessons that
+should outlive the task go in `brain/` instead (`reflect` skill).
 
 ## Big Money Design Direction
 
@@ -177,23 +180,20 @@ useful. Review changes against these responsibilities before publishing; see
 
 ## Commits and Pull Requests
 
-Commit messages and PR titles start with `[AI]`. The PR description is the audit
-log: what changed, testing, before/after screenshots, no real data or secrets.
-No GitHub issues; prefix GitHub posts with 🤖. Rules: [PR and Commit
-Rules](.github/agents/pr-and-commit-rules.md), `committing-actual-changes` skill.
+`[AI]` on commits and PR titles; the PR description is the audit log; no GitHub
+issues; 🤖 on GitHub posts. See the PR and commit rules and that skill.
 
 ## Agent Hooks and Skills
 
-- Hook wiring is in `.claude/settings.json`, `.codex/config.toml`, and
-  `.cursor/hooks.json`. Shared scripts live in `scripts/agent-hooks/` and need
-  `jq` on PATH. Hooks format edited files and block the rule violations above;
-  if a hook reports a failed format, run `yarn lint:fix`.
+- Hooks: wired in `.claude/settings.json`, `.codex/config.toml`,
+  `.cursor/hooks.json`; scripts in `scripts/agent-hooks/` need `jq`. They format
+  edits and block the violations above; on a failed format, run `yarn lint:fix`.
 - Skills live in `.agents/skills/`; `.claude/skills/` holds generated symlinks.
   After adding one, run `python3 scripts/agent_files.py sync --harness claude`.
   `python3 scripts/agent_files.py check` validates these files; CI runs both.
-- Typed-only skills (`/review-diff`, `/security-pass`, `/tidy-diff`,
-  `/teach-rule`, …) are started by the user: name the one that fits instead of
-  running it unasked. The session that wrote a change does not review it.
+- Typed-only skills (`/review-diff`, `/tidy-diff`, `/teach-rule`, …) are started
+  by the user: name the one that fits instead of running it unasked, except that
+  `/deep-mode` runs the ones its steps name. The writer of a change doesn't review it.
 - Path-scoped rules live in `.agents/guidelines/`; `sync` renders them into
   `.claude/rules/`. Read every guideline whose `paths` match the files in play.
 - Each package guide is an `AGENTS.md` with a one-line `CLAUDE.md` beside it
