@@ -41,6 +41,10 @@ const READ_KEY_ROUTES: ReadonlySet<string> = new Set([
   'POST /financial/portfolio/overview',
   'POST /financial/portfolio/holdings',
   'GET /plaid/freshness',
+  // Public prices already stored on the server. With a key these ask no
+  // provider and store nothing (market-data/router.ts).
+  'POST /market-data/search',
+  'POST /market-data/history',
 ]);
 
 export function readKeyOpens(method: string, path: string): boolean {

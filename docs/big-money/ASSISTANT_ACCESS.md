@@ -79,10 +79,38 @@ command line asks the same ones: `actual ask net-worth`, `actual ask --help`.
 | `upcoming`         | Bills and income to come, to a day or the next payday        |
 | `price_changes`    | Scheduled payments that cost more or less than before        |
 | `investments`      | Value, gain since bought, holdings                           |
+| `market_history`   | A stock's or fund's stored prices and returns, by ticker     |
+| `market_search`    | Tickers already stored whose ticker or name matches          |
 | `checkup`          | How fresh each account is, and what waits for the person     |
 
 Every answer has its dates, currency, freshness and `leftOut`: what it does not
 count or cannot know. Null is unknown, never zero.
+
+### Market prices
+
+`market_history` reads the daily prices the server keeps
+([MARKET_DATA.md](MARKET_DATA.md#querying)) for one to five tickers: closes by
+day, week or month (monthly by default, the last 120), and the server's
+figures for the days given: the return with and without dividends, the yearly
+rate, the largest fall and the highest and lowest close. Ask in plain words:
+
+- "How has FXAIX done since 2020?" (`tickers: FXAIX, from: 2020-01-01`)
+- "Compare VTI and FXAIX over 5 years" (`tickers: VTI,FXAIX, range: 5y`)
+- "What's the ticker of the Fidelity 500 fund?" (`market_search`)
+
+The same from the command line, with the read key set up as above:
+
+```bash
+node packages/cli/dist/cli.js ask market-history --tickers FXAIX --from 2020-01-01
+node packages/cli/dist/cli.js market history VTI FXAIX --range 5y --summary --format table
+```
+
+Prices are public, so nothing is hidden, but nothing is fetched either: a read
+key reads what is stored. `leftOut` says when a ticker has nothing stored yet,
+which trading days are missing, and that the prices are as stored. Securities
+the person holds are read in full once a Tiingo key is saved and each night;
+any other ticker is stored once someone looks it up in the app, or runs
+`actual market history <TICKER>` with a login.
 
 ### Skills
 
@@ -102,17 +130,18 @@ The server decides, in `READ_KEY_ROUTES`
 (`packages/sync-server/src/read-keys/models.ts`). Every other route answers
 `403 read-only-key`.
 
-| It can                                                          | It cannot                                           |
-| --------------------------------------------------------------- | --------------------------------------------------- |
-| List its person's budgets and download them                     | Open anyone else's                                  |
-| Receive the changes other devices made                          | Send one                                            |
-| Get the salt and test value of an encrypted budget              | Get the encryption password, which the server lacks |
-| Learn which account it belongs to (an ID)                       | Learn the email, the role or the server's settings  |
-| Read all that a budget holds: accounts, payees, notes, balances | Reach bank sign-ins, bank records, AI or backups    |
-| Read the bank accounts' types, and what investments are worth   | Map, refresh or remove a bank account               |
-| Learn each bank connection's name, state and last refresh       | Learn what went wrong with it, or repair it         |
-| See private-company equity's vested value, as an investment     | Open the Equity routes: grants, edits, documents    |
-|                                                                 | Make, list or remove keys, or end anyone's session  |
+| It can                                                          | It cannot                                                             |
+| --------------------------------------------------------------- | --------------------------------------------------------------------- |
+| List its person's budgets and download them                     | Open anyone else's                                                    |
+| Receive the changes other devices made                          | Send one                                                              |
+| Get the salt and test value of an encrypted budget              | Get the encryption password, which the server lacks                   |
+| Learn which account it belongs to (an ID)                       | Learn the email, the role or the server's settings                    |
+| Read all that a budget holds: accounts, payees, notes, balances | Reach bank sign-ins, bank records, AI or backups                      |
+| Read the bank accounts' types, and what investments are worth   | Map, refresh or remove a bank account                                 |
+| Learn each bank connection's name, state and last refresh       | Learn what went wrong with it, or repair it                           |
+| See private-company equity's vested value, as an investment     | Open the Equity routes: grants, edits, documents                      |
+| Read stored market prices and search stored tickers             | Fetch a price, spend the profile's provider allowance or see its keys |
+|                                                                 | Make, list or remove keys, or end anyone's session                    |
 
 ## Rules
 

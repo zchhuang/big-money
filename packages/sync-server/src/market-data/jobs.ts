@@ -1,7 +1,9 @@
 import type { Security } from '#financial/portfolio/models';
-// The nightly refresh (`market-data.refresh`): appends the newest daily bars
-// of every ticker with stored history and of the profile's own holdings,
-// with that profile's key. One schedule per profile with a Tiingo key.
+// The nightly refresh (`market-data.refresh`) appends the newest daily bars
+// of every ticker with stored history, with that profile's key; one schedule
+// per profile with a Tiingo key. The backfill (`market-data.backfill`) reads
+// the whole history of each held security that has none yet, a few at a
+// time, when a key is saved, at startup and each night.
 import { PermanentJobError, RetryableJobError } from '#jobs/index';
 import type { JobDefinition, Jobs } from '#jobs/index';
 import { log } from '#logging/logger';
@@ -11,6 +13,15 @@ import { isMarketDataFailure, parseSymbol } from './models';
 import type { MarketDataService, RefreshResult } from './service';
 
 export const REFRESH_JOB = 'market-data.refresh';
+export const BACKFILL_JOB = 'market-data.backfill';
+const BACKFILL_KEY = 'held';
+/**
+ * Tickers one backfill run reads at most: two requests each, so a run takes
+ * 40 of Tiingo's 50 an hour and leaves the person room to look things up.
+ */
+export const BACKFILL_PER_RUN = 20;
+/** How long a backfill with more to read waits before its next run. */
+export const BACKFILL_PAUSE_MS = 60 * 60_000;
 const REFRESH_SCHEDULE = 'market-data.refresh';
 const REFRESH_KEY = 'nightly';
 // After midnight in New York, when the day's closes have long been published
@@ -45,13 +56,45 @@ export function heldInstruments(securities: Security[]): HeldInstrument[] {
 export type RefreshJobDeps = {
   /** The profile's market data, or null without a server key. */
   open: (profileId: string) => MarketDataService | null;
-  /** What the profile holds; empty without financial records. */
-  held: (profileId: string) => HeldInstrument[];
-  /** Tickers with stored history, and the type stored for a ticker. */
+  /** Tickers with stored history. */
   storedSymbols: () => string[];
-  storedType: (symbol: string) => MarketAssetType | null;
+  /** Queues the profile's backfill of what it holds. */
+  enqueueBackfill: (profileId: string) => void;
   now?: () => number;
 };
+
+export type BackfillJobDeps = {
+  open: (profileId: string) => MarketDataService | null;
+  /** What the profile holds; empty without financial records. */
+  held: (profileId: string) => HeldInstrument[];
+  /** What is stored of a ticker, or null for one never seen. */
+  stored: (symbol: string) => {
+    assetType: MarketAssetType | null;
+    historyStart: string | null;
+    requestedAt: number | null;
+  } | null;
+  now?: () => number;
+};
+
+/**
+ * The held tickers with no stored history, matched by ticker and type (a
+ * ticker stored as another kind of security is someone else's listing under
+ * the same letters, L034), those never asked about first. Pure.
+ */
+export function tickersToBackfill(
+  held: HeldInstrument[],
+  stored: BackfillJobDeps['stored'],
+): string[] {
+  return held
+    .flatMap(item => {
+      const found = stored(item.symbol);
+      if (found?.historyStart) return [];
+      if (found?.assetType && found.assetType !== item.assetType) return [];
+      return [{ symbol: item.symbol, asked: found?.requestedAt ?? -1 }];
+    })
+    .sort((a, b) => a.asked - b.asked || a.symbol.localeCompare(b.symbol))
+    .map(item => item.symbol);
+}
 
 function parseEmpty(raw: unknown): Record<string, never> {
   if (typeof raw !== 'object' || raw === null) {
@@ -80,16 +123,9 @@ export function marketDataRefreshJob(
       // No key (any more): nothing to refresh. Startup removes the schedule.
       if (!service?.hasHistoryProvider) return;
       const started = now();
-      // A held ticker stored as another kind of security is someone else's
-      // listing under the same letters: matched by ticker and type (L034).
-      const held = deps
-        .held(owner.id)
-        .filter(item => {
-          const stored = deps.storedType(item.symbol);
-          return stored === null || stored === item.assetType;
-        })
-        .map(item => item.symbol);
-      const symbols = [...new Set([...deps.storedSymbols(), ...held])].sort();
+      // New holdings are read in full by the backfill, a few at a time.
+      deps.enqueueBackfill(owner.id);
+      const symbols = deps.storedSymbols();
       const outcomes: Record<RefreshResult | 'failed', number> = {
         current: 0,
         updated: 0,
@@ -130,12 +166,88 @@ export function marketDataRefreshJob(
   };
 }
 
+export function marketDataBackfillJob(
+  deps: BackfillJobDeps,
+): JobDefinition<Record<string, never>> {
+  const now = deps.now ?? Date.now;
+  return {
+    type: BACKFILL_JOB,
+    parsePayload: parseEmpty,
+    timeoutMs: 10 * 60_000,
+    // Each run past the first is a pause for the limits; a month of holdings
+    // under Tiingo's 500 tickers fits in fewer.
+    maxAttempts: 40,
+    async run({ owner, signal }) {
+      if (owner.kind !== 'profile') {
+        throw new PermanentJobError({
+          code: 'OWNER_INVALID',
+          action: 'configuration',
+        });
+      }
+      const service = deps.open(owner.id);
+      if (!service?.hasHistoryProvider) return;
+      const started = now();
+      const wanted = tickersToBackfill(deps.held(owner.id), deps.stored);
+      const batch = wanted.slice(0, BACKFILL_PER_RUN);
+      const outcomes: Record<RefreshResult | 'failed', number> = {
+        current: 0,
+        updated: 0,
+        backfilled: 0,
+        failed: 0,
+      };
+      for (const symbol of batch) {
+        signal.throwIfAborted();
+        try {
+          outcomes[await service.refreshHistory(symbol, signal)]++;
+        } catch (error) {
+          if (!isMarketDataFailure(error)) throw error;
+          if (error.code === 'ABORTED') throw error;
+          if (error.code === 'KEY_REFUSED' || error.code === 'NO_KEY') {
+            throw new PermanentJobError({
+              code: 'MARKET_DATA_KEY_REFUSED',
+              action: 'configuration',
+            });
+          }
+          if (error.code === 'LIMIT_REACHED' || error.code === 'RATE_LIMITED') {
+            logRefresh(wanted.length, outcomes, now() - started, 'backfill');
+            throw new RetryableJobError({
+              code: 'MARKET_DATA_LIMIT',
+              retryAfterMs: error.retryAfterMs ?? BACKFILL_PAUSE_MS,
+            });
+          }
+          // Not found or unavailable: asked again after the others.
+          outcomes.failed++;
+        }
+      }
+      logRefresh(wanted.length, outcomes, now() - started, 'backfill');
+      if (wanted.length > batch.length) {
+        // More than one run's share: the rest after a pause, so the hour's
+        // allowance is never spent on it alone.
+        throw new RetryableJobError({
+          code: 'MARKET_DATA_BACKFILL_CONTINUES',
+          retryAfterMs: BACKFILL_PAUSE_MS,
+        });
+      }
+    },
+  };
+}
+
+/** Queues a profile's backfill; joins one already queued or running. */
+export function enqueueMarketDataBackfill(jobs: Jobs, profileId: string) {
+  jobs.enqueue(BACKFILL_JOB, {
+    owner: { kind: 'profile', id: profileId },
+    payload: {},
+    key: BACKFILL_KEY,
+  });
+}
+
 function logRefresh(
   symbols: number,
   outcomes: Record<RefreshResult | 'failed', number>,
   ms: number,
+  kind: 'nightly' | 'backfill' = 'nightly',
 ) {
-  log.info('market.refresh', { symbols, ...outcomes, ms });
+  log.info('market.refresh', { kind, symbols, ...outcomes, ms });
 }
 
 export function scheduleMarketDataRefresh(jobs: Jobs, profileId: string) {
@@ -155,6 +267,23 @@ export function unscheduleMarketDataRefresh(jobs: Jobs, profileId: string) {
 }
 
 /**
+ * A profile's Tiingo key was saved or removed: its nightly refresh starts or
+ * stops, and a saved key starts the backfill of what the profile holds now.
+ */
+export function tiingoKeyChanged(
+  jobs: Jobs,
+  profileId: string,
+  hasKey: boolean,
+) {
+  if (!hasKey) {
+    unscheduleMarketDataRefresh(jobs, profileId);
+    return;
+  }
+  scheduleMarketDataRefresh(jobs, profileId);
+  enqueueMarketDataBackfill(jobs, profileId);
+}
+
+/**
  * At every start: a schedule for each profile with a Tiingo key, and none
  * for any other. Idempotent.
  */
@@ -168,5 +297,10 @@ export function reconcileMarketDataRefreshes(
       unscheduleMarketDataRefresh(jobs, owner.id);
     }
   }
-  for (const profileId of wanted) scheduleMarketDataRefresh(jobs, profileId);
+  for (const profileId of wanted) {
+    scheduleMarketDataRefresh(jobs, profileId);
+    // Holdings with no history yet are read now, not at 01:30. A backfill
+    // with nothing to read asks no provider.
+    enqueueMarketDataBackfill(jobs, profileId);
+  }
 }

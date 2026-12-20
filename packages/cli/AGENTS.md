@@ -36,6 +36,14 @@ changing it.
 anything that only reads: with a login, even `accounts list` can post a
 scheduled payment that is due.
 
+## Big Money: market prices
+
+`src/commands/market.ts` is `actual market history` and `actual market search`
+([MARKET_DATA.md](../../docs/big-money/MARKET_DATA.md#querying)). They open no
+budget (`skipBudget`) and call loot-core's `market-data-*` handlers; the server
+works out the figures. Prices print as exact decimals; notes about missing days
+go to standard error.
+
 ## Big Money: questions for an assistant
 
 `actual ask` and `actual mcp` answer the questions in loot-core's `shared/ask/`

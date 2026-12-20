@@ -63,7 +63,7 @@ afterEach(() => db.close());
 describe('market-data history', () => {
   it('backfills the whole history once, then answers from storage', async () => {
     const service = setUp();
-    const first = await service.history('FIXA', 'max');
+    const first = await service.history({ symbol: 'FIXA', range: 'max' });
     expect(first.bars.map(bar => [bar.day, bar.close])).toEqual([
       ['2026-12-14', usd('100')],
       ['2026-12-15', usd('101.5')],
@@ -85,7 +85,7 @@ describe('market-data history', () => {
 
     // A later read the same evening, by another service over the same
     // storage, asks nothing.
-    const again = await setUp().history('FIXA', '1m');
+    const again = await setUp().history({ symbol: 'FIXA', range: '1m' });
     expect(again.bars).toHaveLength(3);
     expect(tiingo.calls).toHaveLength(2);
     // Stored exactly, as decimal text.
@@ -98,15 +98,15 @@ describe('market-data history', () => {
 
   it('asks only for the days after the last stored one', async () => {
     const service = setUp();
-    await service.history('FIXA', 'max');
+    await service.history({ symbol: 'FIXA', range: 'max' });
     tiingo.addBars('FIXA', [fixtureBar('2026-12-17', '103')]);
     time = THURSDAY_MIDDAY;
     // Thursday's close is not published at noon: nothing to ask.
-    await service.history('FIXA', 'max');
+    await service.history({ symbol: 'FIXA', range: 'max' });
     expect(tiingo.calls).toHaveLength(2);
 
     time = THURSDAY_EVENING;
-    const history = await service.history('FIXA', 'max');
+    const history = await service.history({ symbol: 'FIXA', range: 'max' });
     expect(tiingo.calls.slice(2)).toEqual([
       { call: 'daily', symbol: 'FIXA', from: '2026-12-17', to: '2026-12-17' },
     ]);
@@ -121,7 +121,7 @@ describe('market-data history', () => {
 
   it('reads the whole history again after a split, whose adjusted closes all change', async () => {
     const service = setUp();
-    await service.history('FIXA', 'max');
+    await service.history({ symbol: 'FIXA', range: 'max' });
     tiingo.replaceBars('FIXA', [
       fixtureBar('2026-12-14', '50'),
       fixtureBar('2026-12-15', '50.75'),
@@ -129,7 +129,7 @@ describe('market-data history', () => {
       fixtureBar('2026-12-17', '51.5', true),
     ]);
     time = THURSDAY_EVENING;
-    const history = await service.history('FIXA', 'max');
+    const history = await service.history({ symbol: 'FIXA', range: 'max' });
     expect(tiingo.calls.slice(2)).toEqual([
       { call: 'daily', symbol: 'FIXA', from: '2026-12-17', to: '2026-12-17' },
       { call: 'daily', symbol: 'FIXA', from: '2026-12-14', to: '2026-12-17' },
@@ -145,8 +145,8 @@ describe('market-data history', () => {
   it('asks the provider once for requests that arrive together', async () => {
     const service = setUp();
     const [a, b] = await Promise.all([
-      service.history('FIXA', 'max'),
-      service.history('FIXA', '1m'),
+      service.history({ symbol: 'FIXA', range: 'max' }),
+      service.history({ symbol: 'FIXA', range: '1m' }),
     ]);
     expect(a.bars).toHaveLength(3);
     expect(b.bars).toHaveLength(3);
@@ -155,7 +155,9 @@ describe('market-data history', () => {
 
   it('never asks Alpha Vantage for history', async () => {
     const service = setUp({ withTiingo: false, withAlpha: true });
-    await expect(service.history('FIXA', 'max')).rejects.toMatchObject({
+    await expect(
+      service.history({ symbol: 'FIXA', range: 'max' }),
+    ).rejects.toMatchObject({
       code: 'NO_KEY',
     });
     expect(alpha.calls).toEqual([]);
@@ -163,12 +165,12 @@ describe('market-data history', () => {
 
   it('on a 429 waits as long as Tiingo said, serving what is stored as stale', async () => {
     const service = setUp();
-    await service.history('FIXA', 'max');
+    await service.history({ symbol: 'FIXA', range: 'max' });
     time = THURSDAY_EVENING;
     tiingo.failWith(
       new MarketDataFailure('RATE_LIMITED', { retryAfterMs: 30 * 60_000 }),
     );
-    const stale = await service.history('FIXA', 'max');
+    const stale = await service.history({ symbol: 'FIXA', range: 'max' });
     expect(stale).toMatchObject({ stale: true, through: '2026-12-16' });
     expect(stale.bars).toHaveLength(3);
     const asked = tiingo.calls.length;
@@ -182,7 +184,7 @@ describe('market-data history', () => {
     expect(tiingo.calls.length).toBe(asked);
 
     time += 30 * 60_000;
-    await service.history('FIXA', 'max');
+    await service.history({ symbol: 'FIXA', range: 'max' });
     expect(tiingo.calls.length).toBe(asked + 1);
   });
 
@@ -191,10 +193,87 @@ describe('market-data history', () => {
     tiingo.failWith(
       new MarketDataFailure('RATE_LIMITED', { retryAfterMs: 1000 }),
     );
-    await expect(service.history('FIXA', 'max')).rejects.toMatchObject({
+    await expect(
+      service.history({ symbol: 'FIXA', range: 'max' }),
+    ).rejects.toMatchObject({
       code: 'RATE_LIMITED',
       retryAfterMs: 1000,
     });
+  });
+});
+
+describe('market-data history queries', () => {
+  beforeEach(() => {
+    tiingo.addHistory('FIXQ', [
+      fixtureBar('2026-11-30', '100'),
+      fixtureBar('2026-12-01', '110'),
+      fixtureBar('2026-12-02', '99'),
+      fixtureBar('2026-12-04', '105'),
+      fixtureBar('2026-12-07', '120'),
+      fixtureBar('2026-12-08', '90'),
+    ]);
+  });
+
+  it('reads days asked for as weeks, with the missing ones and the figures', async () => {
+    const service = setUp();
+    const weekly = await service.history({
+      symbol: 'FIXQ',
+      from: '2026-12-01',
+      to: '2026-12-07',
+      interval: 'weekly',
+    });
+    expect(weekly).toMatchObject({
+      range: null,
+      from: '2026-12-01',
+      to: '2026-12-07',
+      interval: 'weekly',
+      through: '2026-12-08',
+      historyStart: '2026-11-30',
+      storedOnly: false,
+      missingDays: ['2026-12-03'],
+      missingDayCount: 1,
+    });
+    expect(weekly.bars.map(({ day, close }) => [day, close])).toEqual([
+      ['2026-12-04', usd('105')],
+      ['2026-12-07', usd('120')],
+    ]);
+    // 120 / 110 - 1 = 9.0909…%; the largest fall is 110 to 99.
+    expect(weekly.summary).toMatchObject({
+      days: 4,
+      totalReturnPct: 9.09,
+      maxDrawdown: { pct: -10, peak: '2026-12-01', trough: '2026-12-02' },
+    });
+  });
+
+  it('reads only what is stored when told not to refresh, asking no provider', async () => {
+    const service = setUp();
+    await expect(
+      service.history({ symbol: 'FIXQ', refresh: false }),
+    ).rejects.toMatchObject({ code: 'NOT_STORED' });
+    expect(tiingo.calls).toEqual([]);
+
+    await service.history({ symbol: 'FIXQ', range: 'max' });
+    const asked = tiingo.calls.length;
+    // A day later a refresh would ask for the new days; a stored read not.
+    time = THURSDAY_EVENING;
+    const stored = await service.history({
+      symbol: 'FIXQ',
+      range: 'max',
+      interval: 'monthly',
+      refresh: false,
+    });
+    expect(tiingo.calls).toHaveLength(asked);
+    expect(stored).toMatchObject({
+      storedOnly: true,
+      stale: false,
+      range: 'max',
+      from: '2026-11-30',
+      to: '2026-12-08',
+    });
+    expect(stored.bars.map(({ day }) => day)).toEqual([
+      '2026-11-30',
+      '2026-12-08',
+    ]);
   });
 });
 
@@ -208,7 +287,7 @@ describe('market-data limits', () => {
         },
       },
     });
-    await service.history('FIXA', 'max'); // describe + daily: both requests
+    await service.history({ symbol: 'FIXA', range: 'max' }); // describe + daily: both requests
     const refused = await service.search('FIX').catch((e: unknown) => e);
     expect(refused).toMatchObject({ code: 'LIMIT_REACHED', retryable: true });
     expect((refused as MarketDataFailure).retryAfterMs).toBe(30 * 60_000);
@@ -222,8 +301,10 @@ describe('market-data limits', () => {
         tiingo: { buckets: [], symbolsPerMonth: 1 },
       },
     });
-    await service.history('FIXA', 'max');
-    await expect(service.history('FIXB', 'max')).rejects.toMatchObject({
+    await service.history({ symbol: 'FIXA', range: 'max' });
+    await expect(
+      service.history({ symbol: 'FIXB', range: 'max' }),
+    ).rejects.toMatchObject({
       code: 'LIMIT_REACHED',
     });
     expect(tiingo.calls.some(c => 'symbol' in c && c.symbol === 'FIXB')).toBe(

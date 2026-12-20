@@ -4,6 +4,12 @@ import { openBudget } from './budget';
 import type { AskBudget } from './budget';
 import { checkup } from './checkup';
 import { investments } from './investments';
+import {
+  MARKET_INTERVALS,
+  MARKET_RANGES,
+  marketHistory,
+  marketSearch,
+} from './market';
 import { askError } from './models';
 import type { Answer, Answered, AskPrivacy, AskSend } from './models';
 import { budgetMonth } from './months';
@@ -18,6 +24,8 @@ import { netWorth, netWorthChange } from './wealth';
 
 type Parameter = {
   description: string;
+  /** The question cannot be answered without it. */
+  required?: true;
 } & (
   | { type: 'string'; pattern?: string; enum?: readonly string[] }
   | { type: 'boolean' }
@@ -169,6 +177,46 @@ export const QUESTIONS: readonly Question[] = [
     answer: investments,
   },
   {
+    name: 'market_history',
+    title: 'Stock and fund prices',
+    description:
+      'Daily prices of any US stock, ETF or mutual fund already kept on the server, by ticker: closes over a period, the return (with and without dividends), the yearly rate, the largest fall and the highest and lowest close. Give several tickers to compare them over the same days, such as "VTI,FXAIX". Public prices, not the person\'s holdings.',
+    parameters: {
+      tickers: {
+        type: 'string',
+        pattern:
+          '^ *[A-Za-z0-9^][A-Za-z0-9.^-]{0,11}( *, *[A-Za-z0-9^][A-Za-z0-9.^-]{0,11}){0,4} *$',
+        description:
+          'One to five tickers, comma-separated, such as FXAIX or VTI,FXAIX',
+        required: true,
+      },
+      from: day('First day. Instead of "range"'),
+      to: day('Last day. Default: the last stored day'),
+      range: {
+        type: 'string',
+        enum: MARKET_RANGES,
+        description:
+          'How far back from the last stored day, without "from". Default: 5y',
+      },
+      interval: {
+        type: 'string',
+        enum: MARKET_INTERVALS,
+        description: 'Closes listed by day, week or month. Default: monthly',
+      },
+    },
+    answer: marketHistory,
+  },
+  {
+    name: 'market_search',
+    title: 'Find a ticker',
+    description:
+      'Stocks, ETFs and mutual funds kept on the server whose ticker or name matches, such as "Fidelity 500" or "VTI". For the ticker to give "market_history".',
+    parameters: {
+      query: { ...name('A ticker or words of the name'), required: true },
+    },
+    answer: marketSearch,
+  },
+  {
     name: 'checkup',
     title: 'What needs attention',
     description:
@@ -184,6 +232,11 @@ export function questionsFor({ rows }: Pick<AskPrivacy, 'rows'>) {
 }
 
 function checkArguments({ parameters }: Question, args: object) {
+  for (const [key, rule] of Object.entries(parameters)) {
+    if (rule.required && !Object.hasOwn(args, key)) {
+      throw askError(`"${key}" is needed. ${rule.description}.`);
+    }
+  }
   for (const [key, value] of Object.entries(args)) {
     const rule = Object.hasOwn(parameters, key) ? parameters[key] : undefined;
     if (!rule) throw askError('There is no such option for this question.');

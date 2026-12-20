@@ -35,6 +35,8 @@ function addQuestion(parent: Command, program: Command, question: Question) {
       command.option(`--${flagOf(key)}`, about);
     } else if (rule.type === 'integer') {
       command.option(`--${flagOf(key)} <number>`, about, Number);
+    } else if (rule.required) {
+      command.requiredOption(`--${flagOf(key)} <value>`, about);
     } else {
       command.option(`--${flagOf(key)} <value>`, about);
     }

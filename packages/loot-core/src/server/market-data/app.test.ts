@@ -38,10 +38,18 @@ describe('market-data handlers', () => {
     await app.handlers['market-data-search']({ query: 'index fund' });
     await app.handlers['market-data-quotes']({ symbols: ['FIXT'] });
     await app.handlers['market-data-history']({ symbol: 'FIXT', range: '1y' });
+    const query = {
+      symbol: 'FIXT',
+      from: '2020-01-02',
+      interval: 'monthly',
+      refresh: false,
+    } as const;
+    await app.handlers['market-data-history'](query);
     expect(post.mock.calls).toEqual([
       [url('/search'), { query: 'index fund' }, headers],
       [url('/quote'), { symbols: ['FIXT'] }, headers],
       [url('/history'), { symbol: 'FIXT', range: '1y' }, headers],
+      [url('/history'), query, headers],
     ]);
   });
 

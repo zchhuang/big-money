@@ -2060,7 +2060,8 @@ page and watchlists follow. Migration `1798700000000-market-data`. Contract:
   for as long as the provider said. The monthly count is seeded at start from
   the tickers the server asked about this month.
 - **Nightly job** `market-data.refresh` (L007), one schedule per profile with a
-  Tiingo key, at 01:30 New York time.
+  Tiingo key, at 01:30 New York time. Holdings with no history moved to the
+  `market-data.backfill` job (L066).
 
 Rejected:
 
@@ -2072,3 +2073,41 @@ Rejected:
   data vendor's would be mixed with no way to tell them apart.
 - Alpha Vantage history: 25 requests a day cannot backfill and keep up many
   tickers, and two sources of bars would need reconciling.
+
+### L066 — Stored price history is queried from storage, also by read-only keys
+
+**Status:** implemented on `claude/market-history-query` (2026-12-20, W5.8).
+Contract: [MARKET_DATA.md](MARKET_DATA.md#querying),
+[ASSISTANT_ACCESS.md](ASSISTANT_ACCESS.md#market-prices).
+
+- **Decision (owner asked, 2026-12-20):** daily history should be easy to query
+  once a Tiingo key is saved. One route answers both the chart and a query:
+  `POST /market-data/history` grew `from`, `to`, `interval` (daily, weekly,
+  monthly) and `refresh`, and answers with the missing trading days and
+  figures worked out from the stored daily bars. No parallel route.
+- **Figures live in the server's pure `market-data/query.ts`:** resampling,
+  missing days (standing holidays plus one-off closings since 1994) and the
+  summary. Prices stay exact; only percents are numbers, rounded to two
+  places. Callers (CLI, `shared/ask/market.ts`) show them, never redo them.
+- **Read-only keys read market data without fetching** (extends L051).
+  `POST /market-data/search` and `/history` are in `READ_KEY_ROUTES`; with a
+  key the router never asks a provider (`res.locals.read_only`), so the call
+  changes nothing and spends none of the profile's allowance. Search then looks
+  only through stored tickers. Settings and quotes stay shut to keys: a quote
+  stores what it fetches. A profile still needs a saved key to read, as L065
+  says a profile without one gets nothing.
+- **Backfill of holdings is its own job,** `market-data.backfill`, keyed per
+  profile so enqueues coalesce. It is queued when a Tiingo key is saved, at
+  every start and each night by the refresh. At most 20 tickers a run (40 of
+  Tiingo's 50 requests an hour), then a retry an hour later with the rest,
+  so the person always has room to look things up. A limit makes it wait as
+  long as the limit says. The refresh now covers stored tickers only.
+
+Rejected:
+
+- Letting a read key fetch a missing ticker: a read key changes nothing (L051),
+  and it would spend the profile's free allowance from outside the app.
+- Field selection on the route: every bar carries all six fields; the CLI
+  picks columns. A partial bar type would split the chart's contract.
+- One request for several tickers: callers ask once per ticker, so the answer
+  keeps one shape.

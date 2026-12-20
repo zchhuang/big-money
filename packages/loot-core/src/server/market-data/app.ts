@@ -10,7 +10,7 @@ import type {
   MarketDataSettings,
   MarketDataSettingsChange,
   MarketHistory,
-  MarketHistoryRange,
+  MarketHistoryQuery,
   MarketQuotes,
   MarketSearchResult,
 } from '#types/models';
@@ -63,16 +63,15 @@ async function getMarketQuotes({ symbols }: { symbols: string[] }) {
   );
 }
 
-/** A ticker's daily closes over a range, kept on the server. */
-async function getMarketHistory({
-  symbol,
-  range,
-}: {
-  symbol: string;
-  range: MarketHistoryRange;
-}) {
+/**
+ * A ticker's daily bars kept on the server, over a range or between two days,
+ * as days, weeks or months, with its missing days and figures. The server
+ * brings it up to date first (the first time: its whole history), unless
+ * `refresh` is false or the session is a read-only key.
+ */
+async function getMarketHistory(query: MarketHistoryQuery) {
   return call<MarketHistory>((url, headers) =>
-    post(`${url}/history`, { symbol, range }, headers),
+    post(`${url}/history`, query, headers),
   );
 }
 

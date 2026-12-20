@@ -111,20 +111,21 @@ Example `.actualrc.json`:
 
 ## Commands
 
-| Command           | Description                    |
-| ----------------- | ------------------------------ |
-| `accounts`        | Manage accounts                |
-| `budgets`         | Manage budgets and allocations |
-| `categories`      | Manage categories              |
-| `category-groups` | Manage category groups         |
-| `transactions`    | Manage transactions            |
-| `payees`          | Manage payees                  |
-| `tags`            | Manage tags                    |
-| `rules`           | Manage transaction rules       |
-| `schedules`       | Manage scheduled transactions  |
-| `query`           | Run an ActualQL query          |
-| `server`          | Server utilities and lookups   |
-| `sync`            | Refresh or inspect local cache |
+| Command           | Description                              |
+| ----------------- | ---------------------------------------- |
+| `accounts`        | Manage accounts                          |
+| `budgets`         | Manage budgets and allocations           |
+| `categories`      | Manage categories                        |
+| `category-groups` | Manage category groups                   |
+| `transactions`    | Manage transactions                      |
+| `payees`          | Manage payees                            |
+| `tags`            | Manage tags                              |
+| `rules`           | Manage transaction rules                 |
+| `schedules`       | Manage scheduled transactions            |
+| `query`           | Run an ActualQL query                    |
+| `server`          | Server utilities and lookups             |
+| `sync`            | Refresh or inspect local cache           |
+| `market`          | Stock and fund prices (no budget needed) |
 
 Run `actual <command> --help` for subcommands and options.
 
@@ -151,7 +152,16 @@ actual budgets set-amount --month 2026-03 --category <id> --amount 50000
 # Run an ActualQL query
 actual query run --table transactions \
   --select "date,amount,payee" --filter '{"amount":{"$lt":0}}' --limit 10
+
+# Monthly closes of a fund since 2020 (prices are exact decimals, not cents)
+actual market history FXAIX --from 2020-01-01 --interval monthly --format csv
+
+# Compare two tickers over five years: returns, largest fall, extremes
+actual market history VTI FXAIX --range 5y --summary --format table
 ```
+
+`market` works with a read-only key, which reads only the prices the server
+has stored; see `docs/big-money/MARKET_DATA.md`.
 
 ### Amount Convention
 

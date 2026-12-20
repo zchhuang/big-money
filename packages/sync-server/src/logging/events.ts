@@ -107,6 +107,7 @@ const JOB_TYPES = [
   'backups.run',
   'connectors.refresh',
   'market-data.refresh',
+  'market-data.backfill',
   'plaid.activity-backfill',
   'plaid.link-finish',
 ] as const;
@@ -333,6 +334,7 @@ export const EVENTS = {
   },
   /** One nightly refresh of daily prices, by what became of each ticker. */
   'market.refresh': {
+    kind: oneOf('nightly', 'backfill'),
     symbols: count,
     current: count,
     updated: count,

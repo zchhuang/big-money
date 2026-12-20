@@ -19,6 +19,8 @@ export type StoredInstrument = MarketInstrument & {
   historyStart: string | null;
   barsThrough: string | null;
   historyCheckedAt: number | null;
+  /** When a provider was last asked about it, or null if never. */
+  requestedAt: number | null;
 };
 
 type InstrumentRow = {
@@ -30,6 +32,7 @@ type InstrumentRow = {
   history_start: string | null;
   bars_through: string | null;
   history_checked_at: number | null;
+  requested_at: number | null;
 };
 type QuoteRow = {
   symbol: string;
@@ -83,6 +86,7 @@ function toInstrument(row: InstrumentRow): StoredInstrument {
     historyStart: row.history_start,
     barsThrough: row.bars_through,
     historyCheckedAt: row.history_checked_at,
+    requestedAt: row.requested_at,
   };
 }
 
@@ -265,15 +269,45 @@ export function createMarketDataRepository(db: Database.Database) {
       })();
     },
 
-    bars(symbol: string, from: string | null): MarketBar[] {
+    /** Stored days from `from` to `to`, inclusive; null for no bound. */
+    bars(
+      symbol: string,
+      from: string | null,
+      to: string | null = null,
+    ): MarketBar[] {
       return db
-        .prepare<[string, string], BarRow>(
+        .prepare<[string, string, string], BarRow>(
           `SELECT day, currency, open, high, low, close, adj_close, volume
-           FROM market_daily_bars WHERE symbol = ? AND source = 'tiingo' AND day >= ?
+           FROM market_daily_bars WHERE symbol = ? AND source = 'tiingo' AND day >= ? AND day <= ?
            ORDER BY day`,
         )
-        .all(symbol, from ?? '')
+        .all(symbol, from ?? '', to ?? '9999-12-31')
         .map(toBar);
+    },
+
+    /**
+     * Stored tickers whose ticker starts with, or name holds, the words:
+     * the exact ticker first, then those with history. Asks no provider.
+     */
+    searchStored(query: string, limit = 20): MarketInstrument[] {
+      const words = query.trim().replace(/[\\%_]/g, '\\$&');
+      return db
+        .prepare<[string, string, string, number], InstrumentRow>(
+          `SELECT * FROM market_instruments
+           WHERE symbol LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\'
+           ORDER BY symbol = ? DESC, history_start IS NULL, symbol LIMIT ?`,
+        )
+        .all(
+          `${words.toUpperCase()}%`,
+          `%${words}%`,
+          query.trim().toUpperCase(),
+          limit,
+        )
+        .map(row => {
+          const { symbol, name, assetType, exchange, isActive } =
+            toInstrument(row);
+          return { symbol, name, assetType, exchange, isActive };
+        });
     },
 
     latestBar(symbol: string): MarketBar | null {

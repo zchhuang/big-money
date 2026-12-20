@@ -23,7 +23,8 @@ export type MarketInstrument = {
 
 export type MarketSearchResult = {
   instruments: MarketInstrument[];
-  source: Exclude<MarketSource, 'close'>;
+  /** `stored`: only tickers already kept on the server; no provider asked. */
+  source: Exclude<MarketSource, 'close'> | 'stored';
 };
 
 export type MarketQuote = {
@@ -62,14 +63,79 @@ export type MarketBar = {
   volume: number | null;
 };
 
+/** Each trading day, or the last trading day of each week or month. */
+export type MarketInterval = 'daily' | 'weekly' | 'monthly';
+
+/** What to read of one ticker's stored history. */
+export type MarketHistoryQuery = {
+  symbol: string;
+  /** Ending on the last stored day. Default `1y`; ignored with `from`. */
+  range?: MarketHistoryRange;
+  /** First and last days (YYYY-MM-DD), inclusive. */
+  from?: string;
+  to?: string;
+  /** Default `daily`. */
+  interval?: MarketInterval;
+  /**
+   * False reads only what is stored and asks no provider. A read-only key
+   * never asks one, whatever it sends. Default true.
+   */
+  refresh?: boolean;
+};
+
+/** A day and its closes, for the figures of a history. */
+export type MarketClose = {
+  day: string;
+  close: PortfolioPrice;
+  adjClose: PortfolioPrice;
+};
+
+/**
+ * Figures worked out from the stored daily bars of the days asked for, never
+ * from the provider. Prices are exact; percents are rounded to two places.
+ */
+export type MarketHistorySummary = {
+  first: MarketClose;
+  last: MarketClose;
+  /** Trading days with a stored bar. */
+  days: number;
+  /** Change of the close, in percent: dividends left out. */
+  priceReturnPct: number;
+  /** Change of the adjusted close, in percent: dividends reinvested. */
+  totalReturnPct: number;
+  /** The total return as a yearly rate; null under a year. */
+  annualizedReturnPct: number | null;
+  /** The largest fall of the adjusted close from an earlier high. */
+  maxDrawdown: { pct: number; peak: string; trough: string } | null;
+  highestClose: { day: string; close: PortfolioPrice };
+  lowestClose: { day: string; close: PortfolioPrice };
+};
+
 export type MarketHistory = {
   instrument: MarketInstrument;
-  range: MarketHistoryRange;
+  /** The range asked for, or null when days were. */
+  range: MarketHistoryRange | null;
+  /** The days covered, or null when nothing is stored. */
+  from: string | null;
+  to: string | null;
+  interval: MarketInterval;
+  /** Oldest first. A week's or month's bar is dated its last trading day. */
   bars: MarketBar[];
   /** The last day stored, or null with no bars. */
   through: string | null;
+  /** The provider's first day for the ticker, or null if never read. */
+  historyStart: string | null;
   /** True when the provider could not be asked and stored bars were sent. */
   stale: boolean;
+  /** True when no provider was asked: a read-only key, or `refresh: false`. */
+  storedOnly: boolean;
+  /**
+   * Trading days between `from` and `to` with no stored bar, oldest first,
+   * at most 100. Days after `through` are not counted here.
+   */
+  missingDays: string[];
+  missingDayCount: number;
+  summary: MarketHistorySummary | null;
 };
 
 /** Which keys the profile has saved. The keys themselves never come back. */
