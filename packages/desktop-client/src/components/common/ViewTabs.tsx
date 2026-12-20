@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import type { CSSProperties } from 'react';
-import { NavLink, useLocation } from 'react-router';
+import { Link, useLocation } from 'react-router';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { theme } from '@actual-app/components/theme';
@@ -25,7 +25,8 @@ const tabClass = css({
 type ViewTabsProps = {
   /** Names the set, for assistive technology. */
   label: string;
-  tabs: ReadonlyArray<{ to: string; label: string }>;
+  /** `also`: other addresses that are this view, shown as it. */
+  tabs: ReadonlyArray<{ to: string; label: string; also?: readonly string[] }>;
   style?: CSSProperties;
 };
 
@@ -35,7 +36,12 @@ export function ViewTabs({ label, tabs, style }: ViewTabsProps) {
   const { pathname } = useLocation();
   // The first tab is the page's own address, where links to it point.
   const page = tabs[0].to;
-  useEffect(() => rememberView(page, pathname), [page, pathname]);
+  const current = tabs.find(
+    tab => tab.to === pathname || tab.also?.includes(pathname),
+  );
+  // Back to the view, not to the other address it was reached at.
+  const view = current?.to ?? pathname;
+  useEffect(() => rememberView(page, view), [page, view]);
   return (
     <nav
       aria-label={label}
@@ -52,15 +58,15 @@ export function ViewTabs({ label, tabs, style }: ViewTabsProps) {
       }}
     >
       {tabs.map(tab => (
-        <NavLink
+        <Link
           key={tab.to}
           to={tab.to}
-          end
+          aria-current={tab === current ? 'page' : undefined}
           className={tabClass}
           style={{ minHeight: isNarrowWidth ? 44 : undefined }}
         >
           {tab.label}
-        </NavLink>
+        </Link>
       ))}
     </nav>
   );

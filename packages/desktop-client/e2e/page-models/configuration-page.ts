@@ -81,8 +81,8 @@ export class ConfigurationPage {
 
 /**
  * A budget opens on Wealth, on both widths. Waits for it, then goes to
- * Budget through the top bar or the phone's tabs, and on to its table, where
- * most tests start.
+ * Budget through the top bar or the phone's tabs, and on to its classic
+ * table, where most tests start.
  */
 export async function goFromHomeToBudget(page: Page) {
   await page.waitForURL('**/wealth', { timeout: 60_000 });
@@ -91,6 +91,9 @@ export async function goFromHomeToBudget(page: Page) {
     .getByRole('link', { name: 'Budget', exact: true })
     .click();
   await page.getByRole('link', { name: 'Table', exact: true }).click();
+  await page.getByRole('link', { name: 'classic table' }).click();
+  // The link sits where the classic table has figures: no hover on them.
+  await page.mouse.move(0, 0);
   const budgetPage = new BudgetPage(page);
   await budgetPage.waitFor({ timeout: 60_000 });
   return budgetPage;

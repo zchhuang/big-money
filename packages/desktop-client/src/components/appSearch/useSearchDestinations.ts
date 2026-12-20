@@ -122,9 +122,20 @@ export function useSearchDestinations(): SearchDestinations {
       id: 'budget-table',
       name: t('Budget table'),
       keywords: words(
-        t('to budget, budgeted, envelopes, category balances, month'),
+        t(
+          'to budget, budgeted, by category, year, history, over budget, usual, trend, rising, unused',
+        ),
       ),
       path: '/budget/table',
+      Icon: details.budget.Icon,
+    },
+    {
+      id: 'budget-classic',
+      name: t('Classic budget table'),
+      keywords: words(
+        t('envelopes, category balances, notes, goals, templates, month'),
+      ),
+      path: '/budget/classic',
       Icon: details.budget.Icon,
     },
     {

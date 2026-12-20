@@ -25,7 +25,11 @@ export function BudgetTabs() {
         label={t('Budget views')}
         tabs={[
           { to: '/budget', label: t('Over time') },
-          { to: '/budget/table', label: t('Table') },
+          {
+            to: '/budget/table',
+            label: t('Table'),
+            also: ['/budget/classic'],
+          },
         ]}
         style={{ flex: 1, borderBottom: 'none' }}
       />

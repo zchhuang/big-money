@@ -4,15 +4,8 @@ import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import * as monthUtils from '@actual-app/core/shared/months';
-import { leaveOutOfMonths } from '@actual-app/core/shared/one-offs';
 
-import {
-  useOutsideMonth,
-  useOutsideMonthPrefs,
-} from '#components/budget/one-offs/useOutsideMonth';
 import { Link } from '#components/common/Link';
-import { useCategories } from '#hooks/useCategories';
-import { useNavigate } from '#hooks/useNavigate';
 import { SheetNameProvider } from '#hooks/useSheetName';
 
 import { MonthActions } from './MonthActions';
@@ -21,6 +14,8 @@ import { OverallChart } from './OverallChart';
 import { OverTimeHeader } from './OverTimeHeader';
 import type { OverTimeState } from './useBudgetOverTime';
 import { useMonthBills } from './useMonthBills';
+import { useMonthSpending } from './useMonthSpending';
+import { useShowActivity } from './useShowActivity';
 import { WhereItWent } from './WhereItWent';
 
 type OverTimeContentProps = Extract<OverTimeState, { kind: 'ready' }> & {
@@ -39,50 +34,12 @@ export function OverTimeContent({
   onBudgetAction,
 }: OverTimeContentProps) {
   const { isNarrowWidth, atLeastMediumWidth } = useResponsive();
-  const navigate = useNavigate();
   const today = monthUtils.currentDay();
   const bills = useMonthBills(month, today);
-  // What is kept outside the month (L064) is not spending: the header, the
-  // line, the months and Cover leave it out. "Where it went" shows it as a
-  // row of its own, so it has the budget as it is.
-  const prefs = useOutsideMonthPrefs();
-  const outside = useOutsideMonth(
-    monthUtils.firstDayOfMonth(budget.months[0].month),
-    monthUtils.lastDayOfMonth(budget.months.at(-1)!.month),
-  );
-  const { data: categories } = useCategories();
-  const spending = leaveOutOfMonths(
-    budget,
-    outside.kind === 'ready'
-      ? outside.outside
-      : { groups: prefs.groups, payments: [] },
-    new Map(
-      (categories?.list ?? []).map(({ id, group }) => [id, group] as const),
-    ),
-  );
-
-  function onShowActivity(categoryId: string) {
-    if (isNarrowWidth) {
-      void navigate(`/categories/${categoryId}?month=${month}`);
-      return;
-    }
-    void navigate('/accounts', {
-      state: {
-        goBack: true,
-        filterConditions: [
-          { field: 'category', op: 'is', value: categoryId, type: 'id' },
-          {
-            field: 'date',
-            op: 'is',
-            value: month,
-            options: { month: true },
-            type: 'date',
-          },
-        ],
-        categoryId,
-      },
-    });
-  }
+  // What is kept outside the month (L064) is not spending. "Where it went"
+  // shows it as a row of its own, so it has the budget as it is.
+  const spending = useMonthSpending(budget);
+  const onShowActivity = useShowActivity(month);
 
   return (
     <SheetNameProvider name={monthUtils.sheetForMonth(month)}>
@@ -138,8 +95,8 @@ export function OverTimeContent({
       <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
         <Trans>
           Add, rename, hide or sort categories in the{' '}
-          <Link variant="internal" to="/budget/table">
-            table
+          <Link variant="internal" to="/budget/classic">
+            classic table
           </Link>
           .
         </Trans>

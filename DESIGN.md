@@ -109,7 +109,8 @@ Where the code differs from this document, this document is the target:
   "What moved it", are built too (`/wealth/made-of`, `/wealth/moved`).
 - **Budget** (section 5) is built (`components/budget/overTime/`, route
   `/budget`), except the parts of "the month as a line" that its section marks
-  as not built. The table is at `/budget/table`, unchanged.
+  as not built. The table at `/budget/table` is the year grid
+  (`components/budget/yearGrid/`); Actual's grid stays at `/budget/classic`.
 - `.impeccable/design.json` was generated from the earlier implementation
   write-up, not from this file. Regenerate it before relying on it.
 
@@ -433,7 +434,9 @@ and Schedules follow it. New pages do too.
   560px from 2300px. At 3440px the frame still stops at 2560px and the margins
   grow, so the table keeps its width.
 - **Charts** grow taller on a wide window, so a line does not go flat.
-- **Not covered:** the Budget table, which fills the window with months, and
+- **The Budget table** fills the window and turns width into months: 6 before
+  the month chosen below 1800px, 12 below 3000px, 18 from there.
+- **Not covered:** the classic budget table at `/budget/classic`, and
   Settings, Alerts and the management lists.
 
 ### Wealth (home)
@@ -608,8 +611,8 @@ before: the owner was asked and chose only the direction.
 - **What counts as a bill** is money that leaves the budget's accounts. Paying a
   card in the budget does not: its purchases counted already.
 - **On a phone** the answer comes before the buttons.
-- **Not built:** twelve months in place of seven, and each category's own
-  history. Plan: `plans/budget-month-line.md`.
+- **Not built:** twelve months in place of seven. Each category's own history
+  is the Budget table (below). Plan: `plans/budget-month-line.md`.
 
 ### Budget: Where It Went
 
@@ -733,6 +736,34 @@ corrected where it stands, before or right after it is added.
 - **In a line of text**, such as "Added Checking", a "Rename" button follows it.
 - Used in Settings, Categories; for accounts just added from a bank; and in
   Found for you.
+
+### Budget: The Year Grid
+
+The owner's pick of 2026-12-20, of three directions (the year grid, rows with
+a history, a budget check; the owner also wants the budget check, as a view of
+its own). `/budget/table` shows what Over time does not: each category across
+the months before the one chosen.
+
+- **A row a category, a column a month,** grouped as the budget is, each group
+  with its totals. Figures in whole units. A month over its budget has a faint
+  Outflow ground, an Outflow line along its top and Outflow figures, and says
+  "over budget" to assistive technology; one under half its budget is dim.
+- **The month chosen** sits to the right of the months, on a ground a step
+  lighter: Budgeted to change in place, Spent to open its transactions, Left
+  to move or cover, as on Over time. A month's name above its column opens it.
+- **How the year went:** Usual (the middle of the last 12 finished months),
+  how many of them were over budget, and the last 3 months against the 3
+  before. Fewer than 3 finished months: "Too new to judge".
+- **What is kept outside the month** (L064) is left out of the months, as on
+  Over time; a group kept outside it gets no flags.
+- **Filters:** All, Over most months (at least half), Rising (15% or more) and
+  Mostly unused (a usual month under 60% of this month's budget), each with
+  its count.
+- **On a phone:** a row a category with what is left, a strip of 12 squares
+  under it (brighter the more of the budget was spent, Outflow when over),
+  and its usual month, budget and months over.
+- **The classic table** (Actual's grid, with notes, goals and the category
+  menus) is a link away, at `/budget/classic`.
 
 ### Budget Over Time
 

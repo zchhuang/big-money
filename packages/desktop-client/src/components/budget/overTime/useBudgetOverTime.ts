@@ -17,13 +17,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCategories } from '#hooks/useCategories';
 import { useSyncedPref } from '#hooks/useSyncedPref';
 
-const SHEETS = ['budget-over-time', 'sheets'] as const;
+export const SHEETS = ['budget-over-time', 'sheets'] as const;
 
 function clampMonth(month: string, start: string, end: string) {
   return month < start ? start : month > end ? end : month;
 }
 
-async function readMonth(
+/** One month of the budget sheet. */
+export async function readMonth(
   budgetType: BudgetType,
   month: string,
 ): Promise<MonthCells> {

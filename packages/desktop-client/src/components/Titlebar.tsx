@@ -328,7 +328,7 @@ export function Titlebar({ style }: TitlebarProps) {
 
         <Route path="/accounts/:id" element={<AccountSyncCheck />} />
 
-        <Route path="/budget/table" element={<BudgetTitlebar />} />
+        <Route path="/budget/classic" element={<BudgetTitlebar />} />
       </Routes>
       <View style={{ flex: 1 }} />
       <SpaceBetween gap={10}>
