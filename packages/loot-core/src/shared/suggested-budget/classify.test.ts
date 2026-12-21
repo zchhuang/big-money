@@ -1,6 +1,6 @@
 import type { CategoryGroupEntity } from '#types/models';
 
-import { findSortItems, seasonalMonthId } from './classify';
+import { findNewPayments, findSortItems, seasonalMonthId } from './classify';
 import type { HistoryTransaction, SpendingKind } from './models';
 import { suggestBudget } from './suggestBudget';
 import type { SuggestBudgetInput } from './suggestBudget';
@@ -135,7 +135,6 @@ const base: SuggestBudgetInput = {
   bills: [],
   budgeted: {},
   saved: {},
-  countedOneOffs: new Set(),
 };
 
 function suggest(more: Partial<SuggestBudgetInput> = {}) {
@@ -374,5 +373,94 @@ describe('groups outside the month', () => {
     expect(months.find(({ month }) => month === '2026-10')?.spent).toBe(
       suggest().months.find(({ month }) => month === '2026-10')?.spent,
     );
+  });
+});
+
+describe('new payments', () => {
+  const tires = tx('2026-12-12', 'car', 900, {
+    payee: 'tires',
+    payeeName: 'Sample Tires',
+  });
+  const toBrokerage = tx('2026-12-10', 'investing', 5000, {
+    payee: 'to-brokerage',
+    transferId: 'other-side',
+    isToOffBudget: true,
+  });
+  const find = (
+    transactions: HistoryTransaction[],
+    more: Partial<Parameters<typeof findNewPayments>[0]> = {},
+  ) =>
+    findNewPayments({
+      groups,
+      today: TODAY,
+      unit: 100,
+      transactions,
+      olderAccounts: new Set(),
+      sorted: {},
+      dismissed: new Set(),
+      ...more,
+    });
+
+  it("are this month's 900 in a 60-a-month category and money moved", () => {
+    expect(find([...year, tires, toBrokerage])).toEqual([
+      expect.objectContaining({
+        transactionId: tires.id,
+        amount: 90_000,
+        suggested: 'oneOff',
+        reason: { type: 'farAboveUsual', times: 15 },
+      }),
+      expect.objectContaining({
+        transactionId: toBrokerage.id,
+        suggested: 'moved',
+        reason: { type: 'offBudgetTransfer' },
+      }),
+    ]);
+  });
+
+  it('are not asked about by setup, whose months are whole', () => {
+    expect(findSortItems({ ...base, transactions: [...year, tires] })).toEqual(
+      findSortItems(base),
+    );
+  });
+
+  it("are of the last 30 days, last month's too", () => {
+    const late = tx('2026-11-20', 'car', 900);
+    const early = tx('2026-11-10', 'upkeep', 1500);
+    expect(
+      find([...year, late, early]).map(({ transactionId }) => transactionId),
+    ).toEqual([late.id]);
+  });
+
+  it('are not usual, regular, scheduled or outside the month', () => {
+    expect(
+      find([
+        ...year,
+        tx('2026-12-01', 'rent', 1850, { payee: 'landlord' }),
+        tx('2026-12-05', 'groceries', 150),
+        tx('2026-12-12', 'car', 900, { schedule: 's' }),
+      ]),
+    ).toEqual([]);
+    expect(
+      find([...year, tires], { outsideGroups: new Set(['living']) }),
+    ).toEqual([]);
+  });
+
+  it('leave the first payment of a category to setup', () => {
+    const rest = year.filter(({ id }) => id !== taxes.id);
+    expect(find([...rest, tx('2026-12-09', 'taxes', 900)])).toEqual([]);
+  });
+
+  it('are asked about once: not when answered or dismissed', () => {
+    const all = [...year, tires];
+    const kinds: SpendingKind[] = ['usual', 'yearly', 'oneOff', 'moved'];
+    for (const kind of kinds) {
+      expect(find(all, { sorted: { [tires.id]: kind } })).toEqual([]);
+    }
+    expect(find(all, { dismissed: new Set([tires.id]) })).toEqual([]);
+  });
+
+  it('need three full months to compare with', () => {
+    const recent = year.filter(({ date }) => date >= '2026-10-01');
+    expect(find([...recent, tires])).toEqual([]);
   });
 });

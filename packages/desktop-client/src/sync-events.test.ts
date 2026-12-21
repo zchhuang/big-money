@@ -51,7 +51,7 @@ function setup() {
 
   listenForSyncEvent(store, queryClient);
 
-  return { invalidateQueries };
+  return { invalidateQueries, store };
 }
 
 function appliedEvent(tables: string[]): ServerEvents['sync-event'] {
@@ -136,5 +136,14 @@ describe('listenForSyncEvent', () => {
     expect(invalidateQueries).not.toHaveBeenCalledWith({
       queryKey: reportQueries.lists(),
     });
+  });
+
+  it('reads the synced prefs again when one was written elsewhere', () => {
+    const { store } = setup();
+    publishSyncEvent(appliedEvent(['transactions']));
+    expect(store.dispatch).not.toHaveBeenCalled();
+
+    publishSyncEvent(appliedEvent(['preferences']));
+    expect(store.dispatch).toHaveBeenCalledOnce();
   });
 });

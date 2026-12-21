@@ -1,8 +1,10 @@
 import {
   isLeftOutOfMonth,
   isOutsideMonth,
+  parseDismissedSpending,
   parseOutsideMonthGroups,
   parseSortedSpending,
+  serializeDismissedSpending,
   serializeOutsideMonthGroups,
   serializeSortedSpending,
 } from './outside-month';
@@ -50,5 +52,14 @@ describe('sorted spending', () => {
     expect(isLeftOutOfMonth('yearly')).toBe(true);
     expect(isLeftOutOfMonth('oneOff')).toBe(true);
     expect(isLeftOutOfMonth('moved')).toBe(true);
+  });
+});
+
+describe('dismissed spending', () => {
+  it('reads what it wrote, and nothing from a broken value', () => {
+    const value = serializeDismissedSpending(['t2', 't1', 't2']);
+    expect([...parseDismissedSpending(value)]).toEqual(['t1', 't2']);
+    expect(parseDismissedSpending(undefined).size).toBe(0);
+    expect(parseDismissedSpending('{').size).toBe(0);
   });
 });

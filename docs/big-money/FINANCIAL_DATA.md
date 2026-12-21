@@ -2521,6 +2521,26 @@ empty value (`[]`, `{}`) outside the undo stack, and Undo restores that. The
 schedule's category goes on its rule in a second batch, because a batch's
 writes are not readable until it ends; both are in the one undoable call.
 
+### After setup
+
+`budget/sort-payment` (`server/budget/sort-payment.ts`) writes the answer for
+one new payment that Needs you asked about, as one undoable change. It writes
+nothing and returns `{ error: 'changed' }` when the payment is gone or is no
+longer in the category the person saw.
+
+- `oneOff`, `moved`: the payment goes to "One-offs" or "Moved to investments",
+  made with their group as above when missing. Nothing is added to
+  `budget-sorted-spending`.
+- `usual`: recorded in `budget-sorted-spending`; the payment stays.
+- `yearly`: recorded there too, with a yearly schedule as setup makes it, a year
+  after the payment.
+- `dismissed`: its id goes in the synced pref `budget-dismissed-spending`; the
+  payment stays unsorted.
+
+`budget/remember-spending` records or forgets one payment's kind, for "Count
+it" and "Leave it out" on the suggested budget. Both seed a missing pref first,
+as setup does (`server/budget/outside-month.ts`).
+
 ## Verification and Remaining Milestones
 
 Automated tests cover bank/card/Venmo/PayPal-shaped observations, exact replay,

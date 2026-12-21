@@ -69,6 +69,13 @@ test.describe('Suggested budget', () => {
       page.getByRole('region', { name: 'About Groceries' }),
     ).toContainText('It is steady, between 412 and 478.');
     await expect(page).toMatchThemeScreenshots();
+
+    // It is remembered when the page is opened again.
+    await page.reload();
+    await expect(suggestedPage.amount('Car')).toHaveValue('220.00');
+    await expect(about.getByRole('button', { name: 'Count it' })).toBeVisible();
+    await about.getByRole('button', { name: 'Leave it out' }).click();
+    await expect(suggestedPage.amount('Car')).toHaveValue('60.00');
   });
 
   test('is centered on a window wider than it needs', async () => {

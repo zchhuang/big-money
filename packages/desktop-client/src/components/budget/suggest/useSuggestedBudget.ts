@@ -3,30 +3,22 @@ import { useEffect } from 'react';
 import { listen, send } from '@actual-app/core/platform/client/connection';
 import { toMonthCells } from '@actual-app/core/shared/budget-over-time';
 import type { BudgetType } from '@actual-app/core/shared/budget-over-time';
-import type {
-  HistoryTransaction,
-  SuggestedBudget,
-} from '@actual-app/core/shared/suggested-budget/models';
-import {
-  getHistoryQuery,
-  getOlderAccountsQuery,
-} from '@actual-app/core/shared/suggested-budget/queries';
+import type { SuggestedBudget } from '@actual-app/core/shared/suggested-budget/models';
 import { readSchedules } from '@actual-app/core/shared/suggested-budget/schedulePayments';
-import {
-  getHistoryRange,
-  suggestBudget,
-} from '@actual-app/core/shared/suggested-budget/suggestBudget';
+import { suggestBudget } from '@actual-app/core/shared/suggested-budget/suggestBudget';
 import {
   useQuery as useBackendQuery,
   useQueryClient,
 } from '@tanstack/react-query';
 
+import { useOutsideMonthPrefs } from '#components/budget/one-offs/useOutsideMonth';
 import { useExpectedPayments } from '#components/schedules/useExpectedPayments';
 import { useAccounts } from '#hooks/useAccounts';
 import { useCategories } from '#hooks/useCategories';
 import { useFormat } from '#hooks/useFormat';
-import { useQuery } from '#hooks/useQuery';
 import { useSyncedPref } from '#hooks/useSyncedPref';
+
+import { useSpendingHistory } from './useSpendingHistory';
 
 const SHEET = ['suggested-budget', 'sheet'] as const;
 
@@ -42,12 +34,13 @@ export type SuggestedBudgetState =
       isWithoutBills: boolean;
     };
 
-/** A budget for the `wanted` month from what was spent before it. */
+/**
+ * A budget for the `wanted` month from what was spent before it, without what
+ * the person sorted out of the month or keeps outside it (L064).
+ */
 export function useSuggestedBudget(
   wanted: string,
   today: string,
-  /** Purchases out of line that the person calls usual. */
-  countedOneOffs: ReadonlySet<string>,
 ): SuggestedBudgetState {
   const queryClient = useQueryClient();
   const format = useFormat();
@@ -57,15 +50,8 @@ export function useSuggestedBudget(
   const { data: categories, isPlaceholderData, ...groups } = useCategories();
   const { data: accounts } = useAccounts();
   const payments = useExpectedPayments(today);
-  const { start, end } = getHistoryRange(today);
-  const history = useQuery<HistoryTransaction>(
-    () => getHistoryQuery(start, end),
-    [start, end],
-  );
-  const older = useQuery<{ account: string }>(
-    () => getOlderAccountsQuery(start),
-    [start],
-  );
+  const outside = useOutsideMonthPrefs();
+  const history = useSpendingHistory(today);
 
   // What the month has now. It is all on this device, so it works offline.
   const bounds = useBackendQuery({
@@ -104,8 +90,7 @@ export function useSuggestedBudget(
   );
 
   if (
-    history.error ||
-    older.error ||
+    history.kind === 'failed' ||
     bounds.isError ||
     sheet.isError ||
     groups.isError
@@ -120,8 +105,7 @@ export function useSuggestedBudget(
     };
   }
   if (
-    history.data == null ||
-    older.data == null ||
+    history.kind === 'loading' ||
     bounds.data == null ||
     month == null ||
     sheet.data == null ||
@@ -147,7 +131,7 @@ export function useSuggestedBudget(
           accounts: payments.source.accounts,
           payeeNames: payments.source.payeeNames,
           offBudget,
-          transactions: history.data,
+          transactions: history.transactions,
           known: new Set(ids),
           month,
           today,
@@ -162,8 +146,8 @@ export function useSuggestedBudget(
       month,
       today,
       unit: 10 ** format.currency.decimalPlaces,
-      transactions: history.data,
-      olderAccounts: new Set(older.data.map(({ account }) => account)),
+      transactions: history.transactions,
+      olderAccounts: history.olderAccounts,
       scheduled,
       bills,
       budgeted: Object.fromEntries(
@@ -178,7 +162,8 @@ export function useSuggestedBudget(
             (cells[`sum-amount-${id}`] ?? 0),
         ]),
       ),
-      countedOneOffs,
+      sorted: outside.sorted,
+      outsideGroups: outside.groups,
     }),
   };
 }

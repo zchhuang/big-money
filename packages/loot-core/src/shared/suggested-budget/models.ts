@@ -216,3 +216,19 @@ export type SetupResult =
       oneOffCategory: CategoryEntity['id'];
       movedCategory: CategoryEntity['id'];
     };
+
+/**
+ * What the person pressed on a new payment in Needs you:
+ * - `oneOff`, `moved`: move it to that category outside the month.
+ * - `usual`: remember it as ordinary spending.
+ * - `yearly`: make a yearly schedule, and remember it as yearly.
+ * - `dismissed`: leave it unsorted, and do not ask again.
+ */
+export type NewPaymentAnswer = SpendingKind | 'dismissed';
+
+export type SortPaymentInput = {
+  transactionId: string;
+  /** The category it had when it was shown. */
+  category: CategoryEntity['id'];
+  answer: NewPaymentAnswer;
+};

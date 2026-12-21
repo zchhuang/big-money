@@ -9,6 +9,7 @@ import type {
   SuggestedBudget,
 } from '@actual-app/core/shared/suggested-budget/models';
 import { MONTHS_TO_COMPARE } from '@actual-app/core/shared/suggested-budget/oneOffs';
+import { aYearAfter } from '@actual-app/core/shared/suggested-budget/yearly';
 import type { CategoryGroupEntity } from '@actual-app/core/types/models';
 
 /** Setup reads this many full months, to see what comes once a year. */
@@ -277,12 +278,6 @@ export function getYearlySchedules(
   choices: Choices,
 ) {
   return getChosenYearly(items, choices).filter(item => !isSeasonal(item));
-}
-
-/** A year after a date; February 29 becomes the 28th. */
-export function aYearAfter(date: string) {
-  const next = `${Number(date.slice(0, 4)) + 1}${date.slice(4)}`;
-  return next.endsWith('-02-29') ? next.replace(/-29$/, '-28') : next;
 }
 
 /** The amount each category gets: the person's own, or the suggestion. */

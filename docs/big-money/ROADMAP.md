@@ -1080,7 +1080,10 @@ an integration accounts for both local records and provider access/billing.
   the owner's decision.
   **Next (2026-12-19):** setup from 12 months, with one-offs and money moved
   to investments kept outside the month and tallied (L064,
-  `plans/w9-3-budget-setup.md`). The contract is in; the tracks follow.
+  `plans/w9-3-budget-setup.md`).
+  **Progress (2026-12-21):** setup, the tally and the readers are built
+  (#209–#213). After setup, Needs you asks about a new payment that looks like
+  a one-off or money moved, and "Fill the month" remembers what was counted.
 
 **Done when:** reports reconcile to underlying transactions/holdings without
 counting wallet transfers or brokerage cash twice, and distinguish historical
