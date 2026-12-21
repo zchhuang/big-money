@@ -77,7 +77,6 @@ function suggest(
     bills: [],
     budgeted: {},
     saved: {},
-    countedOneOffs: new Set(),
     ...more,
   });
   return {
@@ -179,7 +178,7 @@ describe('a one-off', () => {
 
   it('counts when the person wants it', () => {
     const { of } = suggest([...history, party], {
-      countedOneOffs: new Set([party.id]),
+      sorted: { [party.id]: 'usual' },
     });
     expect(of('food').usual?.average).toBe(Math.round(44_750 + 40_000 / 6));
     expect(of('food').oneOffs).toMatchObject([{ isCounted: true }]);

@@ -1978,8 +1978,7 @@ Plan: [property-value](../../plans/property-value.md).
 
 ### L064 — One-offs and moved money live outside the month
 
-**Status:** contract on `claude/budget-setup-contract` (2026-12-19); the
-writing, the analysis and the pages follow in tracks T1–T5 of
+**Status:** implemented (contract 2026-12-19, tracks T1–T5 by 2026-12-21) by
 [w9-3-budget-setup](../../plans/w9-3-budget-setup.md).
 
 - **Decision (2026-12-19, owner: "Go for budget onboarding", taking the
@@ -2030,6 +2029,21 @@ writing, the analysis and the pages follow in tracks T1–T5 of
   rows still add up. In the tally, a payment is moved money when it is sorted
   `moved` or is a transfer; sorted `yearly` payments leave the month but are
   not tallied.
+- **After setup (T5, 2026-12-21):** `findNewPayments` (`classify.ts`) gives the
+  Review lane the `farAboveUsual` and `offBudgetTransfer` items of the last 30
+  days, the running month's too (held against the full months, never they to
+  it), that have no answer and do not repeat an earlier payment to the same
+  payee. `budget/sort-payment` writes one answer as one
+  undoable change. A payment moved outside the month is **not** also recorded in
+  `budget-sorted-spending`: its category says it, so moving it back by hand
+  puts it back in the month. A dismissed suggestion leaves the payment unsorted
+  and its id in a third synced preference, `budget-dismissed-spending` (a JSON
+  array), so it is asked about once on every device. "Fill the month" reads the
+  first two preferences, and its "Count it" writes `usual` through
+  `budget/remember-spending`.
+- **The app reads these preferences again whenever the `preferences` table
+  changes** (`sync-events.ts`), since handlers and Undo write them too. Before
+  T5 the page kept the old value until the budget was reopened.
 
 ### L065 — Market data is public, kept once per server, fetched with a profile's own key
 

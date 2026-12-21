@@ -1,3 +1,4 @@
+import * as connection from '#platform/server/connection';
 import { createApp } from '#server/app';
 import { aqlQuery } from '#server/aql';
 import * as db from '#server/db';
@@ -10,6 +11,7 @@ import { batchMessages } from '#server/sync';
 import { undoable } from '#server/undo';
 import * as monthUtils from '#shared/months';
 import { q } from '#shared/query';
+import type { SortPaymentInput } from '#shared/suggested-budget/models';
 import type { CategoryEntity, CategoryGroupEntity } from '#types/models';
 
 import * as actions from './actions';
@@ -21,12 +23,15 @@ import * as goalActions from './goal-template';
 import { setAmounts } from './set-amounts';
 import { setUpBudget } from './setup';
 import { sortCategories } from './sort-categories';
+import { rememberSpending, sortPayment } from './sort-payment';
 import * as goalNoteActions from './template-notes';
 
 export type BudgetHandlers = {
   'budget/budget-amount': typeof actions.setBudget;
   'budget/set-amounts': typeof setAmounts;
   'budget/setup': typeof setUpBudget;
+  'budget/sort-payment': typeof sortPayment;
+  'budget/remember-spending': typeof rememberSpending;
   'budget/copy-previous-month': typeof actions.copyPreviousMonth;
   'budget/copy-single-month': typeof actions.copySinglePreviousMonth;
   'budget/set-zero': typeof actions.setZero;
@@ -78,6 +83,8 @@ export const app = createApp<BudgetHandlers>();
 app.method('budget/budget-amount', mutator(undoable(actions.setBudget)));
 app.method('budget/set-amounts', mutator(undoable(setAmounts)));
 app.method('budget/setup', mutator(undoable(setUpBudget)));
+app.method('budget/sort-payment', mutator(undoable(answerNewPayment)));
+app.method('budget/remember-spending', mutator(undoable(rememberSpending)));
 app.method(
   'budget/copy-previous-month',
   mutator(undoable(actions.copyPreviousMonth)),
@@ -186,6 +193,18 @@ app.method(
   'budget/create-cleanup-group',
   mutator(undoable(cleanupGroupActions.createCleanupGroup)),
 );
+
+async function answerNewPayment(input: SortPaymentInput) {
+  const result = await sortPayment(input);
+  // An open list of transactions only reads again on this, as after a sync.
+  if (result == null) {
+    connection.send('sync-event', {
+      type: 'success',
+      tables: ['transactions'],
+    });
+  }
+  return result;
+}
 
 // Server must return AQL entities not the raw DB data
 async function getCategories({ hidden }: { hidden?: boolean } = {}) {

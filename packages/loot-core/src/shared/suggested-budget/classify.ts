@@ -1,8 +1,14 @@
 import * as monthUtils from '#shared/months';
+import type { CategoryEntity } from '#types/models';
 
 import { getCoverage, getSpendingGroups } from './coverage';
 import { findLongBills, isPaymentOf, isSimilar } from './longBills';
-import type { HistoryTransaction, SortItem, SortReason } from './models';
+import type {
+  HistoryTransaction,
+  SortItem,
+  SortReason,
+  SpendingKind,
+} from './models';
 import { findOneOffs, getLimit, median, MONTHS_TO_COMPARE } from './oneOffs';
 import type { SuggestBudgetInput } from './suggestBudget';
 
@@ -33,7 +39,13 @@ export type FindSortItemsInput = Pick<
   | 'transactions'
   | 'olderAccounts'
   | 'outsideGroups'
->;
+> & {
+  /**
+   * Also ask about the month `today` is in, against the full ones. Setup
+   * does not: a month still running says nothing of a usual one.
+   */
+  withRunningMonth?: boolean;
+};
 
 const spentIn = (entries: readonly HistoryTransaction[]) =>
   entries.reduce((total, { amount }) => total - amount, 0);
@@ -54,10 +66,12 @@ export function findSortItems({
   transactions,
   olderAccounts,
   outsideGroups,
+  withRunningMonth = false,
 }: FindSortItemsInput): SortItem[] {
   const { full } = getCoverage({ transactions, olderAccounts, month, today });
   if (full.length === 0) return [];
-  const inFull = new Set(full);
+  const running = withRunningMonth ? monthUtils.monthFromDate(today) : null;
+  const inAsked = new Set(running == null ? full : [...full, running]);
   const spendingIds = new Set(
     getSpendingGroups(groups, outsideGroups).flatMap(group =>
       group.categories.map(({ id }) => id),
@@ -90,7 +104,7 @@ export function findSortItems({
     if (
       entry.isToOffBudget === true &&
       entry.amount < 0 &&
-      inFull.has(monthOf(entry))
+      inAsked.has(monthOf(entry))
     ) {
       ask(entry, 'moved', { type: 'offBudgetTransfer' });
     }
@@ -126,7 +140,7 @@ export function findSortItems({
       entry.amount < 0 &&
       entry.schedule == null &&
       0 - entry.amount >= smallest &&
-      inFull.has(monthOf(entry)) &&
+      inAsked.has(monthOf(entry)) &&
       !isOftenBill(entry);
     const yearly = (entry: HistoryTransaction, reason: SortReason) => {
       asked.add(entry.id);
@@ -161,7 +175,7 @@ export function findSortItems({
     }
 
     // One payment and next to nothing else in a year: likely yearly.
-    const inYear = entries.filter(entry => inFull.has(monthOf(entry)));
+    const inYear = entries.filter(entry => inAsked.has(monthOf(entry)));
     const largest = [...inYear].sort((a, b) => a.amount - b.amount)[0];
     if (
       largest != null &&
@@ -172,7 +186,7 @@ export function findSortItems({
       yearly(largest, { type: 'onlyPaymentInCategory', months: full.length });
     }
 
-    const months = full.map(entry => {
+    const toMonth = (entry: string) => {
       const regular = entries.filter(
         other =>
           monthOf(other) === entry &&
@@ -180,8 +194,17 @@ export function findSortItems({
           !bills.some(bill => isPaymentOf(bill, other)),
       );
       return { month: entry, spent: spentIn(regular), transactions: regular };
-    });
-    const oneOffs = findOneOffs(months, smallest);
+    };
+    const months = full.map(toMonth);
+    // The running month is held against the full ones, and not they to it.
+    const oneOffs = [
+      ...findOneOffs(months, smallest),
+      ...(running == null || full.length < MONTHS_TO_COMPARE
+        ? []
+        : findOneOffs([...months, toMonth(running)], smallest).filter(
+            found => found.month === running,
+          )),
+    ];
     const kept = months.map(
       ({ month: entry, spent }) =>
         spent -
@@ -201,7 +224,7 @@ export function findSortItems({
         'oneOff',
         {
           type: 'farAboveUsual',
-          times: Math.round(found.amount / Math.max(middle, unit)),
+          times: middle < unit ? null : Math.round(found.amount / middle),
         },
       );
     }
@@ -231,4 +254,61 @@ export function findSortItems({
   return items.sort(
     (a, b) => b.amount - a.amount || a.date.localeCompare(b.date),
   );
+}
+
+/** A payment older than this is not new: setup looks back further. */
+export const NEW_PAYMENT_DAYS = 30;
+
+/** A new payment Needs you asks about, with what the app would answer. */
+export type NewPaymentItem = SortItem & {
+  category: CategoryEntity['id'];
+  suggested: 'oneOff' | 'moved';
+};
+
+/**
+ * The payments of the last days that look like a one-off or money moved, and
+ * that the person has not answered for. Newest first. Yearly costs and months
+ * that stand out are left to setup, which sees a whole year at once. One like
+ * an earlier payment to the same payee is a bill or a habit, not a one-off: a
+ * new monthly bill has mostly empty months before it.
+ */
+export function findNewPayments({
+  sorted,
+  dismissed,
+  ...input
+}: Omit<FindSortItemsInput, 'month' | 'withRunningMonth'> & {
+  sorted: Readonly<Record<string, SpendingKind>>;
+  dismissed: ReadonlySet<string>;
+}): NewPaymentItem[] {
+  const oldest = monthUtils.subDays(input.today, NEW_PAYMENT_DAYS);
+  const paymentOf = new Map(input.transactions.map(entry => [entry.id, entry]));
+  const isRepeated = ({ transactionId }: SortItem) => {
+    const entry = paymentOf.get(transactionId);
+    return (
+      entry?.payee != null &&
+      input.transactions.some(
+        other =>
+          other.payee === entry.payee &&
+          other.category === entry.category &&
+          other.date < entry.date &&
+          isSimilar(other.amount, entry.amount),
+      )
+    );
+  };
+  return findSortItems({
+    ...input,
+    month: monthUtils.monthFromDate(input.today),
+    withRunningMonth: true,
+  })
+    .filter(
+      (item): item is NewPaymentItem =>
+        ((item.reason.type === 'farAboveUsual' && !isRepeated(item)) ||
+          item.reason.type === 'offBudgetTransfer') &&
+        item.category != null &&
+        item.date >= oldest &&
+        item.date <= input.today &&
+        !Object.hasOwn(sorted, item.transactionId) &&
+        !dismissed.has(item.transactionId),
+    )
+    .sort((a, b) => b.date.localeCompare(a.date) || b.amount - a.amount);
 }

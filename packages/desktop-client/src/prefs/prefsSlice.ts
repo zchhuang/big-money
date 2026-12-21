@@ -90,6 +90,26 @@ export const loadPrefs = createAppAsyncThunk(
   },
 );
 
+/**
+ * Reads the synced prefs again, after one was written other than by
+ * `saveSyncedPrefs`: by a server handler, an undo, or another device.
+ */
+export const loadSyncedPrefs = createAppAsyncThunk(
+  `${sliceName}/loadSyncedPrefs`,
+  async (_, { dispatch, getState }) => {
+    const generation = getState().prefs.generation;
+    let savesBeforeLoad: number;
+    let synced: SyncedPrefs;
+    do {
+      savesBeforeLoad = prefsSaveCount;
+      synced = await send('preferences/get');
+    } while (savesBeforeLoad !== prefsSaveCount);
+
+    if (getState().prefs.generation !== generation) return;
+    dispatch(mergeSyncedPrefs(synced));
+  },
+);
+
 type SavePrefsPayload = {
   prefs: MetadataPrefs;
 };
@@ -244,6 +264,7 @@ export const { name, reducer, getInitialState } = prefsSlice;
 export const actions = {
   ...prefsSlice.actions,
   loadPrefs,
+  loadSyncedPrefs,
   savePrefs,
   loadGlobalPrefs,
   saveGlobalPrefs,

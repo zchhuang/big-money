@@ -14,6 +14,12 @@ export const OUTSIDE_MONTH_GROUPS_PREF = 'budget-outside-month-groups';
  */
 export const SORTED_SPENDING_PREF = 'budget-sorted-spending';
 
+/**
+ * New payments whose suggestion in Needs you was dismissed: a JSON array of
+ * transaction ids. They stay unsorted, and are not asked about again.
+ */
+export const DISMISSED_SPENDING_PREF = 'budget-dismissed-spending';
+
 const KINDS: readonly SpendingKind[] = ['usual', 'yearly', 'oneOff', 'moved'];
 
 function parseJson(value: string | undefined): unknown {
@@ -25,10 +31,7 @@ function parseJson(value: string | undefined): unknown {
   }
 }
 
-/** The ids of the groups outside the month. A broken value means none. */
-export function parseOutsideMonthGroups(
-  value: string | undefined,
-): ReadonlySet<string> {
+function parseIds(value: string | undefined): ReadonlySet<string> {
   const parsed = parseJson(value);
   return new Set(
     Array.isArray(parsed)
@@ -37,8 +40,30 @@ export function parseOutsideMonthGroups(
   );
 }
 
-export function serializeOutsideMonthGroups(ids: Iterable<string>): string {
+function serializeIds(ids: Iterable<string>): string {
   return JSON.stringify([...new Set(ids)].sort());
+}
+
+/** The ids of the groups outside the month. A broken value means none. */
+export function parseOutsideMonthGroups(
+  value: string | undefined,
+): ReadonlySet<string> {
+  return parseIds(value);
+}
+
+export function serializeOutsideMonthGroups(ids: Iterable<string>): string {
+  return serializeIds(ids);
+}
+
+/** The payments whose suggestion was dismissed. A broken value means none. */
+export function parseDismissedSpending(
+  value: string | undefined,
+): ReadonlySet<string> {
+  return parseIds(value);
+}
+
+export function serializeDismissedSpending(ids: Iterable<string>): string {
+  return serializeIds(ids);
 }
 
 export function isOutsideMonth(

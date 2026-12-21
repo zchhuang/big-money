@@ -10,7 +10,6 @@ import { suggestBudget } from '@actual-app/core/shared/suggested-budget/suggestB
 import type { CategoryGroupEntity } from '@actual-app/core/types/models';
 
 import {
-  aYearAfter,
   buildSetupPlan,
   getFullMonths,
   getLookBackColumns,
@@ -109,7 +108,6 @@ function analyse(choices: Choices, transactions = history, window = 6) {
     bills: [],
     budgeted: {},
     saved: {},
-    countedOneOffs: new Set<string>(),
     window,
     lookBack: 12,
   };
@@ -310,12 +308,5 @@ describe('buildSetupPlan', () => {
     expect(plan.amounts.map(({ category }) => category)).not.toContain(
       'investing',
     );
-  });
-});
-
-describe('aYearAfter', () => {
-  it('keeps the day, and makes February 29 the 28th', () => {
-    expect(aYearAfter('2016-03-11')).toBe('2017-03-11');
-    expect(aYearAfter('2016-02-29')).toBe('2017-02-28');
   });
 });

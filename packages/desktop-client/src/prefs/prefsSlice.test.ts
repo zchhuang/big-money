@@ -11,8 +11,13 @@ async function setup() {
     await import('@actual-app/core/platform/client/connection');
   const { configureTestAppStore, createTestQueryClient } =
     await import('#mocks');
-  const { loadGlobalPrefs, loadPrefs, saveGlobalPrefs, saveSyncedPrefs } =
-    await import('./prefsSlice');
+  const {
+    loadGlobalPrefs,
+    loadPrefs,
+    loadSyncedPrefs,
+    saveGlobalPrefs,
+    saveSyncedPrefs,
+  } = await import('./prefsSlice');
 
   let storedGlobalPrefs: GlobalPrefs = {};
   let storedSyncedPrefs: SyncedPrefs = {};
@@ -45,8 +50,12 @@ async function setup() {
     store: configureTestAppStore({ queryClient: createTestQueryClient() }),
     loadGlobalPrefs,
     loadPrefs,
+    loadSyncedPrefs,
     saveGlobalPrefs,
     saveSyncedPrefs,
+    writeOnServer(prefs: SyncedPrefs) {
+      storedSyncedPrefs = { ...storedSyncedPrefs, ...prefs };
+    },
     waitForFirstLoad: () => vi.waitFor(() => expect(globalLoads).toBe(1)),
     releaseFirstLoad: () => releaseFirstLoad?.(),
   };
@@ -91,6 +100,15 @@ describe('prefsSlice', () => {
 
     expect(store.getState().prefs.synced['flags.goalTemplatesEnabled']).toBe(
       'true',
+    );
+  });
+
+  it('reads a synced pref that the server wrote', async () => {
+    const { store, loadSyncedPrefs, writeOnServer } = await setup();
+    writeOnServer({ 'budget-sorted-spending': '{"t1":"usual"}' });
+    await store.dispatch(loadSyncedPrefs());
+    expect(store.getState().prefs.synced['budget-sorted-spending']).toBe(
+      '{"t1":"usual"}',
     );
   });
 });

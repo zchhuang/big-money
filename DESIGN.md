@@ -658,7 +658,9 @@ Under the line, beside the months. It took the place of the group panels and the
 - **A category's details** stand beside the list, or under the row on a phone:
   what a usual month is in a sentence, its months over a quiet band for the usual
   range, then each month that was out of line with the purchases behind it and
-  "Leave it out / Count it". Beside the list, the first category with something
+  "Leave it out / Count it", remembered for the next time and undone with the
+  app's undo. What setup sorted out of the month, and groups kept outside it,
+  are left out here too. Beside the list, the first category with something
   out of line is open from the start.
 - **The bar at the foot** stays in view with the total and "Budget N categories".
   On a phone it stands where the tabs are elsewhere.
@@ -948,6 +950,12 @@ reason follows in Label Chalk Dim in the queue's words, then a Normal "Looks
 right" and a Bare "Undo"; each run has Bare "All N look right" and "Undo all N".
 Nothing in it is Bullion except the keyboard cursor, since the queue holds what
 waits for the person. Its own key legend sits under it on desktop.
+**Not like the others** lists new payments that budget setup would have asked
+about (L064): a large one ("Looks like a one-off") or money moved to an account
+off budget ("Money moved"), in Bullion, with the reason in Label Chalk Dim. A
+Normal "Move outside the month", then Bare "Usual", "Every year" and "Dismiss".
+Nothing is applied unpressed; each press says what it did with an Undo. With no
+such payment there is no list.
 A split opens inline under its row, not in a modal, and so does "Pays
 back…", the purchase picker on money in. Transfers and Refunds and
 repayments sit above the queue as their own lists, in the same row

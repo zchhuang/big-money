@@ -55,6 +55,7 @@ export type SyncedPrefs = Partial<
     // Big Money: budget setup (L064), see #shared/outside-month.
     | 'budget-outside-month-groups'
     | 'budget-sorted-spending'
+    | 'budget-dismissed-spending'
     // TODO: pull from src/components/modals/ImportTransactions.js
     | `parse-date-${string}-${'csv' | 'qif'}`
     | `import-reimport-deleted-${string}`

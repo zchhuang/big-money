@@ -64,8 +64,6 @@ export type SuggestBudgetInput = {
   budgeted: Readonly<Record<CategoryEntity['id'], number>>;
   /** What each brings along from the months before, for a bill to use. */
   saved: Readonly<Record<CategoryEntity['id'], number>>;
-  /** One-offs the person wants counted. */
-  countedOneOffs: ReadonlySet<string>;
   /**
    * How many of the last full months a usual one comes from: 3, 6 or 12 (D4).
    * `MOST_MONTHS` unless chosen.
@@ -83,7 +81,7 @@ export type SuggestBudgetInput = {
   outsideGroups?: ReadonlySet<string>;
 };
 
-/** How a transaction is taken, from what the person sorted and counted. */
+/** How a transaction is taken, from what the person sorted. */
 type Treatment = {
   /** Out of the month: a one-off, money moved, or a transfer off budget. */
   isLeftOut: (entry: HistoryTransaction) => boolean;
@@ -94,7 +92,6 @@ type Treatment = {
 
 function getTreatment(
   sorted: Readonly<Record<string, SpendingKind>>,
-  countedOneOffs: ReadonlySet<string>,
 ): Treatment {
   const kindOf = (id: string) =>
     Object.hasOwn(sorted, id) ? sorted[id] : undefined;
@@ -104,11 +101,11 @@ function getTreatment(
       const kind = kindOf(id);
       // Money moved is never spending (D2), unless the person says it is.
       return kind == null
-        ? isToOffBudget === true && !countedOneOffs.has(id)
+        ? isToOffBudget === true
         : kind === 'oneOff' || kind === 'moved';
     },
     isYearly: ({ id }) => kindOf(id) === 'yearly',
-    isCounted: id => kindOf(id) === 'usual' || countedOneOffs.has(id),
+    isCounted: id => kindOf(id) === 'usual',
   };
 }
 
@@ -172,7 +169,6 @@ export function suggestBudget({
   bills: scheduledBills,
   budgeted,
   saved,
-  countedOneOffs,
   window = MOST_MONTHS,
   lookBack,
   sorted = {},
@@ -184,7 +180,7 @@ export function suggestBudget({
   const full = read.full.slice(-size);
   const listed = read.full.slice(-Math.max(size, lookBack ?? size));
   const coverage = { ...read, full };
-  const treatment = getTreatment(sorted, countedOneOffs);
+  const treatment = getTreatment(sorted);
   const expenses = getSpendingGroups(groups, outsideGroups);
   const spendingIds = new Set(
     expenses.flatMap(group => group.categories.map(({ id }) => id)),

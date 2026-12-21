@@ -8,6 +8,7 @@ import type {
   OutsideMonth,
 } from '@actual-app/core/shared/one-offs';
 import {
+  parseDismissedSpending,
   parseOutsideMonthGroups,
   parseSortedSpending,
 } from '@actual-app/core/shared/outside-month';
@@ -20,13 +21,15 @@ export type OutsideMonthState =
   | { kind: 'failed' }
   | { kind: 'ready'; outside: OutsideMonth };
 
-/** The two synced choices of L064, as `shared/outside-month` reads them. */
+/** The synced choices of L064, as `shared/outside-month` reads them. */
 export function useOutsideMonthPrefs() {
   const [groups] = useSyncedPref('budget-outside-month-groups');
   const [sorted] = useSyncedPref('budget-sorted-spending');
+  const [dismissed] = useSyncedPref('budget-dismissed-spending');
   return {
     groups: parseOutsideMonthGroups(groups),
     sorted: parseSortedSpending(sorted),
+    dismissed: parseDismissedSpending(dismissed),
   };
 }
 
