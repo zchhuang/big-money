@@ -449,7 +449,7 @@ describe('new payments', () => {
     const bill = (date: string) =>
       tx(date, 'upkeep', 1200, { payee: 'lender', payeeName: 'Sample Lender' });
     const before = year.filter(({ category }) => category !== 'upkeep');
-    const first = bill('2026-10-03');
+    const first = bill('2026-11-03');
     expect(find([...before, first, bill('2026-12-03')])).toEqual([]);
   });
 
