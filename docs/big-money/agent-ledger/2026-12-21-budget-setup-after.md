@@ -19,6 +19,10 @@
     changes.
 - **Decisions:** in L064, "After setup". A new payment is one of the last 30
   days. Dismissals are kept in a new synced pref, `budget-dismissed-spending`.
+- **Found on demo data:** a monthly bill that began lately stands far above its
+  empty months, so it is not asked about when the payee was paid about the same
+  before; and "1200× a usual month" of nothing now reads "Most … months have
+  nothing", in setup too (`times: null`).
 - **Found:** a pref written by a handler, by Undo or by another device was not
   read again by the open app (`sync-events.ts` only watched `prefs`, a
   different table). So after budget setup, Budget did not know the group

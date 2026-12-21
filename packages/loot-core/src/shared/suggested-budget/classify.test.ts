@@ -445,6 +445,30 @@ describe('new payments', () => {
     ).toEqual([]);
   });
 
+  it('are not a monthly bill that began lately', () => {
+    const bill = (date: string) =>
+      tx(date, 'upkeep', 1200, { payee: 'lender', payeeName: 'Sample Lender' });
+    const before = year.filter(({ category }) => category !== 'upkeep');
+    const first = bill('2026-10-03');
+    expect(find([...before, first, bill('2026-12-03')])).toEqual([]);
+  });
+
+  it('say so when a category mostly has nothing', () => {
+    const before = year.filter(({ category }) => category !== 'upkeep');
+    expect(
+      find([
+        ...before,
+        tx('2026-03-05', 'upkeep', 200),
+        tx('2026-12-05', 'upkeep', 900),
+      ]),
+    ).toEqual([
+      expect.objectContaining({
+        amount: 90_000,
+        reason: { type: 'farAboveUsual', times: null },
+      }),
+    ]);
+  });
+
   it('leave the first payment of a category to setup', () => {
     const rest = year.filter(({ id }) => id !== taxes.id);
     expect(find([...rest, tx('2026-12-09', 'taxes', 900)])).toEqual([]);

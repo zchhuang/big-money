@@ -224,7 +224,7 @@ export function findSortItems({
         'oneOff',
         {
           type: 'farAboveUsual',
-          times: Math.round(found.amount / Math.max(middle, unit)),
+          times: middle < unit ? null : Math.round(found.amount / middle),
         },
       );
     }
@@ -268,7 +268,9 @@ export type NewPaymentItem = SortItem & {
 /**
  * The payments of the last days that look like a one-off or money moved, and
  * that the person has not answered for. Newest first. Yearly costs and months
- * that stand out are left to setup, which sees a whole year at once.
+ * that stand out are left to setup, which sees a whole year at once. One like
+ * an earlier payment to the same payee is a bill or a habit, not a one-off: a
+ * new monthly bill has mostly empty months before it.
  */
 export function findNewPayments({
   sorted,
@@ -279,6 +281,20 @@ export function findNewPayments({
   dismissed: ReadonlySet<string>;
 }): NewPaymentItem[] {
   const oldest = monthUtils.subDays(input.today, NEW_PAYMENT_DAYS);
+  const paymentOf = new Map(input.transactions.map(entry => [entry.id, entry]));
+  const isRepeated = ({ transactionId }: SortItem) => {
+    const entry = paymentOf.get(transactionId);
+    return (
+      entry?.payee != null &&
+      input.transactions.some(
+        other =>
+          other.payee === entry.payee &&
+          other.category === entry.category &&
+          other.date < entry.date &&
+          isSimilar(other.amount, entry.amount),
+      )
+    );
+  };
   return findSortItems({
     ...input,
     month: monthUtils.monthFromDate(input.today),
@@ -286,7 +302,7 @@ export function findNewPayments({
   })
     .filter(
       (item): item is NewPaymentItem =>
-        (item.reason.type === 'farAboveUsual' ||
+        ((item.reason.type === 'farAboveUsual' && !isRepeated(item)) ||
           item.reason.type === 'offBudgetTransfer') &&
         item.category != null &&
         item.date >= oldest &&

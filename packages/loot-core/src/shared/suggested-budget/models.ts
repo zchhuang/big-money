@@ -156,7 +156,8 @@ export type SortReason =
   | { type: 'offBudgetTransfer' }
   | { type: 'onlyPaymentInCategory'; months: number }
   | { type: 'aYearApart'; previousDate: string }
-  | { type: 'farAboveUsual'; times: number }
+  /** `times` a usual month; null when most months have nothing. */
+  | { type: 'farAboveUsual'; times: number | null }
   | { type: 'seasonalMonth'; usual: number };
 
 /** A payment setup asks about. `amount` is positive. Never sorted unasked. */

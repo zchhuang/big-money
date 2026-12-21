@@ -2032,7 +2032,8 @@ Plan: [property-value](../../plans/property-value.md).
 - **After setup (T5, 2026-12-21):** `findNewPayments` (`classify.ts`) gives the
   Review lane the `farAboveUsual` and `offBudgetTransfer` items of the last 30
   days, the running month's too (held against the full months, never they to
-  it), that have no answer. `budget/sort-payment` writes one answer as one
+  it), that have no answer and do not repeat an earlier payment to the same
+  payee. `budget/sort-payment` writes one answer as one
   undoable change. A payment moved outside the month is **not** also recorded in
   `budget-sorted-spending`: its category says it, so moving it back by hand
   puts it back in the month. A dismissed suggestion leaves the payment unsorted
