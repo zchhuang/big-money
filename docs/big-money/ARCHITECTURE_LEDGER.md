@@ -2116,3 +2116,39 @@ Rejected:
   picks columns. A partial bar type would split the chart's contract.
 - One request for several tickers: callers ask once per ticker, so the answer
   keeps one shape.
+
+### L067 — A position's cost carries its source; a derived cost is worked out on read
+
+**Status:** implemented on `claude/derived-cost-basis` (2026-12-20, W5.3 first
+slice). Contract:
+[FINANCIAL_DATA.md](FINANCIAL_DATA.md#cost-from-trades),
+`PortfolioBasis` in `loot-core/src/types/models/portfolio.ts`.
+
+- **Decision (owner asked, 2026-12-20):** where the broker sends no cost (many
+  Fidelity holdings through Plaid), work it out from the investment activity
+  Big Money already stores, not from a CSV the owner exports.
+- **Pure and on read.** `financial/portfolio/derived-basis.ts` replays the
+  stored activity into FIFO lots each time a read model is built; nothing new
+  is stored, no migration. The stored snapshot keeps the broker's figures as
+  sent, so a later broker cost, or a corrected record, changes the answer on
+  the next read with nothing to clear.
+- **The broker always wins.** A position's own cost, then its tax lots', then
+  the derived cost. The derived one is used only when the records explain
+  every share held, exactly at 18 decimals, and activity was read through the
+  snapshot with none refused (`coversPeriod`). Shares the records do not
+  explain are the oldest lot and have no cost: a partial result, never $0.
+- **Every cost says where it is from.** `PortfolioHolding.basis` (`broker`,
+  `derived`, `partial`, `unknown` with a reason) beside the unchanged
+  `costBasis`, which holds a whole derived cost and stays null for a partial
+  one, so existing callers keep "null is unknown". Accounts and totals count
+  `derivedBasis` and `partialBasis`; lots carry `isDerived`.
+
+Rejected:
+
+- Storing derived lots: they would have to be invalidated on every activity
+  change, a removed-at-source flag or a relink; a replay is cheap at personal
+  scale.
+- A share-count tolerance (as `checkpoints.ts` uses for day change): a cost
+  that is a little wrong would be shown as known.
+- Average cost instead of FIFO: the roadmap names FIFO, and lots keep the
+  dates later term splits need.

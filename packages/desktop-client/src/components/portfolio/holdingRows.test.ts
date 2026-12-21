@@ -50,6 +50,7 @@ function position(
     value: value === null ? null : money(value),
     valueFrom: 'price',
     costBasis: value === null || gain === null ? null : money(value - gain),
+    basis: null,
     unrealizedGain: gain === null ? null : money(gain),
     dayChange: day && {
       on: day.on,

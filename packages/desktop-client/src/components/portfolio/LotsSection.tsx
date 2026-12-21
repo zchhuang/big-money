@@ -57,7 +57,11 @@ export function LotsSection({
       bought:
         lot.purchasedOn === null ? (
           <span style={dim}>
-            <Trans>Dates not reported</Trans>
+            {lot.isDerived ? (
+              <Trans>Before the trades read</Trans>
+            ) : (
+              <Trans>Dates not reported</Trans>
+            )}
           </span>
         ) : (
           <span style={styles.tnum}>
@@ -73,7 +77,10 @@ export function LotsSection({
     };
   });
   const total = lots.length > 1 ? lotFigures(lots, currency) : null;
-  const hasUnreported = lots.some(({ isReported }) => !isReported);
+  const hasDerived = lots.some(({ isDerived }) => isDerived);
+  const hasUnreported = lots.some(
+    ({ isReported, isDerived }) => !isReported && !isDerived,
+  );
 
   return (
     <View role="region" aria-label={t('Tax lots')} style={{ gap: 10 }}>
@@ -222,7 +229,13 @@ export function LotsSection({
         </div>
       )}
       <span style={{ ...dim, fontSize: 12 }}>
-        {hasUnreported ? (
+        {hasDerived ? (
+          <Trans>
+            Where the broker sends no cost, lots are calculated from your
+            trades, first in first out. Shares held before the trades read have
+            no cost.
+          </Trans>
+        ) : hasUnreported ? (
           <Trans>
             As the broker reports them. One that sends no lots shows all its
             shares on one line.

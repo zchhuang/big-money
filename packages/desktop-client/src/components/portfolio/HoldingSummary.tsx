@@ -8,6 +8,8 @@ import * as monthUtils from '@actual-app/core/shared/months';
 import { useLocale } from '#hooks/useLocale';
 
 import { Amount } from './Amount';
+import { basisGapSentence } from './basisText';
+import { CostAmount } from './CostAmount';
 import { dayUnknownSentence } from './dayChangeText';
 import { percentOf, shownDay, totalOf } from './holdingRows';
 import type { HoldingRow } from './holdingRows';
@@ -48,6 +50,9 @@ export function HoldingSummary({
   const accounts = new Set(rows.flatMap(({ accountIds }) => accountIds)).size;
 
   const shortDay = (date: string) => monthUtils.format(date, 'MMM d', locale);
+  const longDay = (date: string) =>
+    monthUtils.format(date, 'MMM d, yyyy', locale);
+  const month = (date: string) => monthUtils.format(date, 'MMMM yyyy', locale);
   const join = (...parts: Array<string | null | false>) =>
     parts.filter(Boolean).join(', ');
   const signed = (percent: number | null, digits?: number) =>
@@ -162,8 +167,20 @@ export function HoldingSummary({
     {
       key: 'cost',
       label: t('Total cost'),
-      figure: <Amount sum={figures.cost} money={money} />,
-      context: t('as the broker reports it'),
+      figure: (
+        <CostAmount
+          sum={figures.cost}
+          costFrom={figures.costFrom}
+          money={money}
+          held={only?.quantity}
+        />
+      ),
+      context:
+        figures.cost.missing > figures.costShorts && figures.costFrom.gap
+          ? basisGapSentence(t, figures.costFrom.gap, longDay, month)
+          : figures.costFrom.derived > 0
+            ? t('calculated from your trades, first in first out')
+            : t('as the broker reports it'),
     },
     {
       key: 'gain',

@@ -7,6 +7,7 @@ import type {
 
 import type { FinancialAccount } from '#financial/models';
 
+import type { BasedPosition } from './derived-basis';
 import type { HoldingSnapshot, Security } from './models';
 import { reconcileValue } from './reconciliation';
 import type { BrokerTotal } from './reconciliation';
@@ -19,7 +20,8 @@ import type { SnapshotValuation } from './valuation';
 
 export type AccountInputs = {
   account: FinancialAccount;
-  snapshot: HoldingSnapshot | null;
+  /** Its positions with their cost from trades (`withDerivedBasis`). */
+  snapshot: (HoldingSnapshot & { positions: BasedPosition[] }) | null;
   broker: BrokerTotal | undefined;
   collections: readonly AccountCollection[];
 };
@@ -98,6 +100,8 @@ export function summarizeAccount(
         unknownValues: 0,
         knownBasis: 0,
         unknownBasis: 0,
+        derivedBasis: 0,
+        partialBasis: 0,
         stale: null,
         reconciliation: { status: 'not-checked', reason: 'no-holdings' },
       },
@@ -124,6 +128,8 @@ export function summarizeAccount(
       unknownValues: valued.unknownValues,
       knownBasis: valued.knownBasis,
       unknownBasis: valued.unknownBasis,
+      derivedBasis: valued.derivedBasis,
+      partialBasis: valued.partialBasis,
       stale: staleness(
         snapshot,
         valued.priceAsOf,
@@ -162,6 +168,8 @@ export function portfolioTotals(
       unknownValues: number;
       knownBasis: number;
       unknownBasis: number;
+      derivedBasis: number;
+      partialBasis: number;
       unreconciled: number;
       stale: number;
     }
@@ -179,6 +187,8 @@ export function portfolioTotals(
       unknownValues: 0,
       knownBasis: 0,
       unknownBasis: 0,
+      derivedBasis: 0,
+      partialBasis: 0,
       unreconciled: 0,
       stale: 0,
     };
@@ -195,6 +205,8 @@ export function portfolioTotals(
     entry.unknownValues += account.unknownValues;
     entry.knownBasis += account.knownBasis;
     entry.unknownBasis += account.unknownBasis;
+    entry.derivedBasis += account.derivedBasis;
+    entry.partialBasis += account.partialBasis;
     if (account.reconciliation.status === 'unreconciled') entry.unreconciled++;
     if (account.stale) entry.stale++;
   }
@@ -216,6 +228,8 @@ export function portfolioTotals(
         unknownValues: entry.unknownValues,
         knownBasis: entry.knownBasis,
         unknownBasis: entry.unknownBasis,
+        derivedBasis: entry.derivedBasis,
+        partialBasis: entry.partialBasis,
         unreconciled: entry.unreconciled,
         stale: entry.stale,
       };

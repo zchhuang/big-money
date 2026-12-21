@@ -11,6 +11,7 @@ import { css } from '@emotion/css';
 import { useLocale } from '#hooks/useLocale';
 
 import { Amount, toneOf } from './Amount';
+import { CostAmount } from './CostAmount';
 import { dayUnknownLabel, sinceLabel } from './dayChangeText';
 import { HoldingName } from './HoldingName';
 import { percentOf, shownDay } from './holdingRows';
@@ -124,7 +125,8 @@ export function HoldingsTable({
       locale,
     );
   function figureCells(
-    figures: Figures & Partial<Pick<HoldingRow, 'dayGap' | 'pricedOn'>>,
+    figures: Figures &
+      Partial<Pick<HoldingRow, 'dayGap' | 'pricedOn' | 'quantity'>>,
     isCash: boolean,
     averageCost: ReactNode,
   ) {
@@ -165,7 +167,18 @@ export function HoldingsTable({
           )}
         </td>
         <td style={styles.tnum}>{isCash ? none : averageCost}</td>
-        <td>{isCash ? none : <Amount sum={figures.cost} money={money} />}</td>
+        <td>
+          {isCash ? (
+            none
+          ) : (
+            <CostAmount
+              sum={figures.cost}
+              costFrom={figures.costFrom}
+              money={money}
+              held={figures.quantity}
+            />
+          )}
+        </td>
         <td>
           {isCash ? none : <Amount sum={figures.gain} money={money} isChange />}
         </td>

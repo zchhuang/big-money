@@ -8,6 +8,7 @@ import type { Currency, Money } from '#financial/models';
 
 import { isAlwaysOpen } from './day-change';
 import type { DayChangeInputs } from './day-change';
+import type { BasedPosition } from './derived-basis';
 import type { HoldingSnapshot, Position, Security } from './models';
 import { tradingDayOf } from './trading-days';
 import {
@@ -33,21 +34,27 @@ function minorIn(currency: Currency, value: Money | null): bigint | null {
  * purchase date.
  */
 export function positionLots(
-  position: Position,
+  position: BasedPosition,
   accountId: string,
   currency: Currency,
 ): PortfolioLot[] {
-  const { side, taxLots } = position;
+  const { side, taxLots, derived } = position;
   const isReported = taxLots.length > 0;
+  // With no lots from the broker, the lots its trades give (W5.3).
+  const derivedLots =
+    !isReported && derived && derived.source !== 'unknown'
+      ? derived.lots.map(lot => ({ ...lot, costBasis: lot.cost }))
+      : null;
   const lots = isReported
     ? taxLots
-    : [
+    : (derivedLots ?? [
         {
           quantity: position.quantity,
           costBasis: position.costBasis,
           purchasedOn: null,
         },
-      ];
+      ]);
+  const isDerived = derivedLots !== null;
   const money = (minor: bigint | null) =>
     minor === null
       ? null
@@ -57,9 +64,13 @@ export function positionLots(
           minor: minor.toString(),
         };
   // Stored lots have no order of their own: the oldest first, undated last.
-  const ordered = [...lots].sort((a, b) =>
-    (a.purchasedOn ?? '9999').localeCompare(b.purchasedOn ?? '9999'),
-  );
+  // Derived lots are in the order they were bought, the shares held before
+  // the trades read first.
+  const ordered = isDerived
+    ? lots
+    : [...lots].sort((a, b) =>
+        (a.purchasedOn ?? '9999').localeCompare(b.purchasedOn ?? '9999'),
+      );
   const whole = positionValue(position, currency).value;
   const scale = Math.max(
     ...[position, ...ordered].map(({ quantity }) => quantity.scale),
@@ -89,6 +100,7 @@ export function positionLots(
       accountId,
       side,
       isReported,
+      isDerived,
       purchasedOn,
       quantity,
       cost: money(cost),

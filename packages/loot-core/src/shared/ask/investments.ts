@@ -79,6 +79,10 @@ export async function investments(
     (sum, { unknownBasis }) => sum + unknownBasis,
     0,
   );
+  const derived = portfolio.accounts.reduce(
+    (sum, { derivedBasis }) => sum + derivedBasis,
+    0,
+  );
   const stale = portfolio.accounts.filter(entry => entry.stale !== null);
   const off = portfolio.accounts.filter(
     ({ reconciliation }) => reconciliation.status === 'unreconciled',
@@ -91,6 +95,11 @@ export async function investments(
       ...(unpriced > 0 ? [`${unpriced} holding(s) have no known value.`] : []),
       ...(noCost > 0
         ? [`${noCost} holding(s) have no known cost, so no gain.`]
+        : []),
+      ...(derived > 0
+        ? [
+            `${derived} holding(s) have a cost calculated from their trades, first in first out, as the broker sends none.`,
+          ]
         : []),
       ...(stale.length > 0
         ? [`${stale.length} account(s) may be out of date.`]
