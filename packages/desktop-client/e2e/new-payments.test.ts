@@ -46,9 +46,9 @@ test.describe('New payments that are not like the others', () => {
     await expect(list()).toContainText('Money moved');
     // Nothing moved by itself.
     await expect(tableCategory()).toHaveText('Car');
-    await expect(
-      page.getByRole('region', { name: 'Needs you' }),
-    ).toMatchThemeScreenshots();
+    const lane = page.getByRole('region', { name: 'Needs you' });
+    await expect(lane).toContainText('3 need a category');
+    await expect(lane).toMatchThemeScreenshots();
 
     await press('Move outside the month');
     await expect(tires()).toHaveCount(0);
