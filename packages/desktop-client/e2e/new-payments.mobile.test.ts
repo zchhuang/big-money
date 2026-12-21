@@ -26,7 +26,10 @@ test.describe('Mobile: new payments that are not like the others', () => {
       .getByRole('list', { name: 'Payments that are not like the others' })
       .getByRole('listitem');
     await expect(rows).toHaveCount(2);
-    await expect(page).toMatchThemeScreenshots();
+    // Only the lane: the counts in the tabs around it load on their own.
+    await expect(
+      page.getByRole('region', { name: 'Needs you' }),
+    ).toMatchThemeScreenshots();
     await rows
       .first()
       .getByRole('button', { name: /^Move outside the month/ })
