@@ -508,3 +508,29 @@ export function demoPortfolioBatches(): SourceBatch[] {
     accountBatches(account, days, prices, events),
   );
 }
+
+/**
+ * Each demo security's close on every demo trading day, oldest first, for
+ * the market-data fixture that stands in for Tiingo on dev and e2e servers.
+ */
+export function demoCloses(): Array<{
+  ticker: string;
+  name: string;
+  type: string;
+  /** A year's growth, for prices before the first read. */
+  growth: number;
+  closes: Array<{ day: string; cents: number }>;
+}> {
+  const days = tradingDays();
+  const prices = demoPrices(days);
+  return Object.entries(SECURITIES).map(([ticker, { name, type, growth }]) => ({
+    ticker,
+    name,
+    type,
+    growth,
+    closes: days.map((day, index) => ({
+      day,
+      cents: prices.get(ticker)?.[index] ?? 0,
+    })),
+  }));
+}

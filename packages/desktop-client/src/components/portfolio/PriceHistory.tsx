@@ -7,6 +7,8 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import * as monthUtils from '@actual-app/core/shared/months';
 import type {
+  MarketAssetType,
+  PortfolioActivity,
   PortfolioClose,
   PortfolioDayChange,
   PortfolioDayChangeGap,
@@ -37,6 +39,11 @@ type PriceHistoryProps = {
   currencyCode: string;
   /** Sold, it has no day change: only the closes kept while it was held. */
   isHeld: boolean;
+  /** Its ticker and kind, when market data can price it. */
+  listing: { symbol: string; assetType: MarketAssetType } | null;
+  averageCost: PortfolioPrice | null;
+  /** Its buys and sales, for the chart. */
+  activity: readonly PortfolioActivity[];
 };
 
 function decimal({ units, scale }: PortfolioPrice) {
@@ -52,6 +59,9 @@ export function PriceHistory({
   gap,
   currencyCode,
   isHeld,
+  listing,
+  averageCost,
+  activity,
 }: PriceHistoryProps) {
   const { t } = useTranslation();
   const locale = useLocale();
@@ -104,7 +114,13 @@ export function PriceHistory({
                 )
             : dayUnknownSentence(t, gap, shortDay)}
       </span>
-      <PriceChart closes={closes} currencyCode={currencyCode} />
+      <PriceChart
+        closes={closes}
+        currencyCode={currencyCode}
+        listing={listing}
+        averageCost={averageCost}
+        activity={activity}
+      />
       {rows.length === 0 ? (
         <span style={dim}>
           <Trans>No closing price has been kept for it yet.</Trans>

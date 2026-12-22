@@ -95,6 +95,13 @@ test.describe('Portfolio', () => {
     await expect(
       page.getByRole('region', { name: 'Tax lots' }).getByRole('row'),
     ).toHaveCount(9);
+    // Market data has drawn the price, and the value back to the trades.
+    await expect(
+      page.getByRole('group', { name: 'Change over the range' }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Value over time' }),
+    ).toContainText('times the market close');
     await expect(page).toMatchThemeScreenshots();
 
     await where.getByRole('link', { name: 'Roth IRA' }).click();
@@ -128,6 +135,13 @@ test.describe('Portfolio', () => {
     await expect(page.getByRole('group', { name: 'Total cost' })).toContainText(
       'calculated from your trades',
     );
+    // Market data has drawn the price, and the value back to the trades.
+    await expect(
+      page.getByRole('group', { name: 'Change over the range' }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Value over time' }),
+    ).toContainText('times the market close');
     await expect(page).toMatchThemeScreenshots();
 
     // Its trades explain 60 of its 210 shares.

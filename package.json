@@ -21,7 +21,7 @@
     "start": "yarn start:browser",
     "start:server": "yarn workspace @actual-app/sync-server start",
     "start:server-monitor": "yarn workspace @actual-app/sync-server start-monitor",
-    "start:test-server": "ACTUAL_HOSTNAME=127.0.0.1 ACTUAL_PORT=5007 ACTUAL_DATA_DIR=\"$PWD/.local-data/test-server\" BACKUP=off PLAID_ENABLED=false NODE_ENV=development BROWSER_OPEN=localhost:5007 yarn npm-run-all --parallel 'start:server-monitor' 'start'",
+    "start:test-server": "ACTUAL_HOSTNAME=127.0.0.1 ACTUAL_PORT=5007 ACTUAL_DATA_DIR=\"$PWD/.local-data/test-server\" BACKUP=off PLAID_ENABLED=false MARKET_DATA_FIXTURE=1 NODE_ENV=development BROWSER_OPEN=localhost:5007 yarn npm-run-all --parallel 'start:server-monitor' 'start'",
     "start:server-dev": "NODE_ENV=development BROWSER_OPEN=localhost:5006 yarn npm-run-all --parallel 'start:server-monitor' 'start'",
     "start:desktop": "yarn desktop-dependencies && npm-run-all --parallel 'start:desktop-*'",
     "desktop-dependencies": "npm-run-all --parallel rebuild-electron build:plugins-service",

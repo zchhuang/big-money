@@ -7,6 +7,7 @@ import { createProfileSecrets } from '#profiles/secrets';
 import { profileOf, withConnectorSecretsKey } from '#profiles/secrets-testing';
 import { createReadKey, removeReadKey } from '#read-keys/service';
 
+import { createDemoMarketProvider } from './demo';
 import { createMarketDataRepository } from './repository';
 import { fakeFetch, fixtureBar, json, usd } from './testing';
 
@@ -266,5 +267,44 @@ describe('the market-data routes', () => {
       removeReadKey('genericAdmin', created.id);
       await change(OWNER, { tiingoKey: null });
     }
+  });
+});
+
+describe('the demo market data of development servers', () => {
+  const demo = express()
+    .use(express.json())
+    .use(
+      createMarketDataRouter({
+        runtime: () =>
+          createMarketDataRuntime({
+            db: getAccountDb().db,
+            secrets: () => null,
+            fetch: provider.fetch,
+            fixture: createDemoMarketProvider(),
+          }),
+        onTiingoKeyChanged: () => undefined,
+      }),
+    );
+
+  it('answers for Tiingo with no key and no request, ending on the demo broker closes', async () => {
+    const settingsRes = await request(demo)
+      .get('/settings')
+      .set('x-actual-token', OWNER);
+    expect(settingsRes.body.data.hasTiingoKey).toBe(true);
+    const res = await request(demo)
+      .post('/history')
+      .set('x-actual-token', OWNER)
+      .send({ symbol: 'HTMX', range: 'max', interval: 'monthly' });
+    expect(res.status).toBe(200);
+    const history = res.body.data;
+    expect(history.historyStart).toBe('2019-01-02');
+    // demo.ts: HTMX closes at 284.16 on its last day, after 282.91.
+    expect(history.through).toBe('2026-12-10');
+    expect(history.summary.last.close).toEqual(usd('284.16'));
+    // A fund's dividends make its total return beat its price return.
+    expect(history.summary.totalReturnPct).toBeGreaterThan(
+      history.summary.priceReturnPct,
+    );
+    expect(provider.seen).toEqual([]);
   });
 });

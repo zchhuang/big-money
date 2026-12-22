@@ -1526,6 +1526,24 @@ export function createFinancialService(
             ),
           )
           .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)),
+        activityCoverage: summaries.flatMap(({ accountId, source }) => {
+          const read = coverage.find(
+            entry =>
+              source !== null &&
+              entry.source.provider === source.provider &&
+              entry.source.connectionId === source.connectionId,
+          );
+          return read
+            ? [
+                {
+                  accountId,
+                  from: read.from,
+                  to: read.to,
+                  hasRefused: read.refusedOn.length > 0,
+                },
+              ]
+            : [];
+        }),
       };
     },
     // Maps a canonical account to one Actual account in one of the profile's

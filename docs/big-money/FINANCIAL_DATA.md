@@ -486,29 +486,35 @@ Plaid's numbers are read through `String()` into the exact parsers, and never
 go through float arithmetic. Activity amounts change sign on the integer
 string, since Plaid's positive amount means cash out.
 
-Portfolio money (values, cost basis, amounts, fees) keeps sub-cent digits
-rather than rounding (Sandbox holdings values carry up to 5 decimals), within
-two limits that catch float noise:
+Activity money (amounts, fees) keeps sub-cent digits rather than rounding,
+within two limits that catch float noise:
 
 - at most 4 digits past the currency's scale (6 for USD);
 - at most 15 significant digits.
 
 A double prints up to 17 significant digits, and its noise sits in the last
-ones: `3 * 123456.1` prints as `370368.30000000005`. Money past either limit
-is not stored as exact:
+ones: `3 * 123456.1` prints as `370368.30000000005`. An activity amount or fee
+past either limit is rounded to the currency's minor unit, half away from
+zero, so a fraction of a cent never costs the record. One with more than 15
+digits after rounding still rejects it (`financial-precision-loss`).
 
-- an activity amount or fee is rounded to the currency's minor unit, half away
-  from zero, so a fraction of a cent never costs the record. One with more than
-  15 digits after rounding still rejects it (`financial-precision-loss`);
-- a holding's value or cost basis is optional, so it is left out, as below.
+**What Plaid computed is rounded to the cent** (since 2026-12-22). A holding's
+value (`institution_value`), its cost basis (`cost_basis`) and each tax lot's
+cost basis are doubles Plaid works out, such as `4417.3245` or
+`1234.5600000000002`. Each is rounded from the decimal Plaid printed (never by
+float arithmetic) to the currency's minor unit, half away from zero, the same
+rule as valuation and activity. Every reader (totals, gain, average cost,
+derived cost) works in the minor unit, so a cost kept at a finer scale was
+ignored as unknown, and one with float noise was dropped: both showed as an
+unknown average and total cost. A value that cannot be read at all (17 digits
+before the point) is still left out (null), and the position is kept.
 
-What Plaid computed is optional, and is left out rather than rejected when it
-cannot be read exactly:
+A snapshot stored before the rule keeps its old figures; the next refresh's
+digest differs, so it writes a new snapshot with the cost, with no migration.
+Day-by-day cost before that refresh stays as it was read.
 
-- A holding's value or cost basis (or a lot's) can carry float noise, for
-  example `1234.5600000000002`. It is sent as null and the position is kept.
-- A security's close price that cannot be read exactly is null, so the
-  security and its holdings are kept.
+A security's close price that cannot be read exactly is null, so the security
+and its holdings are kept.
 
 What the position is built on still rejects the account's holdings: its
 quantity and price, and its currency. Only USD is supported, so one holding in

@@ -216,8 +216,8 @@ describe('Plaid portfolio adapter', () => {
         side: 'long',
         quantity: { units: '125', scale: 1 },
         price: { code: 'USD', units: '10125', scale: 2 },
-        // Sub-cent digits are kept, not rounded.
-        value: { code: 'USD', scale: 3, minor: '1265625' },
+        // Plaid's computed value is rounded to the cent, half away from zero.
+        value: { code: 'USD', scale: 2, minor: '126563' },
         costBasis: null,
       }),
     ]);
@@ -283,7 +283,7 @@ describe('Plaid portfolio adapter', () => {
     ]);
   });
 
-  it('keeps a position whose value carries a float artifact, without the value', () => {
+  it('keeps a position whose value carries a float artifact, rounded to the cent', () => {
     // Plaid computes value as quantity times price, so it can arrive with
     // more digits than any real amount has.
     apply([
@@ -304,8 +304,8 @@ describe('Plaid portfolio adapter', () => {
     ).toEqual([
       expect.objectContaining({
         quantity: { units: '125', scale: 1 },
-        value: null,
-        costBasis: null,
+        value: { code: 'USD', scale: 2, minor: '123456' },
+        costBasis: { code: 'USD', scale: 2, minor: '100000' },
         taxLots: [],
       }),
     ]);
@@ -354,6 +354,55 @@ describe('Plaid portfolio adapter', () => {
     ]);
   });
 
+  it.each([
+    // Plaid's cost basis is a computed double: four decimals, or float noise.
+    ['four decimals', 1104.3245, '110432'],
+    ['float noise', 1104.3200000000002, '110432'],
+    ['half a cent, away from zero', 1104.325, '110433'],
+  ])(
+    'reads a cost basis with %s to the cent, so the gain is known',
+    (_, costBasis, minor) => {
+      apply([
+        account('brokerage'),
+        covered('brokerage'),
+        securityRecord(security()),
+        holdingRecord(holding({ cost_basis: costBasis })),
+      ]);
+      expect(run().rejected).toEqual([]);
+      const [position] = financial().portfolioHoldings().positions;
+      expect(position).toMatchObject({
+        costBasis: { code: 'USD', scale: 2, minor },
+        basis: { source: 'broker' },
+        // 12.5 × 101.25 = 1265.625, so the value is 1265.63.
+        value: { code: 'USD', scale: 2, minor: '126563' },
+        unrealizedGain: {
+          code: 'USD',
+          scale: 2,
+          minor: String(126563 - Number(minor)),
+        },
+      });
+    },
+  );
+
+  it('fills in the cost a snapshot read before the rounding left out, at the next refresh', () => {
+    apply([
+      account('brokerage'),
+      covered('brokerage'),
+      securityRecord(security()),
+      holdingRecord(holding({ cost_basis: 1104.3245 })),
+    ]);
+    run();
+    // The snapshot as the rule before 2026-12-22 stored it: the cost kept
+    // its four decimals, which no reader could use.
+    db.prepare('UPDATE portfolio_holding_snapshots SET digest = ?').run('old');
+    apply([]); // The next sync advances the revision with nothing new.
+    expect(run().portfolio?.snapshots).toMatchObject({ written: 1 });
+    expect(
+      financial().portfolio.latestHoldings(accountId('brokerage'))?.positions[0]
+        .costBasis,
+    ).toEqual({ code: 'USD', scale: 2, minor: '110432' });
+  });
+
   it('accepts tax lots that leave out optional fields', () => {
     const { cost_basis: _, ...lot } = {
       quantity: 12.5,
@@ -387,15 +436,15 @@ describe('Plaid portfolio adapter', () => {
 
   it.each([
     // Float noise in six-digit amounts, as Node prints them.
-    ['value', { institution_value: 3 * 123456.1 }],
-    ['cost basis', { cost_basis: 6 * 123456.1 }],
+    ['value', { institution_value: 3 * 123456.1 }, '37036830'],
+    ['cost basis', { cost_basis: 6 * 123456.1 }, '74073660'],
     // More digits past the cent than any USD amount carries.
-    ['value', { institution_value: 1e-7 }],
+    ['value', { institution_value: 1e-7 }, '0'],
     // Seventeen significant digits, which a double cannot hold exactly.
-    ['value', { institution_value: 12345678901234568 }],
+    ['value', { institution_value: 12345678901234568 }, null],
   ])(
-    'leaves out a %s with float noise rather than storing it as exact',
-    (_, patch) => {
+    'rounds a %s Plaid computed to the cent, and leaves out one it cannot read',
+    (_, patch, minor) => {
       apply([
         account('brokerage'),
         covered('brokerage'),
@@ -408,7 +457,7 @@ describe('Plaid portfolio adapter', () => {
           ?.positions ?? [];
       expect(
         'institution_value' in patch ? position.value : position.costBasis,
-      ).toBeNull();
+      ).toEqual(minor === null ? null : { code: 'USD', scale: 2, minor });
     },
   );
 
@@ -643,6 +692,25 @@ describe('Plaid portfolio normalization', () => {
         },
       ],
     });
+  });
+
+  it("rounds a tax lot's computed cost basis to the cent", () => {
+    const lot = {
+      institution_lot_id: null,
+      original_purchase_datetime: null,
+      quantity: 12.5,
+      purchase_price: 45.015,
+      cost_basis: 562.6875,
+      current_value: null,
+      position_type: HoldingTaxLotPositionType.Long,
+    };
+    expect(plaidPosition(holding({ tax_lots: [lot] }), usd).taxLots).toEqual([
+      {
+        quantity: { units: '125', scale: 1 },
+        costBasis: { code: 'USD', scale: 2, minor: '56269' },
+        purchasedOn: null,
+      },
+    ]);
   });
 
   it('keeps no tax lots when one lot has no quantity, rather than losing the position', () => {

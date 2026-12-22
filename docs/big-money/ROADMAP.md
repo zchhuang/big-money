@@ -931,7 +931,11 @@ two, L three or more.
   days, missing days and figures from stored bars, `actual market history` and
   `actual market search`, and Claude's `market_history` and `market_search`
   with a read-only key. Holdings are backfilled when a key is saved, at start
-  and nightly, within the free limits.** _Depends on:_ W6.1 for keys per
+  and nightly, within the free limits.** **Status (2026-12-22): a holding's
+  page draws its price from market data, over 1M to Max, price or total
+  return, with its trades and average cost, and its value back as far as its
+  trades are read (`claude/cost-and-live-charts`). The portfolio page's value
+  is still only the days read.** _Depends on:_ W6.1 for keys per
   profile; W8.1 jobs.
 
 **Done when:** a supplied brokerage snapshot reconciles to the application;

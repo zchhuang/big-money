@@ -1129,6 +1129,21 @@ describe('one holding', () => {
     expect(points()[1]).toEqual(['2026-12-11', '200000', null]);
   });
 
+  it('says which days each account had its trades read, and leaves out one never read', () => {
+    read({ broker: 'one', day: '2026-12-10', price: '10000' });
+    read({ broker: 'two', day: '2026-12-11', price: '10000', window: null });
+    const detail = holding();
+    const one = detail.accounts.find(({ name }) => name === 'one');
+    expect(detail.activityCoverage).toEqual([
+      {
+        accountId: one?.accountId,
+        from: '2026-01-01',
+        to: '2026-12-10',
+        hasRefused: false,
+      },
+    ]);
+  });
+
   it('ends at zero when it was sold, and keeps its page', () => {
     read({ day: '2026-12-09', price: '10000', position: cost('90000') });
     const { holdingId } = holding();

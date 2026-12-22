@@ -1,5 +1,7 @@
 import { send } from '@actual-app/core/platform/client/connection';
 import type {
+  MarketHistory,
+  MarketHistoryQuery,
   PortfolioAccountDetail,
   PortfolioHoldingDetail,
   PortfolioHoldings,
@@ -93,5 +95,42 @@ export const portfolioQueries = {
       },
       refetchOnWindowFocus: true,
       staleTime: 60_000,
+    }),
+};
+
+/**
+ * A ticker's market prices (W5.8), or why there are none: the charts then
+ * draw what the broker sent. `no-key`: no Tiingo key is saved; `not-found`:
+ * no provider knows the ticker; anything else (a limit, an outage, no
+ * server) is `unavailable`. Never an error: a chart is not worth one.
+ */
+export type MarketState =
+  | { kind: 'ready'; history: MarketHistory }
+  | { kind: 'none'; reason: 'no-key' | 'not-found' | 'unavailable' };
+
+export const marketQueries = {
+  all: () => ['market-data'],
+  history: (query: MarketHistoryQuery) =>
+    queryOptions<MarketState>({
+      queryKey: [...marketQueries.all(), 'history', query],
+      queryFn: async () => {
+        const result = await send('market-data-history', query);
+        if ('error' in result) {
+          return {
+            kind: 'none',
+            reason:
+              result.error === 'market-data-no-key'
+                ? 'no-key'
+                : result.error === 'market-data-not-found' ||
+                    result.error === 'market-data-not-stored'
+                  ? 'not-found'
+                  : 'unavailable',
+          };
+        }
+        return { kind: 'ready', history: result.data };
+      },
+      // Closes are daily: asked again after an hour, or when it is opened.
+      staleTime: 60 * 60_000,
+      retry: false,
     }),
 };

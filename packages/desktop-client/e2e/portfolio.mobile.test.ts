@@ -65,6 +65,13 @@ test.describe('Mobile Portfolio', () => {
     await expect(
       page.getByRole('region', { name: 'Where you hold it' }),
     ).toContainText('57,602.64');
+    // Market data has drawn the price, and the value back to the trades.
+    await expect(
+      page.getByRole('group', { name: 'Change over the range' }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Value over time' }),
+    ).toContainText('times the market close');
     await expect(page).toMatchThemeScreenshots();
 
     await page.getByRole('button', { name: 'Back' }).click();

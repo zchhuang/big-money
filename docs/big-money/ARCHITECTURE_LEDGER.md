@@ -2166,3 +2166,41 @@ Rejected:
   that is a little wrong would be shown as known.
 - Average cost instead of FIFO: the roadmap names FIFO, and lots keep the
   dates later term splits need.
+
+### L068 — Plaid's computed figures are rounded to the cent; a holding's charts read market data
+
+**Status:** implemented on `claude/cost-and-live-charts` (2026-12-22, W5.3 and
+W5.8). Contracts: [FINANCIAL_DATA.md](FINANCIAL_DATA.md) (Plaid's numbers),
+[MARKET_DATA.md](MARKET_DATA.md#screens-that-use-it),
+`PortfolioHoldingDetail.activityCoverage` in
+`loot-core/src/types/models/portfolio.ts`.
+
+- **Computed figures in the minor unit.** `plaid/normalize.ts` rounds a
+  holding's value, its cost basis and each lot's cost basis to the currency's
+  minor unit, half away from zero, from the printed decimal. Before, it kept
+  finer digits (the earlier rule for portfolio money), which no reader used: every
+  total, gain, average and derived cost compares the money's scale with the
+  account's, so a cost of `4417.3245` read as unknown; and one with float noise
+  was dropped. Activity amounts and fees keep their exact digits, as before.
+- **No migration.** The snapshot digest covers the rounded figures, so the
+  next refresh (which raises the Plaid revision) writes a new snapshot.
+- **A holding's charts read market data on the client.** The price chart and
+  the value worked back through the trades join two read models in pure
+  functions (`marketPrices.ts`, `marketValue.ts`); the financial module does
+  not read market storage (L065 keeps it public and apart). The holding detail
+  carries each account's activity coverage, so the client knows from when the
+  trades are complete.
+- **A fixture for development and e2e.** `MARKET_DATA_FIXTURE=1`, honored only
+  where fixture data is allowed, answers for Tiingo with the demo's invented
+  prices; it is imported on first use, so a deployment never loads it.
+
+Rejected:
+
+- Rounding at every reader instead: the scale check is in several places
+  (valuation, holding lots, derived cost, the client's sums), and any new
+  reader would repeat the bug.
+- Working the value back on the server: it would make the financial module
+  read market-data storage, which L065 keeps per server and apart from
+  profile data.
+- Backfilling the portfolio page's value from every holding in this change:
+  it needs a history request per holding on each visit; left for later.
