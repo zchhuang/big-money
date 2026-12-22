@@ -4,7 +4,7 @@ Big Money can look up any US stock, ETF or mutual fund by ticker or name, get
 its latest price, and keep its daily price history on the server (W5.8,
 architecture ledger L065). It lives in `packages/sync-server/src/market-data/`.
 The search screen, the security page and watchlists are later work; this is the
-server, its loot-core handlers and the key setting.
+server, its loot-core handlers, the key setting, and the holding page's charts.
 
 ## What it does
 
@@ -49,6 +49,42 @@ server, its loot-core handlers and the key setting.
 Prices are exact decimals, read from the decimal the provider printed and
 stored as text, never as floating point. Provider bars are a source of their
 own: they never replace the closes a broker reports through Plaid.
+
+## Screens that use it
+
+Since 2026-12-22, a holding's page (`components/portfolio/`):
+
+- **Price chart** (`PriceChart.tsx`). It asks `market-data-history` for the
+  holding's ticker when its type is a stock, ETF or mutual fund, and draws the
+  answer only when the ticker is not stored as another kind of security
+  (L034; a kind not known yet counts). Ranges 1M, 3M, 6M, YTD, 1Y (daily
+  bars), 5Y (weekly) and Max (monthly), each back from the last stored day; a
+  toggle between the close and the adjusted close ("Total return"); the change
+  and percent over the range from the history's `summary`; the hover shows the
+  day and price; buys and sales are triangles (up, down) and the average cost a
+  dashed level, hidden in privacy mode. Without a key, for a ticker no
+  provider knows, or when market data cannot be reached, it draws the closes
+  the broker sent, as before, and says why.
+- **Value over time** (`marketValue.ts`, pure). When every account that holds
+  it, or traded it, has its activity read from a day on, through its last
+  holdings read, with nothing refused, the shares held each day are worked
+  back from today's through the trades and valued at that day's close, back
+  to the latest start of those accounts' activity (24 months after **Load
+  history**). Otherwise it keeps the values read, and says why: a short, no
+  activity, activity behind, a refused record, trades that explain more
+  shares than held, or no closes. A split the closes show (the adjusted close
+  over the close moves by a quarter or more) and no record explains starts
+  the line after it.
+
+The portfolio page's value chart has the same ranges, but its history is still
+only the days read: summing the worked-back values over every holding is later
+work.
+
+**Development and e2e servers** set `MARKET_DATA_FIXTURE=1`
+(`yarn start:test-server`, and `e2e/server/start-server.mjs` with the
+financial store): the demo's invented prices from 2019 stand in for Tiingo for
+every profile, with no key and no network (`market-data/demo.ts`). A
+deployment (no `NODE_ENV` of `development` or `test`) never has it.
 
 ## Providers
 

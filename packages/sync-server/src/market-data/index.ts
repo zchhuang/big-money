@@ -10,7 +10,7 @@ import type Database from 'better-sqlite3';
 import type { ProfileSecrets } from '#profiles/secrets';
 
 import { createLimiter } from './limits';
-import type { ProviderId } from './models';
+import type { MarketDataProvider, ProviderId } from './models';
 import { createAlphaVantageProvider } from './providers/alpha-vantage';
 import type { Fetch } from './providers/http';
 import { createTiingoProvider } from './providers/tiingo';
@@ -44,6 +44,11 @@ export type MarketDataRuntimeOptions = {
   fetch?: Fetch;
   /** Test addresses; production always uses the providers' own. */
   urls?: { tiingo?: string; alphavantage?: string };
+  /**
+   * Development and e2e servers only: answers for Tiingo for every profile,
+   * with or without a key, and nothing is sent anywhere (server.ts).
+   */
+  fixture?: MarketDataProvider;
 };
 
 export function createMarketDataRuntime({
@@ -52,6 +57,7 @@ export function createMarketDataRuntime({
   now = Date.now,
   fetch,
   urls = {},
+  fixture,
 }: MarketDataRuntimeOptions) {
   const repository = createMarketDataRepository(db);
   const limiter = createLimiter({
@@ -66,7 +72,8 @@ export function createMarketDataRuntime({
 
   function settings(profileId: string): MarketDataSettings {
     return {
-      hasTiingoKey: keyOf(profileId, 'tiingo') !== null,
+      hasTiingoKey:
+        fixture !== undefined || keyOf(profileId, 'tiingo') !== null,
       hasAlphaVantageKey: keyOf(profileId, 'alphavantage') !== null,
     };
   }
@@ -77,6 +84,17 @@ export function createMarketDataRuntime({
 
     /** Null when the server has no key to keep provider keys sealed. */
     open(profileId: string) {
+      if (fixture) {
+        return createMarketDataService({
+          profileId,
+          repository,
+          limiter,
+          inFlight,
+          now,
+          tiingo: fixture,
+          alphaVantage: null,
+        });
+      }
       if (!secrets()) return null;
       const tiingoKey = keyOf(profileId, 'tiingo');
       const alphaVantageKey = keyOf(profileId, 'alphavantage');

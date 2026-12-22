@@ -2,12 +2,15 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 
 import { send } from '@actual-app/core/platform/client/connection';
 import type {
+  MarketHistory,
+  MarketHistoryQuery,
   PortfolioAccountSummary,
   PortfolioActivity,
   PortfolioHoldingDetail,
   PortfolioLot,
 } from '@actual-app/core/types/models';
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 
 import {
@@ -170,16 +173,31 @@ function detailOf(
       { day: '2026-12-08', price: { ...currency, units: '9900' } },
     ],
     activity: [],
+    activityCoverage: [],
     ...patch,
   };
 }
 
 let answer: { data: PortfolioHoldingDetail } | { error: string };
 let asked: unknown[];
+// The market-data server: no key, until a test gives it prices.
+let market: (query: MarketHistoryQuery) =>
+  | { data: MarketHistory }
+  | {
+      error: string;
+    };
+let marketAsked: MarketHistoryQuery[];
 
 beforeEach(() => {
   asked = [];
+  marketAsked = [];
+  market = () => ({ error: 'market-data-no-key' });
   vi.mocked(send).mockImplementation((async (name: string, args: unknown) => {
+    if (name === 'market-data-history') {
+      const query = args as MarketHistoryQuery;
+      marketAsked.push(query);
+      return market(query);
+    }
     if (name !== 'portfolio-holding-get') throw new Error(`unexpected ${name}`);
     asked.push(args);
     return answer;
@@ -752,6 +770,190 @@ describe('HoldingPage charts', () => {
     expect(
       screen.getByText(
         'You no longer hold it. These are the closes kept while you did.',
+      ),
+    ).toBeTruthy();
+  });
+});
+
+// An invented market history: closes from 90.00 to 100.00 over the range,
+// adjusted closes from 85.00, with the figures the server works out.
+function marketHistory(query: MarketHistoryQuery): MarketHistory {
+  const price = (units: string) => ({ ...currency, units });
+  const bar = (day: string, close: string, adjClose: string) => ({
+    day,
+    open: null,
+    high: null,
+    low: null,
+    close: price(close),
+    adjClose: price(adjClose),
+    volume: null,
+  });
+  const bars = [
+    bar('2025-01-02', '9000', '8500'),
+    bar('2025-06-02', '9500', '9200'),
+    bar('2026-12-10', '10000', '10000'),
+  ];
+  return {
+    instrument: {
+      symbol: query.symbol,
+      name: null,
+      assetType: null,
+      exchange: null,
+      isActive: true,
+    },
+    range: query.range ?? null,
+    from: bars[0].day,
+    to: bars[2].day,
+    interval: query.interval ?? 'daily',
+    bars,
+    through: '2026-12-10',
+    historyStart: '2010-01-04',
+    stale: false,
+    storedOnly: false,
+    missingDays: [],
+    missingDayCount: 0,
+    summary: {
+      first: {
+        day: bars[0].day,
+        close: price('9000'),
+        adjClose: price('8500'),
+      },
+      last: {
+        day: bars[2].day,
+        close: price('10000'),
+        adjClose: price('10000'),
+      },
+      days: 400,
+      priceReturnPct: 11.11,
+      totalReturnPct: 17.65,
+      annualizedReturnPct: 8.5,
+      maxDrawdown: null,
+      highestClose: { day: bars[2].day, close: price('10000') },
+      lowestClose: { day: bars[0].day, close: price('9000') },
+    },
+  };
+}
+
+describe('HoldingPage with market data', () => {
+  it('draws the price over each range, with its change, and with dividends put back', async () => {
+    market = query => ({ data: marketHistory(query) });
+    answer = { data: detailOf() };
+    renderPage();
+    const change = async () =>
+      (await screen.findByRole('group', { name: 'Change over the range' }))
+        .textContent;
+    expect(await change()).toBe(
+      '+10.00 +11.11%Price change, Jan 2, 2025 to Dec 10, 2026',
+    );
+    expect(marketAsked).toContainEqual({
+      symbol: 'HTMX',
+      range: '1y',
+      interval: 'daily',
+    });
+    for (const [name, range, interval] of [
+      ['1M', '1m', 'daily'],
+      ['6M', '6m', 'daily'],
+      ['YTD', 'ytd', 'daily'],
+      ['5Y', '5y', 'weekly'],
+      ['Max', 'max', 'monthly'],
+    ] as const) {
+      await userEvent.click(
+        within(screen.getByRole('region', { name: 'Price history' })).getByRole(
+          'button',
+          { name },
+        ),
+      );
+      expect(marketAsked).toContainEqual({ symbol: 'HTMX', range, interval });
+    }
+    await userEvent.click(screen.getByRole('button', { name: 'Total return' }));
+    expect(await change()).toBe(
+      '+15.00 +17.65%With dividends put back, Jan 2, 2025 to Dec 10, 2026',
+    );
+    expect(screen.getByText('Market data, through Dec 10, 2026.')).toBeTruthy();
+  });
+
+  it('draws the closes the broker sent, and says how to get more, without a key', async () => {
+    answer = { data: detailOf() };
+    renderPage();
+    expect(
+      await screen.findByText(
+        'For its price over years, add a Tiingo key in Settings, Market data.',
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('group', { name: 'Change over the range' }),
+    ).toBeNull();
+  });
+
+  it('keeps a ticker stored as another kind of security out of the chart', async () => {
+    market = query => {
+      const history = marketHistory(query);
+      return {
+        data: {
+          ...history,
+          instrument: { ...history.instrument, assetType: 'mutual-fund' },
+        },
+      };
+    };
+    answer = { data: detailOf() };
+    renderPage();
+    expect(
+      await screen.findByText(
+        'Market data knows HTMX as another kind of security, so these are the closes kept.',
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('group', { name: 'Change over the range' }),
+    ).toBeNull();
+  });
+
+  it('works the value back to where the trades start, when every account has them', async () => {
+    market = query => ({ data: marketHistory(query) });
+    const coverage = (accountId: string) => ({
+      accountId,
+      from: '2024-12-11',
+      to: '2026-12-11',
+      hasRefused: false,
+    });
+    answer = {
+      data: detailOf({
+        activityCoverage: [coverage('taxable'), coverage('ira')],
+      }),
+    };
+    renderPage();
+    const region = await screen.findByRole('region', {
+      name: 'Value over time',
+    });
+    expect(
+      await within(region).findByText(
+        'From Jan 2, 2025, each day is the shares your trades show times the market close. Cost is drawn from the days it was read.',
+      ),
+    ).toBeTruthy();
+    expect(marketAsked).toContainEqual({
+      symbol: 'HTMX',
+      from: '2024-12-11',
+      interval: 'daily',
+    });
+  });
+
+  it('says why the value starts at the first read when the trades were never read', async () => {
+    market = query => ({ data: marketHistory(query) });
+    answer = {
+      data: detailOf({
+        activityCoverage: [
+          {
+            accountId: 'taxable',
+            from: '2024-12-11',
+            to: '2026-12-11',
+            hasRefused: false,
+          },
+        ],
+      }),
+    };
+    renderPage();
+    expect(
+      await screen.findByText(
+        'Before the first read, the value needs the trades, and none have been read for an account that holds it.',
       ),
     ).toBeTruthy();
   });

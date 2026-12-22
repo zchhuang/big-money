@@ -22,10 +22,22 @@ const FIRST_DAYS = 10;
 type HoldingHistoryProps = {
   points: PortfolioHoldingHistory['points'];
   money: MoneyFormat;
+  /**
+   * The value before the first read was worked out from the trades and the
+   * market's closes, from `from`; null when it is only what was read.
+   */
+  market?: { from: string; isCutBySplit: boolean } | null;
+  /** Why the days before the first read are not drawn, when they could be. */
+  note?: string | null;
 };
 
 /** What the shares held were worth each day, over what they cost. */
-export function HoldingHistory({ points, money }: HoldingHistoryProps) {
+export function HoldingHistory({
+  points,
+  money,
+  market = null,
+  note = null,
+}: HoldingHistoryProps) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
   const locale = useLocale();
@@ -56,7 +68,25 @@ export function HoldingHistory({ points, money }: HoldingHistoryProps) {
         </h2>
         {!isNarrowWidth && picker}
       </View>
-      {points.length < FIRST_DAYS && (
+      {market !== null && (
+        <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+          {market.isCutBySplit
+            ? t(
+                'From {{date}}, each day is the shares your trades show times the market close. The market shows a split just before, which no trade explains, so the line starts there.',
+                { date: monthUtils.format(market.from, 'MMM d, yyyy', locale) },
+              )
+            : t(
+                'From {{date}}, each day is the shares your trades show times the market close. Cost is drawn from the days it was read.',
+                { date: monthUtils.format(market.from, 'MMM d, yyyy', locale) },
+              )}
+        </span>
+      )}
+      {note !== null && (
+        <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+          {note}
+        </span>
+      )}
+      {market === null && points.length < FIRST_DAYS && (
         <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
           {points.length === 1
             ? t(
@@ -83,6 +113,7 @@ export function HoldingHistory({ points, money }: HoldingHistoryProps) {
         }))}
         format={money}
         putInLabel={t('Cost')}
+        isPutInJoined={market !== null}
         label={t('Value and cost since {{date}}', { date: since })}
       />
       {isNarrowWidth && picker}

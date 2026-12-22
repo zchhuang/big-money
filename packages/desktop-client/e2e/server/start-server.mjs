@@ -11,7 +11,9 @@
 //   E2E_SERVER_FINANCIAL  1: turn the financial store on, with invented Plaid
 //                    credentials and a key made for this run, so the portfolio
 //                    tests can load fixture data. Nothing is ever sent to
-//                    Plaid: the run makes no connections.
+//                    Plaid: the run makes no connections. The demo's
+//                    invented prices stand in for Tiingo
+//                    (MARKET_DATA_FIXTURE), so its charts need no key either.
 //   ACTUAL_HTTPS_KEY, ACTUAL_HTTPS_CERT  passed through, for HTTPS
 //
 // The server must already be built (packages/sync-server/build/app.js); the
@@ -96,8 +98,9 @@ const financial =
         PLAID_CLIENT_ID: 'e2e-no-plaid',
         PLAID_SECRET: 'e2e-no-plaid',
         PLAID_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+        MARKET_DATA_FIXTURE: '1',
       }
-    : { PLAID_ENABLED: '' };
+    : { PLAID_ENABLED: '', MARKET_DATA_FIXTURE: '' };
 // NODE_ENV test is what lets the test-only rate-limit switch below work; no
 // deployment runs with it. Dev mode needs development, to proxy Vite, and
 // keeps the failed sign-in limit, which a run of up to 4 workers stays under.

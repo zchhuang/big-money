@@ -1,10 +1,54 @@
 import { rangeStart } from '@actual-app/core/shared/wealth/wealthModel';
-import type { PortfolioHistoryPoint } from '@actual-app/core/types/models';
+import type {
+  MarketHistoryRange,
+  PortfolioHistoryPoint,
+} from '@actual-app/core/types/models';
 
 // The value over time, and what made it change (W5.1). Pure.
 
-export const PORTFOLIO_RANGES = ['1M', '3M', '1Y', 'All'] as const;
+export const PORTFOLIO_RANGES = [
+  '1M',
+  '3M',
+  '6M',
+  'YTD',
+  '1Y',
+  '5Y',
+  'All',
+] as const;
 export type PortfolioRange = (typeof PORTFOLIO_RANGES)[number];
+
+/**
+ * The first day of a range that ends on `today`, but not before `earliest`
+ * (the first day known; null when nothing is). `YTD` starts on January 1.
+ */
+export function portfolioRangeStart(
+  range: PortfolioRange,
+  today: string,
+  earliest: string | null,
+): string {
+  let start: string;
+  if (range === 'YTD') {
+    start = `${today.slice(0, 4)}-01-01`;
+  } else if (range === '5Y') {
+    const monthDay = today.slice(4) === '-02-29' ? '-02-28' : today.slice(4);
+    start = `${Number(today.slice(0, 4)) - 5}${monthDay}`;
+  } else {
+    return rangeStart(range, today, earliest);
+  }
+  const first = earliest ?? today;
+  return start < first ? first : start;
+}
+
+/** The market-data history range a chart range asks for. */
+export const MARKET_RANGES = {
+  '1M': '1m',
+  '3M': '3m',
+  '6M': '6m',
+  YTD: 'ytd',
+  '1Y': '1y',
+  '5Y': '5y',
+  All: 'max',
+} as const satisfies Record<PortfolioRange, MarketHistoryRange>;
 
 export type ValuePoint = {
   date: string;
@@ -17,6 +61,9 @@ export type ValuePoint = {
    */
   isPartial?: boolean;
 };
+
+/** A day marked on a chart's line: a buy or a sale, named in its tooltip. */
+export type ChartMark = { date: string; kind: 'buy' | 'sell'; label: string };
 
 /** A last read older than this many days says so. */
 const STALE_AFTER_DAYS = 5;
@@ -48,7 +95,7 @@ export function pointsInRange<
   const first = points.at(0);
   const last = points.at(-1);
   if (!first || !last) return [];
-  const start = rangeStart(range, today, first.date);
+  const start = portfolioRangeStart(range, today, first.date);
   const after = points.findIndex(({ date }) => date > start);
   if (after === -1) return [last];
   const held = points[Math.max(after - 1, 0)];

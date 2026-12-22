@@ -440,4 +440,19 @@ export type PortfolioHoldingDetail = {
   closes: PortfolioClose[];
   /** The newest first. */
   activity: PortfolioActivity[];
+  /**
+   * The days each account's activity was read for, from its connection: an
+   * account whose activity was never read is not listed. A day outside these
+   * may have trades nobody sent.
+   */
+  activityCoverage: PortfolioActivityCoverage[];
+};
+
+/** The days one account's activity covers, both inclusive. */
+export type PortfolioActivityCoverage = {
+  accountId: string;
+  from: string;
+  to: string;
+  /** A record was refused, so a day in the span is missing some. */
+  hasRefused: boolean;
 };
