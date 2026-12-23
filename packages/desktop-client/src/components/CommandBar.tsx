@@ -46,6 +46,7 @@ import { SearchRow } from './appSearch/SearchRow';
 import { getTransactionsTarget } from './appSearch/transactionsTarget';
 import { useSearchDestinations } from './appSearch/useSearchDestinations';
 import type { SearchDestination } from './appSearch/useSearchDestinations';
+import { useServerURL } from './ServerContext';
 import { CellValue, CellValueText } from './spreadsheet/CellValue';
 import { useTour } from './tour/TourProvider';
 
@@ -98,6 +99,8 @@ export function CommandBar() {
   const { isOpen, text, setText, openSearch, closeSearch } = useAppSearch();
 
   const { pages, views, settings } = useSearchDestinations();
+  // Market data is on the server.
+  const serverURL = useServerURL();
   const { data: accounts = [] } = useAccounts();
   const { data: payees = [] } = usePayees();
   const { data: { list: categories } = { list: [] } } = useCategories();
@@ -409,6 +412,21 @@ export function CommandBar() {
               Icon={SvgSearchAlternate}
               onSelect={() => openTransactions({ text: typed })}
             />
+            {serverURL && (
+              <SearchRow
+                value="securities"
+                name={t('Look up "{{text}}" in stocks, ETFs and funds', {
+                  text: typed,
+                })}
+                Icon={
+                  pages.find(page => page.id === 'portfolio')?.Icon ??
+                  SvgSearchAlternate
+                }
+                onSelect={() =>
+                  open(`/portfolio?${new URLSearchParams({ q: typed })}`)
+                }
+              />
+            )}
           </View>
         )}
       </Command.List>

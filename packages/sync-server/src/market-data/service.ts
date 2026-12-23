@@ -4,14 +4,24 @@
 import type {
   MarketHistory,
   MarketHistoryQuery,
+  MarketIntraday,
+  MarketIntradayBar,
+  MarketIntradayQuery,
   MarketQuotes,
   MarketSearchResult,
 } from '@actual-app/core/types/models';
 
-import { dayAfter } from '#financial/portfolio/trading-days';
+import { addDays, dayAfter } from '#financial/portfolio/trading-days';
 import { log } from '#logging/logger';
 
-import { latestClosedDay, quoteFreshForMs, rangeStart } from './clock';
+import {
+  isMarketOpen,
+  latestClosedDay,
+  newYorkDay,
+  quoteFreshForMs,
+  rangeStart,
+} from './clock';
+import { DAYS_BACK, FETCH_MINUTES, shapeIntraday } from './intraday';
 import type { Limiter } from './limits';
 import type {
   MarketDataProvider,
@@ -38,7 +48,36 @@ export type InFlight = Map<string, Promise<unknown>>;
  */
 export const RECHECK_MS = 6 * 60 * 60_000;
 
-type Call = 'search' | 'quote' | 'meta' | 'daily';
+type Call = 'search' | 'quote' | 'meta' | 'daily' | 'intraday';
+
+/**
+ * Intraday bars are not stored: they are kept in memory for the whole server
+ * (prices are public), briefly, and a plan that refused them is not asked
+ * again for a while.
+ */
+export type IntradayMemory = {
+  bars: Map<string, { bars: MarketIntradayBar[]; fetchedAt: number }>;
+  /** Profile → when its key may be asked for intraday bars again. */
+  refusedUntil: Map<string, number>;
+};
+
+export function createIntradayMemory(): IntradayMemory {
+  return { bars: new Map(), refusedUntil: new Map() };
+}
+
+/** Tickers whose intraday bars are kept at once; the oldest goes first. */
+const INTRADAY_KEPT = 200;
+/** A new bar every five minutes while trading. */
+const INTRADAY_FRESH_MS = 5 * 60_000;
+
+/**
+ * Bars fetched while trading are old once it closes, since the session's
+ * last bars came after; fetched after the close, they last an hour.
+ */
+function isIntradayFresh(fetchedAt: number, time: number) {
+  if (isMarketOpen(time)) return time - fetchedAt < INTRADAY_FRESH_MS;
+  return !isMarketOpen(fetchedAt) && time - fetchedAt < 60 * 60_000;
+}
 
 export type MarketDataServiceOptions = {
   profileId: string;
@@ -47,6 +86,8 @@ export type MarketDataServiceOptions = {
   inFlight: InFlight;
   tiingo: MarketDataProvider | null;
   alphaVantage: QuoteProvider | null;
+  /** Shared by every profile; one per test when left out. */
+  intradayMemory?: IntradayMemory;
   now?: () => number;
 };
 
@@ -59,6 +100,7 @@ export function createMarketDataService({
   inFlight,
   tiingo,
   alphaVantage,
+  intradayMemory = createIntradayMemory(),
   now = Date.now,
 }: MarketDataServiceOptions) {
   function once<T>(key: string, run: () => Promise<T>): Promise<T> {
@@ -379,6 +421,90 @@ export function createMarketDataService({
     };
   }
 
+  async function fetchIntraday(
+    provider: MarketDataProvider,
+    symbol: string,
+    signal?: AbortSignal,
+  ) {
+    const time = now();
+    if (time < (intradayMemory.refusedUntil.get(profileId) ?? 0)) {
+      throw new MarketDataFailure('PLAN_REFUSED');
+    }
+    try {
+      const bars = await ask('tiingo', 'intraday', [symbol], () =>
+        provider.intradayBars(
+          symbol,
+          addDays(newYorkDay(time), -DAYS_BACK),
+          FETCH_MINUTES,
+          signal,
+        ),
+      );
+      const kept = { bars, fetchedAt: now() };
+      intradayMemory.bars.delete(symbol);
+      intradayMemory.bars.set(symbol, kept);
+      const oldest = intradayMemory.bars.keys().next().value;
+      if (intradayMemory.bars.size > INTRADAY_KEPT && oldest !== undefined) {
+        intradayMemory.bars.delete(oldest);
+      }
+      return kept;
+    } catch (error) {
+      if (isMarketDataFailure(error) && error.code === 'PLAN_REFUSED') {
+        intradayMemory.refusedUntil.set(profileId, now() + RECHECK_MS);
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * The latest session (`1d`) or five (`5d`) of a stock or ETF, from one
+   * request at five minutes that serves both and is kept briefly in memory.
+   * A mutual fund has none. When the provider cannot be asked and bars are
+   * kept, those are sent, marked stale. Nothing is stored.
+   */
+  async function intraday(
+    { symbol, range }: MarketIntradayQuery,
+    signal?: AbortSignal,
+  ): Promise<MarketIntraday> {
+    const provider = requireTiingo();
+    if (repository.instrument(symbol)?.assetType === 'mutual-fund') {
+      throw new MarketDataFailure('NO_INTRADAY');
+    }
+    let kept = intradayMemory.bars.get(symbol);
+    let stale = false;
+    if (!kept || !isIntradayFresh(kept.fetchedAt, now())) {
+      try {
+        kept = await once(`intraday:${profileId}:${symbol}`, () =>
+          fetchIntraday(provider, symbol, signal),
+        );
+      } catch (error) {
+        if (!kept || !isMarketDataFailure(error) || !error.retryable) {
+          throw error;
+        }
+        stale = true;
+      }
+    }
+    const shaped = shapeIntraday(
+      kept.bars,
+      range,
+      now(),
+      day => repository.bars(symbol, day, day)[0]?.close ?? null,
+    );
+    if (shaped.bars.length === 0) throw new MarketDataFailure('NO_INTRADAY');
+    const instrument = repository.instrument(symbol);
+    return {
+      instrument: {
+        symbol,
+        name: instrument?.name ?? null,
+        assetType: instrument?.assetType ?? null,
+        exchange: instrument?.exchange ?? null,
+        isActive: instrument?.isActive ?? true,
+      },
+      ...shaped,
+      fetchedAt: new Date(kept.fetchedAt).toISOString(),
+      stale,
+    };
+  }
+
   /** Tickers already stored on the server; asks no provider. */
   function searchStored(query: string): MarketSearchResult {
     if (!tiingo && !alphaVantage) throw new MarketDataFailure('NO_KEY');
@@ -390,6 +516,7 @@ export function createMarketDataService({
     search,
     quotes,
     history,
+    intraday,
     searchStored,
     refreshHistory: (symbol: string, signal?: AbortSignal) =>
       once(`history:${symbol}`, () => refreshHistory(symbol, signal)),

@@ -4,6 +4,8 @@ import { send } from '@actual-app/core/platform/client/connection';
 import type {
   MarketHistory,
   MarketHistoryQuery,
+  MarketIntraday,
+  MarketIntradayQuery,
   PortfolioAccountSummary,
   PortfolioActivity,
   PortfolioHoldingDetail,
@@ -187,16 +189,28 @@ let market: (query: MarketHistoryQuery) =>
       error: string;
     };
 let marketAsked: MarketHistoryQuery[];
+// Its IEX prices during the day: refused by the plan until a test gives some.
+let intraday: (
+  query: MarketIntradayQuery,
+) => { data: MarketIntraday } | { error: string };
+let intradayAsked: MarketIntradayQuery[];
 
 beforeEach(() => {
   asked = [];
   marketAsked = [];
+  intradayAsked = [];
   market = () => ({ error: 'market-data-no-key' });
+  intraday = () => ({ error: 'market-data-plan-refused' });
   vi.mocked(send).mockImplementation((async (name: string, args: unknown) => {
     if (name === 'market-data-history') {
       const query = args as MarketHistoryQuery;
       marketAsked.push(query);
       return market(query);
+    }
+    if (name === 'market-data-intraday') {
+      const query = args as MarketIntradayQuery;
+      intradayAsked.push(query);
+      return intraday(query);
     }
     if (name !== 'portfolio-holding-get') throw new Error(`unexpected ${name}`);
     asked.push(args);
@@ -834,6 +848,57 @@ function marketHistory(query: MarketHistoryQuery): MarketHistory {
   };
 }
 
+/**
+ * Invented IEX prices: Wednesday Dec 9 and Thursday Dec 10, 2026, in 30- or
+ * 5-minute bars, after a close of 98.50. The market is closed.
+ */
+function intradayFixture(query: MarketIntradayQuery): MarketIntraday {
+  const price = (units: string) => ({ ...currency, units });
+  const session = (day: string) => ({
+    day,
+    opensAt: `${day}T14:30:00.000Z`,
+    closesAt: `${day}T21:00:00.000Z`,
+  });
+  const bar = (time: string, units: string) => ({
+    time,
+    open: null,
+    high: null,
+    low: null,
+    close: price(units),
+  });
+  const thursday = [
+    bar('2026-12-10T14:30:00.000Z', '9900'),
+    bar('2026-12-10T17:00:00.000Z', '9950'),
+    bar('2026-12-10T20:55:00.000Z', '10000'),
+  ];
+  const isDay = query.range === '1d';
+  return {
+    instrument: {
+      symbol: query.symbol,
+      name: null,
+      assetType: 'etf',
+      exchange: null,
+      isActive: true,
+    },
+    range: query.range,
+    intervalMinutes: isDay ? 5 : 30,
+    sessions: isDay
+      ? [session('2026-12-10')]
+      : [session('2026-12-09'), session('2026-12-10')],
+    bars: isDay
+      ? thursday
+      : [
+          bar('2026-12-09T14:30:00.000Z', '9800'),
+          bar('2026-12-09T20:30:00.000Z', '9850'),
+          ...thursday,
+        ],
+    previousClose: isDay ? price('9850') : price('9700'),
+    isOpen: false,
+    fetchedAt: '2026-12-11T01:00:00.000Z',
+    stale: false,
+  };
+}
+
 describe('HoldingPage with market data', () => {
   it('draws the price over each range, with its change, and with dividends put back', async () => {
     market = query => ({ data: marketHistory(query) });
@@ -875,11 +940,18 @@ describe('HoldingPage with market data', () => {
   it('draws the closes the broker sent, and says how to get more, without a key', async () => {
     answer = { data: detailOf() };
     renderPage();
+    const note = await screen.findByText(
+      /Prices from market data need a Tiingo key/,
+    );
+    expect(note.textContent).toBe(
+      'Prices from market data need a Tiingo key, saved in Settings, General, Market data. These are the closes kept. Open Settings',
+    );
     expect(
-      await screen.findByText(
-        'For its price over years, add a Tiingo key in Settings, Market data.',
-      ),
-    ).toBeTruthy();
+      within(note).getByRole('link', { name: 'Open Settings' }),
+    ).toHaveProperty(
+      'href',
+      expect.stringMatching(/\/settings\/general#market-data$/),
+    );
     expect(
       screen.queryByRole('group', { name: 'Change over the range' }),
     ).toBeNull();
@@ -905,6 +977,89 @@ describe('HoldingPage with market data', () => {
     expect(
       screen.queryByRole('group', { name: 'Change over the range' }),
     ).toBeNull();
+  });
+
+  it('draws an ETF over its latest session and five, from IEX prices', async () => {
+    market = query => ({ data: marketHistory(query) });
+    intraday = query => ({ data: intradayFixture(query) });
+    answer = { data: detailOf() };
+    renderPage();
+    const region = await screen.findByRole('region', { name: 'Price history' });
+    await within(region).findByRole('group', { name: 'Change over the range' });
+    await userEvent.click(within(region).getByRole('button', { name: '1D' }));
+    expect(
+      (
+        await within(region).findByRole('group', {
+          name: 'Change over the range',
+        })
+      ).textContent,
+    ).toBe('+1.50 +1.52%Since the close before Thu, Dec 10');
+    expect(
+      within(region).getByRole('group', {
+        name: 'HTMX price during the session of Thu, Dec 10',
+      }),
+    ).toBeTruthy();
+    expect(
+      within(region).getByText(
+        /The market is closed. This is the session of Thu, Dec 10. Each session is 9:30 AM to 4:00 PM New York time/,
+      ),
+    ).toBeTruthy();
+    await userEvent.click(within(region).getByRole('button', { name: '5D' }));
+    expect(
+      await within(region).findByText(
+        /Over five sessions, since the close before Wed, Dec 9/,
+      ),
+    ).toBeTruthy();
+    expect(intradayAsked).toEqual([
+      { symbol: 'HTMX', range: '1d' },
+      { symbol: 'HTMX', range: '5d' },
+    ]);
+  });
+
+  it("says when the key's plan has no prices during the day, and keeps the daily ranges", async () => {
+    market = query => ({ data: marketHistory(query) });
+    answer = { data: detailOf() };
+    renderPage();
+    const region = await screen.findByRole('region', { name: 'Price history' });
+    await within(region).findByRole('group', { name: 'Change over the range' });
+    await userEvent.click(within(region).getByRole('button', { name: '1D' }));
+    expect(
+      await within(region).findByText(
+        'Prices during the day need a Tiingo plan that includes IEX intraday data. The daily ranges still work.',
+      ),
+    ).toBeTruthy();
+    await userEvent.click(within(region).getByRole('button', { name: '1Y' }));
+    expect(
+      (
+        await within(region).findByRole('group', {
+          name: 'Change over the range',
+        })
+      ).textContent,
+    ).toContain('Price change');
+    expect(intradayAsked).toHaveLength(1);
+  });
+
+  it('has no 1D or 5D for a mutual fund, and says why', async () => {
+    market = query => ({ data: marketHistory(query) });
+    answer = {
+      data: detailOf({
+        positions: [
+          position('taxable', { type: 'mutual fund' }),
+          position('ira', { type: 'mutual fund' }),
+        ],
+      }),
+    };
+    renderPage();
+    const region = await screen.findByRole('region', { name: 'Price history' });
+    await within(region).findByRole('group', { name: 'Change over the range' });
+    expect(within(region).queryByRole('button', { name: '1D' })).toBeNull();
+    expect(within(region).queryByRole('button', { name: '5D' })).toBeNull();
+    expect(
+      within(region).getByText(
+        /A mutual fund is priced once a day, after the close, so it has no 1D or 5D./,
+      ),
+    ).toBeTruthy();
+    expect(intradayAsked).toEqual([]);
   });
 
   it('works the value back to where the trades start, when every account has them', async () => {

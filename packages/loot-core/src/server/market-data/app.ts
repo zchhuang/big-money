@@ -11,6 +11,8 @@ import type {
   MarketDataSettingsChange,
   MarketHistory,
   MarketHistoryQuery,
+  MarketIntraday,
+  MarketIntradayQuery,
   MarketQuotes,
   MarketSearchResult,
 } from '#types/models';
@@ -75,12 +77,24 @@ async function getMarketHistory(query: MarketHistoryQuery) {
   );
 }
 
+/**
+ * The latest session (`1d`) or five (`5d`) of a stock or ETF, from Tiingo's
+ * IEX feed. Never stored; `market-data-plan-refused` when the key's plan has
+ * no intraday prices, `market-data-no-intraday` for a mutual fund.
+ */
+async function getMarketIntraday(query: MarketIntradayQuery) {
+  return call<MarketIntraday>((url, headers) =>
+    post(`${url}/intraday`, query, headers),
+  );
+}
+
 export type MarketDataHandlers = {
   'market-data-settings-get': typeof getMarketDataSettings;
   'market-data-settings-set': typeof setMarketDataSettings;
   'market-data-search': typeof searchMarket;
   'market-data-quotes': typeof getMarketQuotes;
   'market-data-history': typeof getMarketHistory;
+  'market-data-intraday': typeof getMarketIntraday;
 };
 
 export const app = createApp<MarketDataHandlers>();
@@ -89,3 +103,4 @@ app.method('market-data-settings-set', setMarketDataSettings);
 app.method('market-data-search', searchMarket);
 app.method('market-data-quotes', getMarketQuotes);
 app.method('market-data-history', getMarketHistory);
+app.method('market-data-intraday', getMarketIntraday);

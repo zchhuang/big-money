@@ -61,7 +61,7 @@ export function useSearchDestinations(): SearchDestinations {
       'transactions, register, all accounts, bank accounts, credit cards, cash, loans, review, needs you, uncategorized, categorize, to review, suggestions, approve',
     ),
     portfolio: t(
-      'investments, holdings, stocks, funds, shares, brokerage, retirement, allocation',
+      'investments, holdings, stocks, funds, shares, brokerage, retirement, allocation, ticker, quote, look up a stock, ETF',
     ),
     reports: t('charts'),
     schedules: t(

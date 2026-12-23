@@ -185,6 +185,51 @@ test.describe('Portfolio', () => {
     );
   });
 
+  test('looks up a ticker it does not hold, and draws its last session', async () => {
+    const search = page.getByRole('searchbox', {
+      name: 'Look up a stock, ETF or fund',
+    });
+    // A ticker held is marked, by its ticker and kind.
+    await search.fill('harbor');
+    const found = page.getByRole('list', { name: 'Securities found' });
+    await expect(found.getByRole('link', { name: /^HTMX/ })).toContainText(
+      'Held',
+    );
+    await expect(found.getByRole('link', { name: /^HDVX/ })).not.toContainText(
+      'Held',
+    );
+
+    await search.fill('lumen');
+    await found.getByRole('link', { name: /^LMNG/ }).click();
+    await page.waitForURL('**/portfolio/securities/LMNG');
+    await expect(page.getByText("You don't hold this.")).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Price now' })).toContainText(
+      'Close of Dec 10, 2026',
+    );
+    const price = page.getByRole('region', { name: 'Price', exact: true });
+    await expect(
+      price.getByRole('group', { name: 'Change over the range' }),
+    ).toContainText('Price change');
+    await expect(
+      page.getByRole('region', { name: 'Key figures' }),
+    ).toContainText('Lowest and highest close');
+    await expect(page).toMatchThemeScreenshots();
+
+    // The demo's last session, in five-minute bars.
+    await price.getByRole('button', { name: '1D' }).click();
+    await expect(price).toContainText(
+      'The market is closed. This is the session of Thu, Dec 10.',
+    );
+    await expect(price).toMatchThemeScreenshots();
+
+    // A held ticker's page leads to the holding.
+    await page.goto('/portfolio/securities/HTMX');
+    await page.getByRole('link', { name: 'Open your holding' }).click();
+    await expect(
+      page.getByRole('region', { name: 'Where you hold it' }),
+    ).toContainText('57,602.64');
+  });
+
   test('goes to what net worth is made of', async () => {
     await portfolioPage.accounts
       .getByRole('link', { name: "What it's made of" })

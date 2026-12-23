@@ -15,7 +15,7 @@ import { createAlphaVantageProvider } from './providers/alpha-vantage';
 import type { Fetch } from './providers/http';
 import { createTiingoProvider } from './providers/tiingo';
 import { createMarketDataRepository } from './repository';
-import { createMarketDataService } from './service';
+import { createIntradayMemory, createMarketDataService } from './service';
 import type { InFlight } from './service';
 
 export { createMarketDataRouter } from './router';
@@ -65,6 +65,7 @@ export function createMarketDataRuntime({
     symbolsThisMonth: since => repository.symbolsRequestedSince(since),
   });
   const inFlight: InFlight = new Map();
+  const intradayMemory = createIntradayMemory();
 
   function keyOf(profileId: string, provider: ProviderId) {
     return secrets()?.get(profileId, MARKET_DATA_SECRETS[provider]) ?? null;
@@ -90,6 +91,7 @@ export function createMarketDataRuntime({
           repository,
           limiter,
           inFlight,
+          intradayMemory,
           now,
           tiingo: fixture,
           alphaVantage: null,
@@ -103,6 +105,7 @@ export function createMarketDataRuntime({
         repository,
         limiter,
         inFlight,
+        intradayMemory,
         now,
         tiingo: tiingoKey
           ? createTiingoProvider({

@@ -126,10 +126,11 @@ Linking a bank is `plaid.call` with `linkTokenCreate`, then `linkTokenGet` (and
 ## Market data
 
 - **`market.request`**: one request to a market-data provider (`tiingo` or
-  `alphavantage`) and its `call` (`search`, `quote`, `meta`, `daily`).
-  `refused`: our own limit stopped it, so nothing was sent; `code` says why
-  (`LIMIT_REACHED`, or after a request `RATE_LIMITED`, `KEY_REFUSED`,
-  `NOT_FOUND`, `UNAVAILABLE`). `symbols` is how many tickers it named, never
+  `alphavantage`) and its `call` (`search`, `quote`, `meta`, `daily`,
+  `intraday`). `refused`: our own limit stopped it, so nothing was sent;
+  `code` says why (`LIMIT_REACHED`, or after a request `RATE_LIMITED`,
+  `KEY_REFUSED`, `PLAN_REFUSED` (the key's plan has no intraday bars),
+  `NOT_FOUND`, `NO_INTRADAY`, `UNAVAILABLE`). `symbols` is how many tickers it named, never
   which. See [MARKET_DATA.md](MARKET_DATA.md).
 - **`market.refresh`**: one run of the nightly refresh (`kind: nightly`) or of
   the backfill of held securities (`kind: backfill`): how many tickers it had

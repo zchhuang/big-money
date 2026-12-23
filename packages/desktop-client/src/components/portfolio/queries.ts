@@ -2,6 +2,10 @@ import { send } from '@actual-app/core/platform/client/connection';
 import type {
   MarketHistory,
   MarketHistoryQuery,
+  MarketIntraday,
+  MarketIntradayQuery,
+  MarketQuote,
+  MarketSearchResult,
   PortfolioAccountDetail,
   PortfolioHoldingDetail,
   PortfolioHoldings,
@@ -99,14 +103,52 @@ export const portfolioQueries = {
 };
 
 /**
+ * Why market data has nothing to show. `no-key`: no Tiingo key is saved;
+ * `not-found`: no provider knows the ticker; `limit`: the key's hourly or
+ * daily allowance is spent; `plan`: the key's Tiingo plan has no intraday
+ * prices; `no-intraday`: the ticker has none (a mutual fund); anything else
+ * (an outage, no server) is `unavailable`.
+ */
+export type MarketGap =
+  | 'no-key'
+  | 'not-found'
+  | 'limit'
+  | 'plan'
+  | 'no-intraday'
+  | 'unavailable';
+
+const GAPS: Record<string, MarketGap> = {
+  'market-data-no-key': 'no-key',
+  'market-data-not-found': 'not-found',
+  'market-data-not-stored': 'not-found',
+  'market-data-rate-limited': 'limit',
+  'market-data-plan-refused': 'plan',
+  'market-data-no-intraday': 'no-intraday',
+};
+
+function gapOf(error: string): MarketGap {
+  return GAPS[error] ?? 'unavailable';
+}
+
+/**
  * A ticker's market prices (W5.8), or why there are none: the charts then
- * draw what the broker sent. `no-key`: no Tiingo key is saved; `not-found`:
- * no provider knows the ticker; anything else (a limit, an outage, no
- * server) is `unavailable`. Never an error: a chart is not worth one.
+ * draw what the broker sent. Never an error: a chart is not worth one.
  */
 export type MarketState =
   | { kind: 'ready'; history: MarketHistory }
-  | { kind: 'none'; reason: 'no-key' | 'not-found' | 'unavailable' };
+  | { kind: 'none'; reason: MarketGap };
+
+export type IntradayState =
+  | { kind: 'ready'; intraday: MarketIntraday }
+  | { kind: 'none'; reason: MarketGap };
+
+export type MarketSearchState =
+  | { kind: 'ready'; result: MarketSearchResult }
+  | { kind: 'none'; reason: MarketGap };
+
+export type QuoteState =
+  | { kind: 'ready'; quote: MarketQuote }
+  | { kind: 'none'; reason: MarketGap };
 
 export const marketQueries = {
   all: () => ['market-data'],
@@ -116,21 +158,57 @@ export const marketQueries = {
       queryFn: async () => {
         const result = await send('market-data-history', query);
         if ('error' in result) {
-          return {
-            kind: 'none',
-            reason:
-              result.error === 'market-data-no-key'
-                ? 'no-key'
-                : result.error === 'market-data-not-found' ||
-                    result.error === 'market-data-not-stored'
-                  ? 'not-found'
-                  : 'unavailable',
-          };
+          return { kind: 'none', reason: gapOf(result.error) };
         }
         return { kind: 'ready', history: result.data };
       },
       // Closes are daily: asked again after an hour, or when it is opened.
       staleTime: 60 * 60_000,
+      retry: false,
+    }),
+  intraday: (query: MarketIntradayQuery) =>
+    queryOptions<IntradayState>({
+      queryKey: [...marketQueries.all(), 'intraday', query],
+      queryFn: async () => {
+        const result = await send('market-data-intraday', query);
+        if ('error' in result) {
+          return { kind: 'none', reason: gapOf(result.error) };
+        }
+        return { kind: 'ready', intraday: result.data };
+      },
+      // A bar every five minutes; the server keeps them as long.
+      staleTime: 5 * 60_000,
+      retry: false,
+    }),
+  search: (query: string) =>
+    queryOptions<MarketSearchState>({
+      queryKey: [...marketQueries.all(), 'search', query.toLowerCase()],
+      queryFn: async () => {
+        const result = await send('market-data-search', { query });
+        if ('error' in result) {
+          return { kind: 'none', reason: gapOf(result.error) };
+        }
+        return { kind: 'ready', result: result.data };
+      },
+      // Each search spends one of the key's requests.
+      staleTime: 60 * 60_000,
+      retry: false,
+    }),
+  quote: (symbol: string) =>
+    queryOptions<QuoteState>({
+      queryKey: [...marketQueries.all(), 'quote', symbol],
+      queryFn: async () => {
+        const result = await send('market-data-quotes', { symbols: [symbol] });
+        if ('error' in result) {
+          return { kind: 'none', reason: gapOf(result.error) };
+        }
+        const quote = result.data.quotes[0];
+        return quote
+          ? { kind: 'ready', quote }
+          : { kind: 'none', reason: 'not-found' };
+      },
+      // The server keeps a quote two minutes while trading.
+      staleTime: 2 * 60_000,
       retry: false,
     }),
 };

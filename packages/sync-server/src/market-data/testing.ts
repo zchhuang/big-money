@@ -5,6 +5,7 @@ import { decimalToPrice } from '#financial/portfolio/numbers';
 import type {
   MarketDataProvider,
   MarketInstrument,
+  MarketIntradayBar,
   ProviderBar,
   ProviderId,
   ProviderInstrument,
@@ -40,7 +41,8 @@ export type FixtureCall =
   | { call: 'search'; query: string }
   | { call: 'quote'; symbols: string[] }
   | { call: 'describe'; symbol: string }
-  | { call: 'daily'; symbol: string; from: string; to: string };
+  | { call: 'daily'; symbol: string; from: string; to: string }
+  | { call: 'intraday'; symbol: string; from: string; minutes: number };
 
 export function createFixtureProvider(id: ProviderId = 'tiingo') {
   const calls: FixtureCall[] = [];
@@ -48,6 +50,7 @@ export function createFixtureProvider(id: ProviderId = 'tiingo') {
   const described = new Map<string, ProviderInstrument>();
   const bars = new Map<string, ProviderBar[]>();
   const quotes = new Map<string, ProviderQuote>();
+  const intraday = new Map<string, MarketIntradayBar[]>();
   let failure: MarketDataFailure | null = null;
 
   function failIfTold() {
@@ -82,6 +85,11 @@ export function createFixtureProvider(id: ProviderId = 'tiingo') {
         bar => bar.day >= from && bar.day <= to,
       );
     },
+    async intradayBars(symbol, from, minutes) {
+      calls.push({ call: 'intraday', symbol, from, minutes });
+      failIfTold();
+      return intraday.get(symbol) ?? [];
+    },
   };
 
   return {
@@ -106,6 +114,9 @@ export function createFixtureProvider(id: ProviderId = 'tiingo') {
     },
     replaceBars(symbol: string, days: ProviderBar[]) {
       bars.set(symbol, [...days]);
+    },
+    setIntraday(symbol: string, bars: MarketIntradayBar[]) {
+      intraday.set(symbol, [...bars]);
     },
     setQuote(quote: ProviderQuote) {
       quotes.set(quote.symbol, quote);
