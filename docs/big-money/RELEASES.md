@@ -22,9 +22,11 @@ changes only when the owner says so.
 1. On a branch from `main`, run `yarn version:bump` (or `yarn version:bump
    patch`). It sets the same version in the root and every package
    `package.json` and the iPhone app's `MARKETING_VERSION`, and nothing else.
-2. Add the bump to a PR, `[AI] Release 1.11.0`, and merge it.
+2. Add an entry for the version at the top of [CHANGELOG.md](../../CHANGELOG.md),
+   from the notes added to `upcoming-release-notes/` since the last release.
+   Add both to a PR, `[AI] Release 1.11.0`, and merge it.
 3. Tag the merge commit `v1.11.0` and publish a GitHub release from that tag
-   (`gh release create v1.11.0 --generate-notes`).
+   with the changelog entry as its text.
 
 `~/BigMoney/big-money deploy` installs by commit, not by version, so deploying
 between releases still works; `status` prints the version and the commit.
