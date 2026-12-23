@@ -3,6 +3,51 @@
 Your money, in view. A local-first personal finance app for bringing accounts,
 spending, recurring expenses, and investments into one place.
 
+![Wealth page: net worth over the past year, with assets, debts and recent changes](docs/screenshots/wealth.png)
+
+<sub>Every name and figure in these screenshots is invented.</sub>
+
+## A Look Inside
+
+### Budget
+
+Whether the month is on track once the bills still due are paid, and where the
+money went.
+
+![Budget page for one month: spending so far against the budget and a usual month, bills still due, and spending by category](docs/screenshots/budget.png)
+
+The table puts each category's last months beside this one, and marks the months
+that went over.
+
+![Budget table: six past months of spending per category next to this month's budgeted, spent and left](docs/screenshots/budget-table.png)
+
+### Accounts
+
+Every account and transaction in one list, grouped by kind and by day.
+
+![Accounts page: balances by kind on the left, all transactions by day on the right](docs/screenshots/accounts.png)
+
+### Portfolio
+
+What the investments are worth against what was put in, and every holding across
+brokers.
+
+![Portfolio page: value over time against money put in, each account, and a table of holdings](docs/screenshots/portfolio.png)
+
+### Wealth in detail
+
+| What it's made of                                                                                                  | What moved it                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| ![Net worth split into cash, investments, property, cards and loans by month](docs/screenshots/wealth-made-of.png) | ![Chart of what raised and lowered net worth in one month](docs/screenshots/wealth-moved.png) |
+
+### Expected payments
+
+![Schedules page: what is still to pay this month and the payments coming up](docs/screenshots/schedules.png)
+
+### On a phone
+
+![Wealth, Budget and Portfolio at phone width](docs/screenshots/phone.png)
+
 ## Plaid Sandbox Setup
 
 For this fork's bank-connector setup, run `bash bin/setup-plaid-sandbox.sh` from
