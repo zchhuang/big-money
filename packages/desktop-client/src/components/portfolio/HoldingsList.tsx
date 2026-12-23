@@ -7,11 +7,19 @@ import { View } from '@actual-app/components/view';
 import * as monthUtils from '@actual-app/core/shared/months';
 import { css } from '@emotion/css';
 
+import { DropLine } from '#components/reorder/DropLine';
+import { Grip } from '#components/reorder/Grip';
+import {
+  REORDER_ROOT,
+  reorderItem,
+  useReorder,
+} from '#components/reorder/useReorder';
 import { useLocale } from '#hooks/useLocale';
 
 import { Amount, toneOf } from './Amount';
 import { CostAmount } from './CostAmount';
 import { dayUnknownLabel, sinceLabel } from './dayChangeText';
+import { holdingLabel } from './holdingLabel';
 import { HoldingName } from './HoldingName';
 import { percentOf, shownDay } from './holdingRows';
 import type { Figures, HoldingRow } from './holdingRows';
@@ -50,10 +58,15 @@ export function HoldingsList({
   money,
   sort,
   names,
+  onReorderRows,
 }: HoldingsProps) {
   const { t } = useTranslation();
   const locale = useLocale();
   const [chosen, setSecond] = useState<Second>('gain');
+  const { draggedId, line, gripFor } = useReorder(
+    groups.map(({ rows }) => rows.map(({ key }) => key)),
+    onReorderRows,
+  );
   // Sorted by the day's move, the list shows it.
   const isDaySort = ['day', 'dayPercent', 'move'].includes(sort.key);
   const second = isDaySort ? 'day' : chosen;
@@ -143,6 +156,7 @@ export function HoldingsList({
         onChange={setSecond}
       />
       <ul
+        {...REORDER_ROOT}
         aria-label={t('Holdings')}
         style={{ margin: 0, padding: 0, listStyle: 'none' }}
       >
@@ -155,8 +169,32 @@ export function HoldingsList({
               </li>
             )}
             {group.rows.map(row => (
-              <li key={row.key} className={rowClass} style={rowStyle}>
-                <View style={{ minWidth: 0, gap: 2, position: 'static' }}>
+              <li
+                key={row.key}
+                className={rowClass}
+                {...reorderItem(row.key)}
+                style={{
+                  ...rowStyle,
+                  opacity: draggedId === row.key ? 0.5 : undefined,
+                }}
+              >
+                {/* A finger would find it in the way of a list sorted by a figure. */}
+                {sort.key === 'custom' && (
+                  <Grip
+                    grip={gripFor(row.key)}
+                    name={holdingLabel(t, row)}
+                    isAlwaysShown
+                    style={{
+                      flexShrink: 0,
+                      width: 44,
+                      margin: '-10px -14px -10px -19px',
+                      zIndex: 2,
+                    }}
+                  />
+                )}
+                <View
+                  style={{ flex: 1, minWidth: 0, gap: 2, position: 'static' }}
+                >
                   <span
                     style={{
                       overflow: 'hidden',
@@ -188,6 +226,7 @@ export function HoldingsList({
           {amounts(total, null)}
         </li>
       </ul>
+      <DropLine place={line} />
     </View>
   );
 }

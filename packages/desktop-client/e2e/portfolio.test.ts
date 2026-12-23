@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 
+import { dragAbove } from './drag';
 import { expect, test } from './fixtures';
 import { ConfigurationPage } from './page-models/configuration-page';
 import { Navigation } from './page-models/navigation';
@@ -58,6 +59,33 @@ test.describe('Portfolio', () => {
     await expect(holdings.getByRole('row', { name: /^ETFs/ })).toBeVisible();
 
     await expect(holdings).toMatchThemeScreenshots();
+  });
+
+  test('keeps the order holdings and accounts are dragged into', async () => {
+    const { holdings, accounts } = portfolioPage;
+    const firstHolding = holdings.getByRole('row').nth(1);
+    await expect(firstHolding).toContainText('HTMX');
+    await dragAbove(
+      page,
+      holdings.getByRole('button', { name: /^Move MT50/ }),
+      firstHolding,
+    );
+    await expect(firstHolding).toContainText('MT50');
+    await expect(
+      holdings.getByRole('button', { name: 'My order' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    const firstAccount = accounts.getByRole('listitem').first();
+    await dragAbove(
+      page,
+      accounts.getByRole('button', { name: /^Move Roth IRA/ }),
+      firstAccount,
+    );
+    await expect(firstAccount).toHaveAttribute('aria-label', 'Roth IRA');
+
+    await page.reload();
+    await expect(firstHolding).toContainText('MT50');
+    await expect(firstAccount).toHaveAttribute('aria-label', 'Roth IRA');
   });
 
   test('opens an account, and the next one from its tabs', async () => {

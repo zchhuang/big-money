@@ -1,36 +1,39 @@
 import { Button } from 'react-aria-components';
 
-import { SvgMenu } from '@actual-app/components/icons/v1';
-import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { radius } from '@actual-app/components/tokens';
 import { css } from '@emotion/css';
 
+import { GripIcon } from '#components/reorder/GripIcon';
+
+/** Shows that a row can be dragged, in the margin left of it. */
 export function DragHandle() {
   return (
     <Button
       slot="drag"
       className={css({
-        ...styles.visuallyHidden,
+        position: 'absolute',
+        left: 0,
+        top: 0,
+        bottom: 0,
+        display: 'flex',
+        alignItems: 'center',
+        padding: 0,
+        border: 'none',
+        background: 'none',
+        color: theme.sidebarTextSubdued,
+        cursor: 'grab',
+        opacity: 0,
+        '[data-hovered] &': { opacity: 1 },
         '&[data-focus-visible]': {
-          position: 'static',
-          width: 'auto',
-          height: 'auto',
-          margin: 0,
-          overflow: 'visible',
-          clip: 'auto',
-          display: 'flex',
-          alignItems: 'center',
-          border: 'none',
-          background: 'none',
-          color: 'inherit',
+          opacity: 1,
           borderRadius: radius.sm,
           outline: `2px solid ${theme.formInputBorderSelected}`,
           outlineOffset: 1,
         },
       })}
     >
-      <SvgMenu style={{ width: 10, height: 10 }} />
+      <GripIcon />
     </Button>
   );
 }

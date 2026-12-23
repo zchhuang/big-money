@@ -57,6 +57,7 @@ Undo and Redo are the keys on a computer. Phone is what a phone offers.
 | Saved filters: create, update                      | No               | No   | None                        | Actual's choice; delete is undoable                                               |
 | Recurring (schedules): add, edit, skip, post, end  | Yes              | Yes  | Message                     | Dismissing a found pattern is a synced preference, undoable                       |
 | Accounts: add, rename, reopen, move                | Yes              | Yes  | None                        |                                                                                   |
+| Account types and portfolio rows: drag into order  | Yes              | Yes  | None                        | Synced preferences; drag back on a phone                                          |
 | Close or unlink an account                         | No               | No   | None                        | Actual's: closing has its own steps (transfer, reopen); unlinking stops sync      |
 | Tags, notes, dashboards, custom reports            | Yes              | Yes  | Message where Actual has it | Notes typed in a field use the field's undo                                       |
 | Synced preferences (budget-wide settings)          | Yes              | Yes  | None                        |                                                                                   |

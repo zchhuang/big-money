@@ -114,6 +114,7 @@ export function AccountGroupHeader({
       textValue={group.name}
       onAction={() => treeState?.toggleKey(key)}
       className={css({
+        position: 'relative',
         outline: 'none',
         borderRadius: radius.sm,
         marginBottom: spacing.xxs,

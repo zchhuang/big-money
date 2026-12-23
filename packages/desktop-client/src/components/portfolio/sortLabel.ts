@@ -5,6 +5,8 @@ import type { SortKey } from './holdingRows';
 /** A column's name, over the table and in the phone's sort list. */
 export function sortLabel(t: TFunction, key: SortKey): string {
   switch (key) {
+    case 'custom':
+      return t('My order');
     case 'name':
       return t('Holding');
     case 'quantity':

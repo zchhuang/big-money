@@ -52,6 +52,11 @@ export type SyncedPrefs = Partial<
     | `wealth-class-${string}`
     // What was paid for property kept by hand, and when (JSON, cents).
     | `property-purchase-${string}`
+    // Orders dragged into, each a JSON array of ids.
+    | 'accounts-type-order'
+    | 'portfolio-account-order'
+    | 'portfolio-holding-order'
+    | 'portfolio-kind-order'
     // Big Money: budget setup (L064), see #shared/outside-month.
     | 'budget-outside-month-groups'
     | 'budget-sorted-spending'
