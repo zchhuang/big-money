@@ -9,7 +9,7 @@ import { pickRecent } from './pickRecent';
 import { RECENT_DAYS, wealthQueries } from './queries';
 import { WealthPanel } from './WealthPanel';
 
-/** The biggest recent rows that changed net worth, newest first. */
+/** The biggest recent transactions that changed net worth, newest first. */
 export function RecentChanges({ accounts }: { accounts: WealthAccount[] }) {
   const { t } = useTranslation();
   const { data } = useQuery(wealthQueries.recent());
@@ -26,7 +26,7 @@ export function RecentChanges({ accounts }: { accounts: WealthAccount[] }) {
     >
       {changes.length === 0 && (
         <span style={{ color: theme.pageTextSubdued }}>
-          <Trans>Nothing has changed lately.</Trans>
+          <Trans>No transactions lately.</Trans>
         </span>
       )}
       <ChangeList changes={changes} accounts={accounts} />

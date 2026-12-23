@@ -44,6 +44,7 @@
     "#components/accounts/actualBankSync": "./src/components/accounts/actualBankSync.ts",
     "#components/accounts/filters/checks": "./src/components/accounts/filters/checks.ts",
     "#components/accounts/filters/conditionsFilter": "./src/components/accounts/filters/conditionsFilter.ts",
+    "#components/accounts/filters/valuations": "./src/components/accounts/filters/valuations.ts",
     "#components/accounts/importFile": "./src/components/accounts/importFile.ts",
     "#components/accounts/list/accountListModel": "./src/components/accounts/list/accountListModel.ts",
     "#components/accounts/list/accountsWealth": "./src/components/accounts/list/accountsWealth.ts",

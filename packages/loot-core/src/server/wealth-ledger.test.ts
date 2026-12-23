@@ -84,4 +84,20 @@ describe('the wealth ledger, read from a budget', () => {
       { account: brokerage, date: '2026-12-16', amount: 500000 },
     ]);
   });
+
+  it('lists payments as changes, and no move in the market', async () => {
+    const brokerage = await db.insertAccount({ name: 'Brokerage' });
+    await pay(brokerage, '2026-12-15', 2500, {
+      imported_id: 'big-money:valuation:invented-1:2026-12',
+    });
+    await pay(brokerage, '2026-12-15', -100, {
+      imported_id: 'big-money:plaid:invented-2',
+    });
+    await pay(brokerage, '2026-12-15', -200);
+
+    const changes = await readChanges(reader, '2026-12-01', '2026-12-16');
+    expect(changes.map(({ amount }) => amount).sort((a, b) => b - a)).toEqual([
+      -100, -200,
+    ]);
+  });
 });
