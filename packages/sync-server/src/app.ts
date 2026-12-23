@@ -18,13 +18,8 @@ import {
 } from './alerts/index';
 import { alertsVaultKey } from './alerts/vault-key';
 import * as accountApp from './app-account';
-import * as akahuApp from './app-akahu/app-akahu.js';
 import * as corsApp from './app-cors-proxy';
-import * as enableBankingApp from './app-enablebanking/app-enablebanking';
-import * as goCardlessApp from './app-gocardless/app-gocardless';
-import * as pluggai from './app-pluggyai/app-pluggyai';
 import * as secretApp from './app-secrets';
-import * as simpleFinApp from './app-simplefin/app-simplefin';
 import * as syncApp from './app-sync';
 import {
   backupSetupChanged,
@@ -105,14 +100,6 @@ app.use(
 
 app.use('/sync', syncApp.handlers);
 app.use('/account', accountApp.handlers);
-// Actual's other bank-sync connectors act for the request's financial profile,
-// with that profile's secrets; each router resolves the profile itself (after
-// the public bank-redirect routes of GoCardless and Enable Banking).
-app.use('/gocardless', goCardlessApp.handlers);
-app.use('/simplefin', simpleFinApp.handlers);
-app.use('/pluggyai', pluggai.handlers);
-app.use('/akahu', akahuApp.handlers);
-app.use('/enablebanking', enableBankingApp.handlers);
 app.use('/secret', secretApp.handlers);
 app.use('/plaid', plaidHandlers);
 // The server owner's backup settings (W8.2 M2.1), whatever the environment:
@@ -500,7 +487,7 @@ export async function run() {
     );
   } else if (waitingForKey > 0) {
     console.warn(
-      `${waitingForKey} bank connector secrets wait for PLAID_ENCRYPTION_KEY; set it to use GoCardless, SimpleFIN, Pluggy, Akahu or Enable Banking`,
+      `${waitingForKey} connector secrets wait for PLAID_ENCRYPTION_KEY; set it to use them`,
     );
   }
 

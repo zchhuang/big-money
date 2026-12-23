@@ -7,29 +7,17 @@ import { log, newLogId, withLogContext } from './logger';
 
 const MODULES = new Set([
   'account',
-  'akahu',
   'alerts',
   'backups',
   'cors-proxy',
-  'enablebanking',
   'financial',
-  'gocardless',
   'inference',
   'plaid',
-  'pluggyai',
   'secret',
-  'simplefin',
   'sync',
 ]);
 /** These answer with what a provider wrote, so only their status is logged. */
-const ANSWERS_IN_PROVIDER_WORDS = new Set([
-  'akahu',
-  'cors-proxy',
-  'enablebanking',
-  'gocardless',
-  'pluggyai',
-  'simplefin',
-]);
+const ANSWERS_IN_PROVIDER_WORDS = new Set(['cors-proxy']);
 
 function moduleOf(req: Request) {
   const [, first = ''] = req.originalUrl.split(/[/?#]/);

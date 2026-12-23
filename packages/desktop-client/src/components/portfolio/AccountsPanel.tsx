@@ -10,6 +10,14 @@ import type {
 
 import { toneColor } from '#components/banksync/toneColor';
 import { FinancialText } from '#components/FinancialText';
+import { DropLine } from '#components/reorder/DropLine';
+import { Grip } from '#components/reorder/Grip';
+import {
+  REORDER_ROOT,
+  reorderItem,
+  useReorder,
+} from '#components/reorder/useReorder';
+import { useSavedOrder } from '#components/reorder/useSavedOrder';
 import { WealthPanel } from '#components/wealth/WealthPanel';
 import { useLocale } from '#hooks/useLocale';
 import { usePrivacyMode } from '#hooks/usePrivacyMode';
@@ -36,11 +44,19 @@ export function AccountsPanel({ accounts, total, money }: AccountsPanelProps) {
   const { t } = useTranslation();
   const locale = useLocale();
   const isPrivate = usePrivacyMode();
+  const [, setAccountOrder] = useSavedOrder('portfolio-account-order');
+  const reorder = useReorder(
+    [accounts.map(entry => entry.accountId)],
+    setAccountOrder,
+  );
   // Wealth adds up the budget's accounts, so its investments leave these out.
   const outside = accounts.filter(entry => entry.actualAccountId === null);
   return (
     <WealthPanel title={t('Accounts')}>
-      <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+      <ul
+        {...REORDER_ROOT}
+        style={{ margin: 0, padding: 0, listStyle: 'none' }}
+      >
         {accounts.map(account => {
           const status = accountStatus(t, account, isPrivate ? null : money);
           const reason = notCheckedReason(t, account);
@@ -50,7 +66,11 @@ export function AccountsPanel({ accounts, total, money }: AccountsPanelProps) {
             <li
               key={account.accountId}
               aria-label={account.name}
+              {...reorderItem(account.accountId)}
               style={{
+                position: 'relative',
+                opacity:
+                  reorder.draggedId === account.accountId ? 0.5 : undefined,
                 display: 'flex',
                 justifyContent: 'space-between',
                 gap: 12,
@@ -101,10 +121,23 @@ export function AccountsPanel({ accounts, total, money }: AccountsPanelProps) {
                   </FinancialText>
                 )}
               </View>
+              {/* In the panel's own margin. */}
+              <Grip
+                grip={reorder.gripFor(account.accountId)}
+                name={account.name}
+                style={{
+                  position: 'absolute',
+                  left: -15,
+                  top: 0,
+                  bottom: 0,
+                  width: 14,
+                }}
+              />
             </li>
           );
         })}
       </ul>
+      <DropLine place={reorder.line} />
       <View
         style={{
           display: 'block',

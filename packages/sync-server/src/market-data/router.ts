@@ -10,8 +10,13 @@ import {
   validateSessionMiddleware,
 } from '#util/middlewares';
 
-import type { FailureCode, MarketHistoryRange } from './models';
-import { HISTORY_RANGES, isMarketDataFailure, parseSymbol } from './models';
+import type { FailureCode, MarketHistoryRange, MarketInterval } from './models';
+import {
+  HISTORY_RANGES,
+  INTERVALS,
+  isMarketDataFailure,
+  parseSymbol,
+} from './models';
 
 import type { MarketDataRuntime } from './index';
 
@@ -25,6 +30,7 @@ const REFUSALS: Record<FailureCode, { status: number; reason: string }> = {
   LIMIT_REACHED: { status: 429, reason: 'market-data-rate-limited' },
   RATE_LIMITED: { status: 429, reason: 'market-data-rate-limited' },
   NOT_FOUND: { status: 404, reason: 'market-data-not-found' },
+  NOT_STORED: { status: 404, reason: 'market-data-not-stored' },
   UNAVAILABLE: { status: 502, reason: 'market-data-unavailable' },
   MALFORMED: { status: 502, reason: 'market-data-unavailable' },
   ABORTED: { status: 503, reason: 'market-data-unavailable' },
@@ -36,6 +42,30 @@ export type MarketDataRouterOptions = {
   /** A profile's Tiingo key was saved or removed. */
   onTiingoKeyChanged?: (profileId: string, hasKey: boolean) => void;
 };
+
+const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+
+function isDay(value: unknown): value is string | undefined {
+  return (
+    value === undefined ||
+    (typeof value === 'string' &&
+      DAY.test(value) &&
+      new Date(`${value}T00:00:00Z`).toISOString().startsWith(value))
+  );
+}
+
+const isRange = (value: unknown): value is MarketHistoryRange | undefined =>
+  value === undefined || HISTORY_RANGES.some(known => known === value);
+const isInterval = (value: unknown): value is MarketInterval | undefined =>
+  value === undefined || INTERVALS.some(known => known === value);
+
+/**
+ * A read-only key asks no provider: what it reads changes nothing on the
+ * server and spends none of the profile's allowance (ASSISTANT_ACCESS.md).
+ */
+function isReadOnly(res: Response) {
+  return res.locals.read_only === true;
+}
 
 function isKey(value: unknown): value is string | null | undefined {
   return (
@@ -154,7 +184,12 @@ export function createMarketDataRouter({
     const service = serviceFor(res);
     if (!service) return;
     try {
-      res.send({ status: 'ok', data: await service.search(query.trim()) });
+      res.send({
+        status: 'ok',
+        data: isReadOnly(res)
+          ? service.searchStored(query.trim())
+          : await service.search(query.trim()),
+      });
     } catch (error) {
       refuse(res, error);
     }
@@ -180,15 +215,35 @@ export function createMarketDataRouter({
   });
 
   router.post('/history', async (req, res) => {
-    const symbol = parseSymbol(req.body?.symbol);
-    const range: unknown = req.body?.range ?? '1y';
-    const isRange = (value: unknown): value is MarketHistoryRange =>
-      HISTORY_RANGES.some(known => known === value);
-    if (!symbol || !isRange(range)) return invalid(res);
+    const body: Record<string, unknown> =
+      typeof req.body === 'object' && req.body !== null ? req.body : {};
+    const symbol = parseSymbol(body.symbol);
+    const { range, from, to, interval, refresh } = body;
+    if (
+      !symbol ||
+      !isRange(range) ||
+      !isDay(from) ||
+      !isDay(to) ||
+      !isInterval(interval) ||
+      (refresh !== undefined && typeof refresh !== 'boolean') ||
+      (from !== undefined && to !== undefined && from > to)
+    ) {
+      return invalid(res);
+    }
     const service = serviceFor(res);
     if (!service) return;
     try {
-      res.send({ status: 'ok', data: await service.history(symbol, range) });
+      res.send({
+        status: 'ok',
+        data: await service.history({
+          symbol,
+          range,
+          from,
+          to,
+          interval,
+          refresh: !isReadOnly(res) && refresh !== false,
+        }),
+      });
     } catch (error) {
       refuse(res, error);
     }

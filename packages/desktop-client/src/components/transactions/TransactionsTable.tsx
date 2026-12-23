@@ -72,6 +72,7 @@ import {
   titleFirst,
 } from '@actual-app/core/shared/util';
 import type { IntegerAmount } from '@actual-app/core/shared/util';
+import { isValuationRow } from '@actual-app/core/shared/valuations';
 import type {
   AccountEntity,
   CategoryEntity,
@@ -2109,7 +2110,7 @@ const Transaction = memo(function Transaction({
             isNeutral={
               !!transferAcct ||
               !!transaction.starting_balance_flag ||
-              !!transaction.imported_id?.startsWith('big-money:valuation:')
+              isValuationRow(transaction)
             }
             isParent={!!isParent}
             isPreview={isPreview}

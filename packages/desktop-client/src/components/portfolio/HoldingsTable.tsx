@@ -1,4 +1,3 @@
-import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
@@ -8,10 +7,19 @@ import { theme } from '@actual-app/components/theme';
 import * as monthUtils from '@actual-app/core/shared/months';
 import { css } from '@emotion/css';
 
+import { DropLine } from '#components/reorder/DropLine';
+import { Grip } from '#components/reorder/Grip';
+import {
+  REORDER_ROOT,
+  reorderItem,
+  useReorder,
+} from '#components/reorder/useReorder';
 import { useLocale } from '#hooks/useLocale';
 
 import { Amount, toneOf } from './Amount';
+import { CostAmount } from './CostAmount';
 import { dayUnknownLabel, sinceLabel } from './dayChangeText';
+import { holdingLabel } from './holdingLabel';
 import { HoldingName } from './HoldingName';
 import { percentOf, shownDay } from './holdingRows';
 import type {
@@ -26,6 +34,15 @@ import { Private } from './Private';
 import { sortLabel } from './sortLabel';
 import type { MoneyFormat, PortfolioCurrency } from './usePortfolioMoney';
 
+const GRIP_ROOM = 14;
+const gripStyle = {
+  position: 'absolute',
+  left: -GRIP_ROOM,
+  top: 0,
+  bottom: 0,
+  width: GRIP_ROOM - 2,
+} as const;
+
 const tableClass = css({
   width: '100%',
   borderCollapse: 'separate',
@@ -38,8 +55,13 @@ const tableClass = css({
     whiteSpace: 'nowrap',
     fontWeight: 400,
   },
-  '& thead th': { borderTop: 0, color: theme.pageTextSubdued, fontSize: 12 },
-  // The names stay in place while the figures scroll.
+  '& thead th': {
+    borderTop: 0,
+    color: theme.pageTextSubdued,
+    fontSize: 12,
+  },
+  // The names stay in place while the figures scroll. The shadow
+  // covers the figures in the room left of the names, where the grips are.
   '& tr > :first-child': {
     position: 'sticky',
     left: 0,
@@ -47,10 +69,13 @@ const tableClass = css({
     paddingRight: 8,
     textAlign: 'left',
     backgroundColor: theme.pageBackground,
+    boxShadow: `-${GRIP_ROOM}px 0 0 ${theme.pageBackground}`,
   },
   '& tbody tr > :first-child': {
     maxWidth: 260,
-    overflow: 'hidden',
+    // Cuts a long name short, but not the grip beside it.
+    overflow: 'clip',
+    overflowClipMargin: GRIP_ROOM,
     textOverflow: 'ellipsis',
   },
   '& [data-held-in]': { textAlign: 'left' },
@@ -68,6 +93,8 @@ export type HoldingsProps = {
   money: MoneyFormat;
   sort: Sort;
   names: ReadonlyMap<string, string>;
+  /** One group's rows by key, in their new order. */
+  onReorderRows: (keys: readonly string[]) => void;
 };
 
 // In the order they are shown. A share sorts as the value does.
@@ -98,10 +125,21 @@ export function HoldingsTable({
   names,
   label,
   onSort,
-}: HoldingsProps & { label: string; onSort: (key: SortKey) => void }) {
+  onReorderRows,
+  onReorderGroups,
+}: HoldingsProps & {
+  label: string;
+  onSort: (key: SortKey) => void;
+  onReorderGroups: (ids: readonly string[]) => void;
+}) {
   const { t } = useTranslation();
   const locale = useLocale();
   const dim = { color: theme.pageTextSubdued };
+  const rowOrder = useReorder(
+    groups.map(({ rows }) => rows.map(({ key }) => key)),
+    onReorderRows,
+  );
+  const groupOrder = useReorder([groups.map(({ id }) => id)], onReorderGroups);
   // With one account, every holding is in it.
   const isHeldInShown = names.size > 1;
   const columns = COLUMNS.filter(
@@ -124,7 +162,8 @@ export function HoldingsTable({
       locale,
     );
   function figureCells(
-    figures: Figures & Partial<Pick<HoldingRow, 'dayGap' | 'pricedOn'>>,
+    figures: Figures &
+      Partial<Pick<HoldingRow, 'dayGap' | 'pricedOn' | 'quantity'>>,
     isCash: boolean,
     averageCost: ReactNode,
   ) {
@@ -165,7 +204,18 @@ export function HoldingsTable({
           )}
         </td>
         <td style={styles.tnum}>{isCash ? none : averageCost}</td>
-        <td>{isCash ? none : <Amount sum={figures.cost} money={money} />}</td>
+        <td>
+          {isCash ? (
+            none
+          ) : (
+            <CostAmount
+              sum={figures.cost}
+              costFrom={figures.costFrom}
+              money={money}
+              held={figures.quantity}
+            />
+          )}
+        </td>
         <td>
           {isCash ? none : <Amount sum={figures.gain} money={money} isChange />}
         </td>
@@ -211,9 +261,13 @@ export function HoldingsTable({
       aria-label={label}
       // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={0}
-      style={{ overflowX: 'auto' }}
+      style={{
+        overflowX: 'auto',
+        marginLeft: -GRIP_ROOM,
+        paddingLeft: GRIP_ROOM,
+      }}
     >
-      <table className={tableClass} aria-label={label}>
+      <table {...REORDER_ROOT} className={tableClass} aria-label={label}>
         <thead>
           <tr>
             {columns.map(column => (
@@ -234,98 +288,116 @@ export function HoldingsTable({
             ))}
           </tr>
         </thead>
-        <tbody>
-          {groups.map(group => (
-            <Fragment key={group.id}>
-              {group.label !== null && (
-                <tr data-group="">
-                  <th scope="rowgroup">
-                    {group.label}{' '}
-                    <span style={{ ...dim, fontWeight: 400 }}>
-                      {t('{{count}} holdings', {
-                        count: group.rows.length,
-                        defaultValue_one: '{{count}} holding',
-                      })}
-                    </span>
+        {groups.map(group => (
+          <tbody
+            key={group.id}
+            {...reorderItem(group.id)}
+            style={{
+              opacity: groupOrder.draggedId === group.id ? 0.5 : undefined,
+            }}
+          >
+            {group.label !== null && (
+              <tr data-group="">
+                <th scope="rowgroup">
+                  {group.label}{' '}
+                  <span style={{ ...dim, fontWeight: 400 }}>
+                    {t('{{count}} holdings', {
+                      count: group.rows.length,
+                      defaultValue_one: '{{count}} holding',
+                    })}
+                  </span>
+                  <Grip
+                    grip={groupOrder.gripFor(group.id)}
+                    name={group.label}
+                    style={gripStyle}
+                  />
+                </th>
+                <td />
+                <td />
+                <td />
+                {figureCells(group.total, isOnlyCash(group.rows), null)}
+                {isHeldInShown && <td />}
+              </tr>
+            )}
+            {group.rows.map(row => {
+              const isCash = row.kind === 'cash';
+              return (
+                <tr
+                  key={row.key}
+                  {...reorderItem(row.key)}
+                  style={{
+                    opacity: rowOrder.draggedId === row.key ? 0.5 : undefined,
+                  }}
+                >
+                  <th scope="row" title={row.name ?? undefined}>
+                    <HoldingName row={row} />
+                    <Grip
+                      grip={rowOrder.gripFor(row.key)}
+                      name={holdingLabel(t, row)}
+                      style={gripStyle}
+                    />
                   </th>
-                  <td />
-                  <td />
-                  <td />
-                  {figureCells(group.total, isOnlyCash(group.rows), null)}
-                  {isHeldInShown && <td />}
-                </tr>
-              )}
-              {group.rows.map(row => {
-                const isCash = row.kind === 'cash';
-                return (
-                  <tr key={row.key}>
-                    <th scope="row" title={row.name ?? undefined}>
-                      <HoldingName row={row} />
-                    </th>
-                    <td style={styles.tnum}>
-                      {row.quantity ? (
-                        <Private>{formatQuantity(row.quantity)}</Private>
-                      ) : (
-                        <span style={dim}>—</span>
-                      )}
-                    </td>
-                    <td style={styles.tnum}>
-                      {row.price ? (
-                        formatPrice(row.price, currency.code)
-                      ) : (
-                        <span style={dim}>
-                          {isCash
-                            ? '—'
-                            : row.pricedOn && row.accountIds.length > 1
-                              ? t('varies')
-                              : t('unknown')}
-                        </span>
-                      )}
-                    </td>
-                    <td
-                      style={{
-                        ...styles.tnum,
-                        // A price behind the others stands out.
-                        color:
-                          row.waiting > 0
-                            ? theme.pageText
-                            : theme.pageTextSubdued,
-                      }}
-                    >
-                      {row.pricedOn
-                        ? monthUtils.format(
-                            row.pricedOn,
-                            day?.slice(0, 4) === row.pricedOn.slice(0, 4)
-                              ? 'MMM d'
-                              : 'MMM d, yyyy',
-                            locale,
-                          )
-                        : isCash
+                  <td style={styles.tnum}>
+                    {row.quantity ? (
+                      <Private>{formatQuantity(row.quantity)}</Private>
+                    ) : (
+                      <span style={dim}>—</span>
+                    )}
+                  </td>
+                  <td style={styles.tnum}>
+                    {row.price ? (
+                      formatPrice(row.price, currency.code)
+                    ) : (
+                      <span style={dim}>
+                        {isCash
                           ? '—'
-                          : t('unknown')}
+                          : row.pricedOn && row.accountIds.length > 1
+                            ? t('varies')
+                            : t('unknown')}
+                      </span>
+                    )}
+                  </td>
+                  <td
+                    style={{
+                      ...styles.tnum,
+                      // A price behind the others stands out.
+                      color:
+                        row.waiting > 0
+                          ? theme.pageText
+                          : theme.pageTextSubdued,
+                    }}
+                  >
+                    {row.pricedOn
+                      ? monthUtils.format(
+                          row.pricedOn,
+                          day?.slice(0, 4) === row.pricedOn.slice(0, 4)
+                            ? 'MMM d'
+                            : 'MMM d, yyyy',
+                          locale,
+                        )
+                      : isCash
+                        ? '—'
+                        : t('unknown')}
+                  </td>
+                  {figureCells(
+                    row,
+                    isCash,
+                    row.averageCost ? (
+                      formatPrice(row.averageCost, currency.code)
+                    ) : (
+                      <span style={dim}>{t('unknown')}</span>
+                    ),
+                  )}
+                  {isHeldInShown && (
+                    <td data-held-in="" style={dim}>
+                      {row.accountIds.map(id => names.get(id) ?? '').join(', ')}
                     </td>
-                    {figureCells(
-                      row,
-                      isCash,
-                      row.averageCost ? (
-                        formatPrice(row.averageCost, currency.code)
-                      ) : (
-                        <span style={dim}>{t('unknown')}</span>
-                      ),
-                    )}
-                    {isHeldInShown && (
-                      <td data-held-in="" style={dim}>
-                        {row.accountIds
-                          .map(id => names.get(id) ?? '')
-                          .join(', ')}
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </Fragment>
-          ))}
-        </tbody>
+                  )}
+                </tr>
+              );
+            })}
+          </tbody>
+        ))}
         <tfoot>
           <tr>
             <th scope="row">
@@ -343,6 +415,7 @@ export function HoldingsTable({
           </tr>
         </tfoot>
       </table>
+      <DropLine place={rowOrder.line ?? groupOrder.line} />
     </div>
   );
 }

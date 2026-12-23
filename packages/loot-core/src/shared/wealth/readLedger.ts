@@ -1,6 +1,7 @@
 import * as monthUtils from '#shared/months';
 import { q } from '#shared/query';
 import type { Query } from '#shared/query';
+import { NOT_VALUATION_ROWS, VALUATION_ROWS } from '#shared/valuations';
 import type { AccountEntity } from '#types/models';
 
 import { addUpParts } from './addUpParts';
@@ -23,10 +24,7 @@ async function rows<T>(reader: Pick<LedgerReader, 'query'>, query: Query) {
 
 // A Starting Balance or market value written from the bank's figures.
 const FROM_BANK = {
-  $or: [
-    { imported_id: { $like: 'big-money:opening:%' } },
-    { imported_id: { $like: 'big-money:valuation:%' } },
-  ],
+  $or: [{ imported_id: { $like: 'big-money:opening:%' } }, VALUATION_ROWS],
 };
 
 // The server dates those by the UTC day, which in an American evening is
@@ -103,7 +101,10 @@ export async function readWealthLedger(
   };
 }
 
-/** Changes after the first day, up to and with the second. */
+/**
+ * Changes after the first day, up to and with the second. A move in the market
+ * is no transaction: it shows under Investments.
+ */
 export async function readChanges(
   reader: Pick<LedgerReader, 'query'>,
   after: string,
@@ -116,6 +117,7 @@ export async function readChanges(
         .filter({
           $and: [{ date: { $gt: after } }, { date: { $lte: upTo } }],
           transfer_id: null,
+          ...NOT_VALUATION_ROWS,
         })
         .options({ splits: 'all' })
         .select([

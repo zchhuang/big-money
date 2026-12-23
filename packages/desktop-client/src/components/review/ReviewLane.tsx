@@ -25,6 +25,7 @@ import { AutomaticReviewSection } from './AutomaticReviewSection';
 import { FewCategoriesNotice } from './FewCategoriesNotice';
 import { HeldReviewProblem, HeldReviewSection } from './HeldReviewSection';
 import { NewCategorySuggestions } from './NewCategorySuggestions';
+import { NewPaymentsSection } from './NewPaymentsSection';
 import { PaysBackPicker } from './PaysBackPicker';
 import { isBankRow } from './refundReviewModel';
 import { RefundReviewSection } from './RefundReviewSection';
@@ -63,7 +64,8 @@ type ReviewLaneProps = {
  * Needs you: the review lane beside an account's transactions (DESIGN.md,
  * Accounts), or the To review tab on a phone. Every uncategorized transaction
  * of the accounts it covers, cleared from the keyboard, with transfers,
- * refunds and what was categorized for the person above it. Choices go
+ * refunds, payments that are not like the others and what was categorized for
+ * the person above it. Choices go
  * through the same engine as `actual categorize`, and are on the app's undo
  * and redo. A transaction here and its row in the table are one pair
  * (ReviewPair): the same ring marks both.
@@ -479,6 +481,11 @@ export function ReviewLane({
           isNarrow={isNarrow}
           onChanged={() => void review.reload()}
           regionRef={refundRegionRef}
+        />
+        <NewPaymentsSection
+          accountIds={accountIds}
+          formatDate={date => formatDate(date, dateFormat)}
+          format={money}
         />
         <HeldReviewSection
           held={held}

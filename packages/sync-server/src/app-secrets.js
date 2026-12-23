@@ -1,7 +1,7 @@
 import express from 'express';
 
 import { isConnectorSecretName } from './profiles/secrets';
-import { SecretName, secretsService } from './services/secrets-service';
+import { secretsService } from './services/secrets-service';
 import {
   requireProfileMiddleware,
   validateSessionMiddleware,
@@ -51,14 +51,6 @@ app.post('/', async (req, res) => {
       secretsService.reset(name, res.locals.profileId);
     } else {
       secretsService.set(name, value, res.locals.profileId);
-      // A new SimpleFIN setup token makes the access key claimed from the old
-      // one stale; /simplefin/accounts claims the new token only without one.
-      if (name === SecretName.simplefin_token) {
-        secretsService.reset(
-          SecretName.simplefin_accessKey,
-          res.locals.profileId,
-        );
-      }
     }
   } catch (error) {
     if (

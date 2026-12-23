@@ -11,6 +11,7 @@ import {
   Line,
   LineChart,
   ReferenceDot,
+  ReferenceLine,
   Tooltip,
   XAxis,
   YAxis,
@@ -23,7 +24,7 @@ import { useLocale } from '#hooks/useLocale';
 import { usePrivacyMode } from '#hooks/usePrivacyMode';
 import { useWideLayout } from '#hooks/useWideLayout';
 
-import type { ValuePoint } from './valueSplit';
+import type { ChartMark, ValuePoint } from './valueSplit';
 
 // Recharts hides the ring of the chart, which takes the arrow keys.
 const focusRing = css({
@@ -58,7 +59,38 @@ type ValueChartProps = {
   label: string;
   /** Its figures are hidden in privacy mode, as amounts the user holds. */
   isPrivateFigure?: boolean;
+  /**
+   * A level drawn across the chart, dashed, such as the average cost. It is
+   * the user's own figure, so privacy mode hides it.
+   */
+  level?: { value: bigint; label: string } | null;
+  /**
+   * Days marked on the line: a triangle up for a buy, down for a sale, each
+   * named in the tooltip. A day with no point is not marked.
+   */
+  marks?: readonly ChartMark[];
 };
+
+/** A small triangle for a buy (up) or a sale (down), at the point. */
+function markShape(kind: ChartMark['kind']) {
+  return function MarkShape({ cx, cy }: { cx?: number; cy?: number }) {
+    if (cx === undefined || cy === undefined) return <g />;
+    const side = 7;
+    const points =
+      kind === 'buy'
+        ? `${cx},${cy + 4} ${cx - side / 2},${cy + 4 + side} ${cx + side / 2},${cy + 4 + side}`
+        : `${cx},${cy - 4} ${cx - side / 2},${cy - 4 - side} ${cx + side / 2},${cy - 4 - side}`;
+    return (
+      <polygon
+        className={`chart-mark-${kind}`}
+        points={points}
+        fill={kind === 'buy' ? theme.pageText : 'none'}
+        stroke={theme.pageText}
+        strokeWidth={1.2}
+      />
+    );
+  };
+}
 
 /**
  * Up to `count` ticks from the first day to the last, each on a whole day.
@@ -91,12 +123,15 @@ export function ValueChart({
   isPutInJoined = false,
   label,
   isPrivateFigure = true,
+  level = null,
+  marks = [],
 }: ValueChartProps) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
   const { isWide } = useWideLayout();
   const locale = useLocale();
-  const isPrivate = usePrivacyMode() && isPrivateFigure;
+  const isPrivacyMode = usePrivacyMode();
+  const isPrivate = isPrivacyMode && isPrivateFigure;
   const animationProps = useRechartsAnimation({ animationDuration: 300 });
   if (points.length < 2) return null;
   if (points.every(({ value, putIn }) => value === null && putIn === null)) {
@@ -131,6 +166,14 @@ export function ValueChart({
     (data[index - 1]?.value ?? null) === null &&
     (data[index + 1]?.value ?? null) === null;
   const hasDots = data.length <= FEW_POINTS;
+  const byDate = new Map(data.map(entry => [entry.date, entry]));
+  const markLabels = new Map<string, string[]>();
+  for (const mark of marks) {
+    markLabels.set(mark.date, [
+      ...(markLabels.get(mark.date) ?? []),
+      mark.label,
+    ]);
+  }
 
   return (
     <View
@@ -227,6 +270,9 @@ export function ValueChart({
                         </FinancialText>
                       </View>
                     ))}
+                    {(markLabels.get(point.date) ?? []).map(text => (
+                      <span key={text}>{text}</span>
+                    ))}
                     {point.isPartial && (
                       <span style={{ color: theme.pageTextSubdued }}>
                         <Trans>A holding had no value this day.</Trans>
@@ -267,6 +313,35 @@ export function ValueChart({
               activeDot={{ r: 4 }}
               {...animationProps}
             />
+            {/* A level of the user's own, such as their cost, is theirs. */}
+            {level && !isPrivacyMode && (
+              <ReferenceLine
+                y={Number(level.value)}
+                stroke={theme.pageTextSubdued}
+                strokeDasharray="2 4"
+                ifOverflow="extendDomain"
+                label={{
+                  value: level.label,
+                  position: 'insideTopLeft',
+                  fill: theme.pageTextSubdued,
+                  fontSize: 11,
+                }}
+              />
+            )}
+            {marks.flatMap(mark => {
+              const at = byDate.get(mark.date);
+              return at && at.value !== null
+                ? [
+                    <ReferenceDot
+                      key={`${mark.date}:${mark.kind}`}
+                      x={at.time}
+                      y={at.value}
+                      r={0}
+                      shape={markShape(mark.kind)}
+                    />,
+                  ]
+                : [];
+            })}
             {last.value !== null && (
               <ReferenceDot
                 x={last.time}

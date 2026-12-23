@@ -14,7 +14,7 @@ Name the generated skill `verify-big-money`. Most answers below are already in t
 
 - **Run:** `yarn start:test-server` (sync server and web app on localhost:5007, throwaway data in `.local-data/test-server`). Never drive 5006, the owner's real server.
 - **Data:** sign up an owner on the test server, then open `/dev/demo` for the demo budget (`/dev/demo?portfolio=1` adds the portfolio fixture). See `docs/big-money/SERVER.md` and `packages/desktop-client/AGENTS.md`.
-- **Drive:** `playwright-cli`, which the `review-actual-pr` skill already uses, or the Playwright setup the e2e tests use.
+- **Drive:** `playwright-cli`, or the Playwright setup the e2e tests use.
 - **Evidence:** screenshots fit the before and after rules in `.github/agents/pr-and-commit-rules.md`. Plaid flows need sandbox credentials, so mark them `unverified` when none are configured.
 - **Features to seed the map:** budget setup and onboarding, one-offs and the "Outside the month" group, categorization review, recurring activity, and a bank connection. Pick from `docs/big-money/ROADMAP.md` what has shipped.
 

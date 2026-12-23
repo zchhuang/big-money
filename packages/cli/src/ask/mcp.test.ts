@@ -55,6 +55,28 @@ describe('the MCP server', () => {
     expect(await names(true)).toContain('transactions');
   });
 
+  it('offers market prices, saying which options a tool needs', async () => {
+    const { result } = await server()('tools/list');
+    const market = result.tools.find(
+      ({ name }: { name: string }) => name === 'market_history',
+    );
+    expect(market.inputSchema.required).toEqual(['tickers']);
+    expect(market.inputSchema.properties.tickers).not.toHaveProperty(
+      'required',
+    );
+    expect(Object.keys(market.inputSchema.properties)).toEqual([
+      'tickers',
+      'from',
+      'to',
+      'range',
+      'interval',
+    ]);
+    const budget = result.tools.find(
+      ({ name }: { name: string }) => name === 'budget',
+    );
+    expect(budget.inputSchema.required).toEqual([]);
+  });
+
   it('answers a question', async () => {
     const { result } = await server()(...call('budget', { month: '2026-12' }));
     expect(JSON.parse(result.content[0].text)).toEqual(ANSWER);

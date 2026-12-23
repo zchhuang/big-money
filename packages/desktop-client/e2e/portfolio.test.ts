@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 
+import { dragAbove } from './drag';
 import { expect, test } from './fixtures';
 import { ConfigurationPage } from './page-models/configuration-page';
 import { Navigation } from './page-models/navigation';
@@ -33,7 +34,7 @@ test.describe('Portfolio', () => {
       '3 not priced yet',
     );
     await expect(portfolioPage.cell('Unrealized gain')).toContainText(
-      '1 cost unknown',
+      '2 costs unknown',
     );
     await expect(portfolioPage.account('401(k)')).toContainText(
       '! 212.40 short of the broker',
@@ -44,6 +45,7 @@ test.describe('Portfolio', () => {
       'Brokerage, Roth IRA',
     );
     await expect(portfolioPage.holding('KSTL')).toContainText('unknown');
+    await expect(portfolioPage.holding('BRKW')).toContainText('calc.');
 
     await expect(page).toMatchThemeScreenshots();
   });
@@ -57,6 +59,33 @@ test.describe('Portfolio', () => {
     await expect(holdings.getByRole('row', { name: /^ETFs/ })).toBeVisible();
 
     await expect(holdings).toMatchThemeScreenshots();
+  });
+
+  test('keeps the order holdings and accounts are dragged into', async () => {
+    const { holdings, accounts } = portfolioPage;
+    const firstHolding = holdings.getByRole('row').nth(1);
+    await expect(firstHolding).toContainText('HTMX');
+    await dragAbove(
+      page,
+      holdings.getByRole('button', { name: /^Move MT50/ }),
+      firstHolding,
+    );
+    await expect(firstHolding).toContainText('MT50');
+    await expect(
+      holdings.getByRole('button', { name: 'My order' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    const firstAccount = accounts.getByRole('listitem').first();
+    await dragAbove(
+      page,
+      accounts.getByRole('button', { name: /^Move Roth IRA/ }),
+      firstAccount,
+    );
+    await expect(firstAccount).toHaveAttribute('aria-label', 'Roth IRA');
+
+    await page.reload();
+    await expect(firstHolding).toContainText('MT50');
+    await expect(firstAccount).toHaveAttribute('aria-label', 'Roth IRA');
   });
 
   test('opens an account, and the next one from its tabs', async () => {
@@ -94,6 +123,13 @@ test.describe('Portfolio', () => {
     await expect(
       page.getByRole('region', { name: 'Tax lots' }).getByRole('row'),
     ).toHaveCount(9);
+    // Market data has drawn the price, and the value back to the trades.
+    await expect(
+      page.getByRole('group', { name: 'Change over the range' }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Value over time' }),
+    ).toContainText('times the market close');
     await expect(page).toMatchThemeScreenshots();
 
     await where.getByRole('link', { name: 'Roth IRA' }).click();
@@ -114,6 +150,38 @@ test.describe('Portfolio', () => {
     ).toContainText('unknown');
     await expect(page.getByRole('region', { name: 'Tax lots' })).toContainText(
       'Dates not reported',
+    );
+
+    // No cost from the broker, but its trades explain every share.
+    await page
+      .getByRole('navigation', { name: 'Up' })
+      .getByRole('link', { name: 'Portfolio' })
+      .click();
+    await portfolioPage.holdings
+      .getByRole('link', { name: 'BRKW', exact: true })
+      .click();
+    await expect(page.getByRole('group', { name: 'Total cost' })).toContainText(
+      'calculated from your trades',
+    );
+    // Market data has drawn the price, and the value back to the trades.
+    await expect(
+      page.getByRole('group', { name: 'Change over the range' }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Value over time' }),
+    ).toContainText('times the market close');
+    await expect(page).toMatchThemeScreenshots();
+
+    // Its trades explain 60 of its 210 shares.
+    await page
+      .getByRole('navigation', { name: 'Up' })
+      .getByRole('link', { name: 'Portfolio' })
+      .click();
+    await portfolioPage.holdings
+      .getByRole('link', { name: 'NWIX', exact: true })
+      .click();
+    await expect(page.getByRole('group', { name: 'Total cost' })).toContainText(
+      'for 60 of 210 shares',
     );
   });
 

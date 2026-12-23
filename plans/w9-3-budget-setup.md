@@ -108,9 +108,9 @@ T5 follows T1 and T2.
 
 ## Progress
 
-- [ ] M0 contract
-- [ ] T1 analysis
-- [ ] T2 setup write
-- [ ] T3 setup page
-- [ ] T4 readers and tally
-- [ ] T5 after setup
+- [x] M0 contract
+- [x] T1 analysis
+- [x] T2 setup write
+- [x] T3 setup page
+- [x] T4 readers and tally
+- [x] T5 after setup

@@ -233,3 +233,55 @@ export async function addYearOfSpending(page: Page) {
     });
   });
 }
+
+/**
+ * After `addYearOfSpending`: two new payments that are not like the others.
+ * 900 for tires in Car, where a month is 60, and 2,000 moved to the brokerage.
+ */
+export async function addUnusualPayments(page: Page) {
+  await page.evaluate(async () => {
+    const { $send: send } = window as unknown as {
+      $send: <T = string>(name: string, args?: unknown) => Promise<T>;
+    };
+    type Named = { id: string; name: string };
+    const accounts = await send<Named[]>('accounts-get');
+    const accountOf = (name: string) =>
+      accounts.find(entry => entry.name === name)!.id;
+    const payees =
+      await send<Array<{ id: string; transfer_acct?: string }>>('payees-get');
+    const { list } = await send<{ list: Named[] }>('get-categories');
+    const categoryOf = (name: string) =>
+      list.find(entry => entry.name === name)!.id;
+    const account = accountOf('Sample Checking');
+    await send('transactions-batch-update', {
+      added: [
+        {
+          id: crypto.randomUUID(),
+          account,
+          date: '2017-01-01',
+          amount: -90000,
+          category: categoryOf('Car'),
+          payee: await send('payee-create', { name: 'Sample Tires' }),
+          cleared: true,
+        },
+      ],
+      runTransfers: false,
+    });
+    await send('transactions-batch-update', {
+      added: [
+        {
+          id: crypto.randomUUID(),
+          account,
+          date: '2016-12-30',
+          amount: -200000,
+          category: categoryOf('Investing'),
+          payee: payees.find(
+            entry => entry.transfer_acct === accountOf('Sample Brokerage'),
+          )!.id,
+          cleared: true,
+        },
+      ],
+      runTransfers: true,
+    });
+  });
+}

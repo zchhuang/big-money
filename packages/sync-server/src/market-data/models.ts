@@ -6,6 +6,7 @@ import type {
   MarketBar,
   MarketHistoryRange,
   MarketInstrument,
+  MarketInterval,
   MarketQuote,
 } from '@actual-app/core/types/models';
 
@@ -16,6 +17,7 @@ export type {
   MarketBar,
   MarketHistoryRange,
   MarketInstrument,
+  MarketInterval,
   MarketQuote,
 };
 
@@ -30,6 +32,12 @@ export const HISTORY_RANGES = [
   '5y',
   'max',
 ] as const satisfies readonly MarketHistoryRange[];
+
+export const INTERVALS = [
+  'daily',
+  'weekly',
+  'monthly',
+] as const satisfies readonly MarketInterval[];
 
 /** A quote as a provider gives it, before it is cached. */
 export type ProviderQuote = Omit<MarketQuote, 'source'>;
@@ -80,6 +88,8 @@ export const FAILURE_CODES = [
   /** The provider said too many requests. */
   'RATE_LIMITED',
   'NOT_FOUND',
+  /** Nothing stored, and no provider was to be asked. */
+  'NOT_STORED',
   'UNAVAILABLE',
   'MALFORMED',
   'ABORTED',

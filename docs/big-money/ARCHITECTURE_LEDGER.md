@@ -1095,10 +1095,15 @@ owner's decision). Contract: [PLAID.md](PLAID.md) (Connections Screen).
   (GoCardless, SimpleFIN, Pluggy.ai, Enable Banking, Akahu) or per-account
   linking. Refresh, and the automatic update on the `bank-sync-interval`
   pref, run `financial-sync` for Plaid-mapped accounts only.
-- **Hidden at the UI, kept below it.** Actual's provider code in
-  `sync-server` and `loot-core` (`accounts-bank-sync` and the provider
-  handlers) is unchanged and unreachable from the app, so a later removal
-  is a separate, server-side change.
+- **Removed below the UI too (2026-12-20, owner).** The providers' server
+  routers (`/gocardless`, `/simplefin`, `/pluggyai`, `/akahu`,
+  `/enablebanking`), their loot-core handlers (`accounts-bank-sync`,
+  `simplefin-batch-sync`, linking, status, setup), the app's setup modals
+  and callback routes, `api.runBankSync` and `actual server bank-sync` are
+  gone. Kept for stored data: the `SYNC_PROVIDERS` values of
+  `account_sync_source`, the provider `SecretName`s and `CONNECTOR_SECRETS`
+  groups (the profile-secrets migration still moves them), and the
+  `bank_sync_status` messages an old linked account shows.
 - **Budgets linked before.** An account already linked to one of Actual's
   providers is no longer refreshed through it, and its menu keeps "Unlink
   account" (`isOnActualBankSync`, desktop and phone, and the failed-update
@@ -1973,8 +1978,7 @@ Plan: [property-value](../../plans/property-value.md).
 
 ### L064 — One-offs and moved money live outside the month
 
-**Status:** contract on `claude/budget-setup-contract` (2026-12-19); the
-writing, the analysis and the pages follow in tracks T1–T5 of
+**Status:** implemented (contract 2026-12-19, tracks T1–T5 by 2026-12-21) by
 [w9-3-budget-setup](../../plans/w9-3-budget-setup.md).
 
 - **Decision (2026-12-19, owner: "Go for budget onboarding", taking the
@@ -2025,6 +2029,21 @@ writing, the analysis and the pages follow in tracks T1–T5 of
   rows still add up. In the tally, a payment is moved money when it is sorted
   `moved` or is a transfer; sorted `yearly` payments leave the month but are
   not tallied.
+- **After setup (T5, 2026-12-21):** `findNewPayments` (`classify.ts`) gives the
+  Review lane the `farAboveUsual` and `offBudgetTransfer` items of the last 30
+  days, the running month's too (held against the full months, never they to
+  it), that have no answer and do not repeat an earlier payment to the same
+  payee. `budget/sort-payment` writes one answer as one
+  undoable change. A payment moved outside the month is **not** also recorded in
+  `budget-sorted-spending`: its category says it, so moving it back by hand
+  puts it back in the month. A dismissed suggestion leaves the payment unsorted
+  and its id in a third synced preference, `budget-dismissed-spending` (a JSON
+  array), so it is asked about once on every device. "Fill the month" reads the
+  first two preferences, and its "Count it" writes `usual` through
+  `budget/remember-spending`.
+- **The app reads these preferences again whenever the `preferences` table
+  changes** (`sync-events.ts`), since handlers and Undo write them too. Before
+  T5 the page kept the old value until the budget was reopened.
 
 ### L065 — Market data is public, kept once per server, fetched with a profile's own key
 
@@ -2060,7 +2079,8 @@ page and watchlists follow. Migration `1798700000000-market-data`. Contract:
   for as long as the provider said. The monthly count is seeded at start from
   the tickers the server asked about this month.
 - **Nightly job** `market-data.refresh` (L007), one schedule per profile with a
-  Tiingo key, at 01:30 New York time.
+  Tiingo key, at 01:30 New York time. Holdings with no history moved to the
+  `market-data.backfill` job (L066).
 
 Rejected:
 
@@ -2072,3 +2092,115 @@ Rejected:
   data vendor's would be mixed with no way to tell them apart.
 - Alpha Vantage history: 25 requests a day cannot backfill and keep up many
   tickers, and two sources of bars would need reconciling.
+
+### L066 — Stored price history is queried from storage, also by read-only keys
+
+**Status:** implemented on `claude/market-history-query` (2026-12-20, W5.8).
+Contract: [MARKET_DATA.md](MARKET_DATA.md#querying),
+[ASSISTANT_ACCESS.md](ASSISTANT_ACCESS.md#market-prices).
+
+- **Decision (owner asked, 2026-12-20):** daily history should be easy to query
+  once a Tiingo key is saved. One route answers both the chart and a query:
+  `POST /market-data/history` grew `from`, `to`, `interval` (daily, weekly,
+  monthly) and `refresh`, and answers with the missing trading days and
+  figures worked out from the stored daily bars. No parallel route.
+- **Figures live in the server's pure `market-data/query.ts`:** resampling,
+  missing days (standing holidays plus one-off closings since 1994) and the
+  summary. Prices stay exact; only percents are numbers, rounded to two
+  places. Callers (CLI, `shared/ask/market.ts`) show them, never redo them.
+- **Read-only keys read market data without fetching** (extends L051).
+  `POST /market-data/search` and `/history` are in `READ_KEY_ROUTES`; with a
+  key the router never asks a provider (`res.locals.read_only`), so the call
+  changes nothing and spends none of the profile's allowance. Search then looks
+  only through stored tickers. Settings and quotes stay shut to keys: a quote
+  stores what it fetches. A profile still needs a saved key to read, as L065
+  says a profile without one gets nothing.
+- **Backfill of holdings is its own job,** `market-data.backfill`, keyed per
+  profile so enqueues coalesce. It is queued when a Tiingo key is saved, at
+  every start and each night by the refresh. At most 20 tickers a run (40 of
+  Tiingo's 50 requests an hour), then a retry an hour later with the rest,
+  so the person always has room to look things up. A limit makes it wait as
+  long as the limit says. The refresh now covers stored tickers only.
+
+Rejected:
+
+- Letting a read key fetch a missing ticker: a read key changes nothing (L051),
+  and it would spend the profile's free allowance from outside the app.
+- Field selection on the route: every bar carries all six fields; the CLI
+  picks columns. A partial bar type would split the chart's contract.
+- One request for several tickers: callers ask once per ticker, so the answer
+  keeps one shape.
+
+### L067 — A position's cost carries its source; a derived cost is worked out on read
+
+**Status:** implemented on `claude/derived-cost-basis` (2026-12-20, W5.3 first
+slice). Contract:
+[FINANCIAL_DATA.md](FINANCIAL_DATA.md#cost-from-trades),
+`PortfolioBasis` in `loot-core/src/types/models/portfolio.ts`.
+
+- **Decision (owner asked, 2026-12-20):** where the broker sends no cost (many
+  Fidelity holdings through Plaid), work it out from the investment activity
+  Big Money already stores, not from a CSV the owner exports.
+- **Pure and on read.** `financial/portfolio/derived-basis.ts` replays the
+  stored activity into FIFO lots each time a read model is built; nothing new
+  is stored, no migration. The stored snapshot keeps the broker's figures as
+  sent, so a later broker cost, or a corrected record, changes the answer on
+  the next read with nothing to clear.
+- **The broker always wins.** A position's own cost, then its tax lots', then
+  the derived cost. The derived one is used only when the records explain
+  every share held, exactly at 18 decimals, and activity was read through the
+  snapshot with none refused (`coversPeriod`). Shares the records do not
+  explain are the oldest lot and have no cost: a partial result, never $0.
+- **Every cost says where it is from.** `PortfolioHolding.basis` (`broker`,
+  `derived`, `partial`, `unknown` with a reason) beside the unchanged
+  `costBasis`, which holds a whole derived cost and stays null for a partial
+  one, so existing callers keep "null is unknown". Accounts and totals count
+  `derivedBasis` and `partialBasis`; lots carry `isDerived`.
+
+Rejected:
+
+- Storing derived lots: they would have to be invalidated on every activity
+  change, a removed-at-source flag or a relink; a replay is cheap at personal
+  scale.
+- A share-count tolerance (as `checkpoints.ts` uses for day change): a cost
+  that is a little wrong would be shown as known.
+- Average cost instead of FIFO: the roadmap names FIFO, and lots keep the
+  dates later term splits need.
+
+### L068 — Plaid's computed figures are rounded to the cent; a holding's charts read market data
+
+**Status:** implemented on `claude/cost-and-live-charts` (2026-12-22, W5.3 and
+W5.8). Contracts: [FINANCIAL_DATA.md](FINANCIAL_DATA.md) (Plaid's numbers),
+[MARKET_DATA.md](MARKET_DATA.md#screens-that-use-it),
+`PortfolioHoldingDetail.activityCoverage` in
+`loot-core/src/types/models/portfolio.ts`.
+
+- **Computed figures in the minor unit.** `plaid/normalize.ts` rounds a
+  holding's value, its cost basis and each lot's cost basis to the currency's
+  minor unit, half away from zero, from the printed decimal. Before, it kept
+  finer digits (the earlier rule for portfolio money), which no reader used: every
+  total, gain, average and derived cost compares the money's scale with the
+  account's, so a cost of `4417.3245` read as unknown; and one with float noise
+  was dropped. Activity amounts and fees keep their exact digits, as before.
+- **No migration.** The snapshot digest covers the rounded figures, so the
+  next refresh (which raises the Plaid revision) writes a new snapshot.
+- **A holding's charts read market data on the client.** The price chart and
+  the value worked back through the trades join two read models in pure
+  functions (`marketPrices.ts`, `marketValue.ts`); the financial module does
+  not read market storage (L065 keeps it public and apart). The holding detail
+  carries each account's activity coverage, so the client knows from when the
+  trades are complete.
+- **A fixture for development and e2e.** `MARKET_DATA_FIXTURE=1`, honored only
+  where fixture data is allowed, answers for Tiingo with the demo's invented
+  prices; it is imported on first use, so a deployment never loads it.
+
+Rejected:
+
+- Rounding at every reader instead: the scale check is in several places
+  (valuation, holding lots, derived cost, the client's sums), and any new
+  reader would repeat the bug.
+- Working the value back on the server: it would make the financial module
+  read market-data storage, which L065 keeps per server and apart from
+  profile data.
+- Backfilling the portfolio page's value from every holding in this change:
+  it needs a history request per holding on each visit; left for later.

@@ -25,8 +25,8 @@ planning targets, not claims of completed features or assigned agent tasks.
   Banking, Akahu), its provider setup, its automatic sync interval and the
   per-account link/sync-with-provider choices are out of the UI; one
   Connections page replaces Bank Sync. Hand-entered accounts and file import
-  stay as secondary ways in. Provider code on the server and in loot-core is
-  kept, unreachable. An account a budget still has on Actual's sync keeps
+  stay as secondary ways in. The provider code itself was removed from the
+  server, loot-core, the app, the API and the CLI on 2026-12-20 (owner). An account a budget still has on Actual's sync keeps
   "Unlink account", which makes it a plain account. W2.3's "replace Actual's
   own bank sync" is dropped for the same reason.
 
@@ -884,6 +884,15 @@ two, L three or more.
   user-entered basis. Wash sales are flagged only. _Accepted when:_ fixture
   sales match hand-computed gains to the cent and a confirmed 2-for-1 split
   keeps dates and total basis. _Depends on:_ W5.2.
+  **Status (2026-12-20): first slice built (`claude/derived-cost-basis`):
+  where a broker sends no cost, it is worked out from the account's trades,
+  first in first out, only when they explain the shares held; otherwise the
+  shares they explain are a partial cost and the rest unknown with a reason.
+  Every cost carries its source (`broker`, `derived`, `partial`, `unknown`),
+  and the screens mark it. A 2-for-1 split keeps each lot's date and the total
+  cost (`derived-basis.test.ts`). Realized gain, terms, income and fees by
+  year, corporate actions as review items and user-entered basis are not
+  built ([FINANCIAL_DATA.md](FINANCIAL_DATA.md#cost-from-trades)).**
 - **W5.4 — Performance and returns (M):** time-weighted and money-weighted
   returns that separate money added from money earned, from stored snapshots
   and statement month-ends; benchmarks only if a price source is chosen.
@@ -917,7 +926,17 @@ two, L three or more.
   **Status (2026-12-20): server, loot-core handlers and the key setting built
   (`claude/market-data-tiingo`, L065, [MARKET_DATA.md](MARKET_DATA.md)); the
   search screen, the security page and watchlists come next. A live Tiingo call
-  is not yet verified.** _Depends on:_ W6.1 for keys per profile; W8.1 jobs.
+  is not yet verified.** **Status (2026-12-20): history is queryable
+  (`claude/market-history-query`, L066): days, weeks or months between any two
+  days, missing days and figures from stored bars, `actual market history` and
+  `actual market search`, and Claude's `market_history` and `market_search`
+  with a read-only key. Holdings are backfilled when a key is saved, at start
+  and nightly, within the free limits.** **Status (2026-12-22): a holding's
+  page draws its price from market data, over 1M to Max, price or total
+  return, with its trades and average cost, and its value back as far as its
+  trades are read (`claude/cost-and-live-charts`). The portfolio page's value
+  is still only the days read.** _Depends on:_ W6.1 for keys per
+  profile; W8.1 jobs.
 
 **Done when:** a supplied brokerage snapshot reconciles to the application;
 contributions are not reported as gains; corporate actions and missing price/cost
@@ -1065,7 +1084,10 @@ an integration accounts for both local records and provider access/billing.
   the owner's decision.
   **Next (2026-12-19):** setup from 12 months, with one-offs and money moved
   to investments kept outside the month and tallied (L064,
-  `plans/w9-3-budget-setup.md`). The contract is in; the tracks follow.
+  `plans/w9-3-budget-setup.md`).
+  **Progress (2026-12-21):** setup, the tally and the readers are built
+  (#209–#213). After setup, Needs you asks about a new payment that looks like
+  a one-off or money moved, and "Fill the month" remembers what was counted.
 
 **Done when:** reports reconcile to underlying transactions/holdings without
 counting wallet transfers or brokerage cash twice, and distinguish historical

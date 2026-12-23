@@ -5,8 +5,11 @@ import { getAccountDb } from '#account-db';
 import { readEncryptionKey } from '#plaid/user-ownership-migration';
 import { createProfileSecrets } from '#profiles/secrets';
 import { profileOf, withConnectorSecretsKey } from '#profiles/secrets-testing';
+import { createReadKey, removeReadKey } from '#read-keys/service';
 
-import { fakeFetch, json } from './testing';
+import { createDemoMarketProvider } from './demo';
+import { createMarketDataRepository } from './repository';
+import { fakeFetch, fixtureBar, json, usd } from './testing';
 
 import { createMarketDataRouter, createMarketDataRuntime } from './index';
 
@@ -35,23 +38,26 @@ beforeEach(() => {
 });
 afterEach(clear);
 
-const app = express()
+function marketDataRouter() {
+  return createMarketDataRouter({
+    runtime: () => {
+      const key = readEncryptionKey();
+      if (!key) return null;
+      return createMarketDataRuntime({
+        db: getAccountDb().db,
+        secrets: () => createProfileSecrets(getAccountDb().db, key),
+        fetch: provider.fetch,
+      });
+    },
+    onTiingoKeyChanged: (profileId, hasKey) =>
+      changes.push([profileId, hasKey]),
+  });
+}
+const app = express().use(express.json()).use(marketDataRouter());
+// Where the server mounts it: a read-only key opens listed paths only.
+const server = express()
   .use(express.json())
-  .use(
-    createMarketDataRouter({
-      runtime: () => {
-        const key = readEncryptionKey();
-        if (!key) return null;
-        return createMarketDataRuntime({
-          db: getAccountDb().db,
-          secrets: () => createProfileSecrets(getAccountDb().db, key),
-          fetch: provider.fetch,
-        });
-      },
-      onTiingoKeyChanged: (profileId, hasKey) =>
-        changes.push([profileId, hasKey]),
-    }),
-  );
+  .use('/market-data', marketDataRouter());
 
 function settings(token: string) {
   return request(app).get('/settings').set('x-actual-token', token);
@@ -184,5 +190,121 @@ describe('the market-data routes', () => {
     expect(res.body.reason).toBe('market-data-rate-limited');
     expect(res.headers['retry-after']).toBe('90');
     await change(OWNER, { tiingoKey: null });
+  });
+
+  it('let a read-only key read stored prices, asking no provider and changing nothing', async () => {
+    await change(OWNER, { tiingoKey: KEY });
+    const repository = createMarketDataRepository(getAccountDb().db);
+    repository.describeInstruments(
+      [
+        {
+          symbol: 'FIXA',
+          name: 'Fixture A Corp',
+          assetType: 'etf',
+          exchange: 'NYSE',
+          isActive: true,
+        },
+      ],
+      0,
+    );
+    repository.saveBars(
+      'FIXA',
+      [fixtureBar('2026-12-14', '100'), fixtureBar('2026-12-16', '102')],
+      { historyStart: '2026-12-14', checkedAt: 0 },
+    );
+    const created = createReadKey('genericAdmin', 'Fixture assistant');
+    if ('error' in created) throw new Error(created.error);
+    const key = created.key;
+    try {
+      const history = await request(server)
+        .post('/market-data/history')
+        .set('x-actual-token', key)
+        .send({ symbol: 'fixa', range: 'max', refresh: true });
+      expect(history.status).toBe(200);
+      expect(history.body.data).toMatchObject({
+        storedOnly: true,
+        through: '2026-12-16',
+        missingDays: ['2026-12-15'],
+        summary: { totalReturnPct: 2, last: { close: usd('102') } },
+      });
+
+      const found = await request(server)
+        .post('/market-data/search')
+        .set('x-actual-token', key)
+        .send({ query: 'fixture a' });
+      expect(found.body.data).toEqual({
+        instruments: [expect.objectContaining({ symbol: 'FIXA' })],
+        source: 'stored',
+      });
+
+      const unknown = await request(server)
+        .post('/market-data/history')
+        .set('x-actual-token', key)
+        .send({ symbol: 'NOPE' });
+      expect(unknown.status).toBe(404);
+      expect(unknown.body.reason).toBe('market-data-not-stored');
+      expect(provider.seen).toEqual([]);
+
+      // Everything else stays shut: keys, quotes (which store what they get).
+      for (const res of [
+        await request(server)
+          .patch('/market-data/settings')
+          .set('x-actual-token', key)
+          .send({ tiingoKey: null }),
+        await request(server)
+          .get('/market-data/settings')
+          .set('x-actual-token', key),
+        await request(server)
+          .post('/market-data/quote')
+          .set('x-actual-token', key)
+          .send({ symbols: ['FIXA'] }),
+      ]) {
+        expect(res.status).toBe(403);
+        expect(res.body.reason).toBe('read-only-key');
+      }
+      expect((await settings(OWNER)).body.data.hasTiingoKey).toBe(true);
+    } finally {
+      removeReadKey('genericAdmin', created.id);
+      await change(OWNER, { tiingoKey: null });
+    }
+  });
+});
+
+describe('the demo market data of development servers', () => {
+  const demo = express()
+    .use(express.json())
+    .use(
+      createMarketDataRouter({
+        runtime: () =>
+          createMarketDataRuntime({
+            db: getAccountDb().db,
+            secrets: () => null,
+            fetch: provider.fetch,
+            fixture: createDemoMarketProvider(),
+          }),
+        onTiingoKeyChanged: () => undefined,
+      }),
+    );
+
+  it('answers for Tiingo with no key and no request, ending on the demo broker closes', async () => {
+    const settingsRes = await request(demo)
+      .get('/settings')
+      .set('x-actual-token', OWNER);
+    expect(settingsRes.body.data.hasTiingoKey).toBe(true);
+    const res = await request(demo)
+      .post('/history')
+      .set('x-actual-token', OWNER)
+      .send({ symbol: 'HTMX', range: 'max', interval: 'monthly' });
+    expect(res.status).toBe(200);
+    const history = res.body.data;
+    expect(history.historyStart).toBe('2019-01-02');
+    // demo.ts: HTMX closes at 284.16 on its last day, after 282.91.
+    expect(history.through).toBe('2026-12-10');
+    expect(history.summary.last.close).toEqual(usd('284.16'));
+    // A fund's dividends make its total return beat its price return.
+    expect(history.summary.totalReturnPct).toBeGreaterThan(
+      history.summary.priceReturnPct,
+    );
+    expect(provider.seen).toEqual([]);
   });
 });

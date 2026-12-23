@@ -16,28 +16,22 @@ import type {
   SortItem,
   SuggestedBudget,
 } from '@actual-app/core/shared/suggested-budget/models';
-import {
-  getHistoryQuery,
-  getOlderAccountsQuery,
-} from '@actual-app/core/shared/suggested-budget/queries';
 import { readSchedules } from '@actual-app/core/shared/suggested-budget/schedulePayments';
-import {
-  getHistoryRange,
-  suggestBudget,
-} from '@actual-app/core/shared/suggested-budget/suggestBudget';
+import { suggestBudget } from '@actual-app/core/shared/suggested-budget/suggestBudget';
 import type { SuggestBudgetInput } from '@actual-app/core/shared/suggested-budget/suggestBudget';
 import {
   useQuery as useBackendQuery,
   useQueryClient,
 } from '@tanstack/react-query';
 
+import { getTransferNames } from '#components/budget/suggest/transferNames';
+import { useSpendingHistory } from '#components/budget/suggest/useSpendingHistory';
 import { useExpectedPayments } from '#components/schedules/useExpectedPayments';
 import { useAccounts } from '#hooks/useAccounts';
 import { useCategories } from '#hooks/useCategories';
 import { useFormat } from '#hooks/useFormat';
 import { useLocale } from '#hooks/useLocale';
 import { usePayees } from '#hooks/usePayees';
-import { useQuery } from '#hooks/useQuery';
 import { useSyncedPref } from '#hooks/useSyncedPref';
 
 import {
@@ -91,15 +85,7 @@ export function useBudgetSetup(
   const { data: accounts } = useAccounts();
   const payees = usePayees();
   const payments = useExpectedPayments(today);
-  const { start, end } = getHistoryRange(today);
-  const history = useQuery<HistoryTransaction>(
-    () => getHistoryQuery(start, end),
-    [start, end],
-  );
-  const older = useQuery<{ account: string }>(
-    () => getOlderAccountsQuery(start),
-    [start],
-  );
+  const history = useSpendingHistory(today);
   const bounds = useBackendQuery({
     queryKey: ['budget-setup', 'bounds'],
     queryFn: () => send('get-budget-bounds'),
@@ -136,8 +122,7 @@ export function useBudgetSetup(
   );
 
   if (
-    history.error ||
-    older.error ||
+    history.kind === 'failed' ||
     bounds.isError ||
     sheet.isError ||
     groups.isError ||
@@ -154,8 +139,7 @@ export function useBudgetSetup(
     };
   }
   if (
-    history.data == null ||
-    older.data == null ||
+    history.kind === 'loading' ||
     bounds.data == null ||
     month == null ||
     sheet.data == null ||
@@ -173,13 +157,7 @@ export function useBudgetSetup(
   const offBudget = new Set(
     accounts.filter(({ offbudget }) => offbudget).map(({ id }) => id),
   );
-  // A transfer's payee is the account, and has no name of its own.
-  const accountNames = new Map(accounts.map(({ id, name }) => [id, name]));
-  const transferNames = new Map(
-    payees.data
-      .filter(({ transfer_acct }) => transfer_acct != null)
-      .map(({ id, transfer_acct }) => [id, accountNames.get(transfer_acct!)]),
-  );
+  const transferNames = getTransferNames(payees.data, accounts);
   const outsideGroups = parseOutsideMonthGroups(outsidePref);
   const ids = categories.list.map(({ id }) => id);
   const budgeted = Object.fromEntries(
@@ -194,7 +172,7 @@ export function useBudgetSetup(
           accounts: payments.source.accounts,
           payeeNames: payments.source.payeeNames,
           offBudget,
-          transactions: history.data,
+          transactions: history.transactions,
           known: new Set(ids),
           month,
           today,
@@ -204,8 +182,8 @@ export function useBudgetSetup(
     month,
     today,
     unit,
-    transactions: history.data,
-    olderAccounts: new Set(older.data.map(({ account }) => account)),
+    transactions: history.transactions,
+    olderAccounts: history.olderAccounts,
     scheduled,
     bills,
     budgeted,
@@ -218,19 +196,20 @@ export function useBudgetSetup(
           (cells[`sum-amount-${id}`] ?? 0),
       ]),
     ),
-    countedOneOffs: new Set(),
     window,
     lookBack: LOOK_BACK_MONTHS,
     outsideGroups,
   };
 
   const fullMonths = getCoverage({
-    transactions: history.data,
+    transactions: history.transactions,
     olderAccounts: input.olderAccounts,
     month,
     today,
   }).full.length;
-  const payeeOf = new Map(history.data.map(({ id, payee }) => [id, payee]));
+  const payeeOf = new Map(
+    history.transactions.map(({ id, payee }) => [id, payee]),
+  );
   const categoryNames = new Map(
     categories.list.map(({ id, name }) => [id, name]),
   );
@@ -262,7 +241,7 @@ export function useBudgetSetup(
     groups: toSetupGroups({ suggestion, items, choices, unit }),
     items,
     fullMonths,
-    transactions: history.data,
+    transactions: history.transactions,
     unit,
   };
 }

@@ -36,7 +36,9 @@ export function SortReasonText({ reason, category }: SortReasonTextProps) {
         </Trans>
       );
     case 'farAboveUsual':
-      return (
+      return reason.times == null ? (
+        <Trans>Most {{ category }} months have nothing</Trans>
+      ) : (
         <Trans>
           {{ times: reason.times }}× a usual {{ category }} month
         </Trans>

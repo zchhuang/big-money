@@ -3,6 +3,7 @@
 // the only source of history; Alpha Vantage stands in for search and quotes.
 import type {
   MarketHistory,
+  MarketHistoryQuery,
   MarketQuotes,
   MarketSearchResult,
 } from '@actual-app/core/types/models';
@@ -14,12 +15,17 @@ import { latestClosedDay, quoteFreshForMs, rangeStart } from './clock';
 import type { Limiter } from './limits';
 import type {
   MarketDataProvider,
-  MarketHistoryRange,
   MarketQuote,
   ProviderId,
   QuoteProvider,
 } from './models';
 import { isMarketDataFailure, MarketDataFailure } from './models';
+import {
+  MAX_MISSING_LISTED,
+  missingTradingDays,
+  resample,
+  summarize,
+} from './query';
 import type { MarketDataRepository } from './repository';
 
 /** Requests already on their way, shared by everyone who asks the same. */
@@ -304,32 +310,52 @@ export function createMarketDataService({
   }
 
   /**
-   * A ticker's daily history over a range, brought up to date first. When
-   * the provider cannot be asked now, what is stored is sent, marked stale.
+   * A ticker's stored daily history over a range or between two days, as
+   * daily, weekly or monthly bars, with the trading days that are missing and
+   * figures worked out from the stored closes. With `refresh`, it is brought
+   * up to date first; when the provider cannot be asked then, what is stored
+   * is sent, marked stale. Without, no provider is asked.
    */
   async function history(
-    symbol: string,
-    range: MarketHistoryRange,
+    {
+      symbol,
+      range,
+      from,
+      to,
+      interval = 'daily',
+      refresh = true,
+    }: MarketHistoryQuery,
     signal?: AbortSignal,
   ): Promise<MarketHistory> {
     requireTiingo();
     let stale = false;
-    try {
-      await once(`history:${symbol}`, () => refreshHistory(symbol, signal));
-    } catch (error) {
-      const canServeStored =
-        isMarketDataFailure(error) &&
-        error.retryable &&
-        repository.latestBar(symbol) !== null;
-      if (!canServeStored) throw error;
-      stale = true;
+    if (refresh) {
+      try {
+        await once(`history:${symbol}`, () => refreshHistory(symbol, signal));
+      } catch (error) {
+        const canServeStored =
+          isMarketDataFailure(error) &&
+          error.retryable &&
+          repository.latestBar(symbol) !== null;
+        if (!canServeStored) throw error;
+        stale = true;
+      }
     }
     const instrument = repository.instrument(symbol);
-    if (!instrument) throw new MarketDataFailure('NOT_FOUND');
-    const through = instrument.barsThrough;
-    const bars = through
-      ? repository.bars(symbol, rangeStart(range, through))
-      : [];
+    const through = instrument?.barsThrough ?? null;
+    if (!instrument || (!refresh && !through)) {
+      throw new MarketDataFailure(refresh ? 'NOT_FOUND' : 'NOT_STORED');
+    }
+    const asked = from === undefined ? (range ?? '1y') : null;
+    const first = asked ? through && rangeStart(asked, through) : from;
+    const daily = through ? repository.bars(symbol, first ?? null, to) : [];
+    // The days asked for that the history covers: from its first day (or
+    // the first asked) to its last stored one (or the last asked).
+    const opened = instrument.historyStart ?? daily[0]?.day ?? '';
+    const start = first && first > opened ? first : opened;
+    const end = to && through && to < through ? to : through;
+    const missing =
+      start && end && start <= end ? missingTradingDays(daily, start, end) : [];
     return {
       instrument: {
         symbol: instrument.symbol,
@@ -338,11 +364,25 @@ export function createMarketDataService({
         exchange: instrument.exchange,
         isActive: instrument.isActive,
       },
-      range,
-      bars,
+      range: asked,
+      from: daily[0]?.day ?? null,
+      to: daily.at(-1)?.day ?? null,
+      interval,
+      bars: resample(daily, interval),
       through,
+      historyStart: instrument.historyStart,
       stale,
+      storedOnly: !refresh,
+      missingDays: missing.slice(0, MAX_MISSING_LISTED),
+      missingDayCount: missing.length,
+      summary: summarize(daily),
     };
+  }
+
+  /** Tickers already stored on the server; asks no provider. */
+  function searchStored(query: string): MarketSearchResult {
+    if (!tiingo && !alphaVantage) throw new MarketDataFailure('NO_KEY');
+    return { instruments: repository.searchStored(query), source: 'stored' };
   }
 
   return {
@@ -350,6 +390,7 @@ export function createMarketDataService({
     search,
     quotes,
     history,
+    searchStored,
     refreshHistory: (symbol: string, signal?: AbortSignal) =>
       once(`history:${symbol}`, () => refreshHistory(symbol, signal)),
   };

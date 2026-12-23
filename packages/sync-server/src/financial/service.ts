@@ -41,6 +41,7 @@ import {
   pricedOn,
   splitsByHolding,
 } from './portfolio/day-change';
+import { withDerivedBasis } from './portfolio/derived-basis';
 import { accountHistory, portfolioHistory } from './portfolio/history';
 import {
   holdingCloses,
@@ -678,11 +679,25 @@ export function createFinancialService(
     );
   }
   // What valuing each investment account needs from the store.
+  // Each latest snapshot carries the cost its trades give where the broker
+  // sends none (derived-basis.ts).
   function portfolioInputs(accounts: FinancialAccount[]): AccountInputs[] {
     const balances = repository.balances();
     const collections = repository.accountCollections();
+    const { securities, holdingIds } = holdingMatches();
+    const coverage = portfolioRepository.activityCoverage();
     return accounts.map(acct => {
-      const snapshot = portfolio.reads.latestHoldings(acct.id);
+      const latest = portfolio.reads.latestHoldings(acct.id);
+      const snapshot = latest && {
+        ...latest,
+        positions: withDerivedBasis(latest, {
+          activity: portfolio.reads.activity(acct.id),
+          coverage,
+          securities,
+          holdingIds,
+          currency: acct.currency,
+        }),
+      };
       return {
         account: acct,
         snapshot,
@@ -1445,6 +1460,7 @@ export function createFinancialService(
       if (!named) throw new Error('financial-portfolio-holding-not-found');
       const isThis = (securityId: string) =>
         holdingIds.get(securityId) === holdingId;
+      const coverage = portfolioRepository.activityCoverage();
 
       const accounts = repository
         .accounts(fileId ?? null)
@@ -1472,10 +1488,26 @@ export function createFinancialService(
             ),
         ),
         history: holdingHistory(
-          accounts.map(acct => ({
-            currency: acct.currency,
-            snapshots: portfolioRepository.snapshots(acct.id),
-          })),
+          accounts.map(acct => {
+            const inputs = {
+              activity: portfolio.reads.activity(acct.id),
+              coverage,
+              securities,
+              holdingIds,
+              currency: acct.currency,
+            };
+            // Each day's cost as its trades gave it then, where the broker
+            // sent none.
+            return {
+              currency: acct.currency,
+              snapshots: portfolioRepository
+                .snapshots(acct.id)
+                .map(snapshot => ({
+                  ...snapshot,
+                  positions: withDerivedBasis(snapshot, inputs, isThis),
+                })),
+            };
+          }),
           isThis,
           securities,
         ),
@@ -1494,6 +1526,24 @@ export function createFinancialService(
             ),
           )
           .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)),
+        activityCoverage: summaries.flatMap(({ accountId, source }) => {
+          const read = coverage.find(
+            entry =>
+              source !== null &&
+              entry.source.provider === source.provider &&
+              entry.source.connectionId === source.connectionId,
+          );
+          return read
+            ? [
+                {
+                  accountId,
+                  from: read.from,
+                  to: read.to,
+                  hasRefused: read.refusedOn.length > 0,
+                },
+              ]
+            : [];
+        }),
       };
     },
     // Maps a canonical account to one Actual account in one of the profile's

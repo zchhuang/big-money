@@ -6,25 +6,33 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { WealthRange } from '@actual-app/core/shared/wealth/wealthModel';
 
-type RangePickerProps<Range extends WealthRange> = {
+/** Wealth's ranges, and the portfolio's year to date and five years. */
+type ChartRange = WealthRange | 'YTD' | '5Y';
+
+type RangePickerProps<Range extends ChartRange> = {
   ranges: readonly Range[];
   range: Range;
   onChange: (range: Range) => void;
+  /** Names `All` "Max", as for a price that goes back before any read. */
+  isAllMax?: boolean;
 };
 
-export function RangePicker<Range extends WealthRange>({
+export function RangePicker<Range extends ChartRange>({
   ranges,
   range,
   onChange,
+  isAllMax = false,
 }: RangePickerProps<Range>) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
-  const labels: Record<WealthRange, string> = {
+  const labels: Record<ChartRange, string> = {
     '1M': t('1M'),
     '3M': t('3M'),
     '6M': t('6M'),
+    YTD: t('YTD'),
     '1Y': t('1Y'),
-    All: t('All'),
+    '5Y': t('5Y'),
+    All: isAllMax ? t('Max') : t('All'),
   };
   return (
     <View

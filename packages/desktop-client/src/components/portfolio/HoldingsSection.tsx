@@ -9,6 +9,8 @@ import { View } from '@actual-app/components/view';
 import * as monthUtils from '@actual-app/core/shared/months';
 
 import { Search } from '#components/common/Search';
+import { applyOrder, mergeOrder } from '#components/reorder/savedOrder';
+import { useSavedOrder } from '#components/reorder/useSavedOrder';
 import { WealthNotes } from '#components/wealth/WealthNotes';
 import { useLocale } from '#hooks/useLocale';
 
@@ -67,7 +69,18 @@ export function HoldingsSection({
   const [accountId, setAccountId] = useState('');
   const [kind, setKind] = useState<HoldingKind | ''>('');
   const [grouping, setGrouping] = useState<Grouping>('combined');
-  const [sort, setSort] = useState<Sort>({ key: 'value', isDescending: true });
+  const [holdingOrder, setHoldingOrder] = useSavedOrder(
+    'portfolio-holding-order',
+  );
+  const [kindOrder, setKindOrder] = useSavedOrder('portfolio-kind-order');
+  const [, setAccountOrder] = useSavedOrder('portfolio-account-order');
+  const hasOrder = holdingOrder.length > 0;
+  // Null until one is chosen: the order they were dragged into, if any.
+  const [chosenSort, setSort] = useState<Sort | null>(null);
+  const sort: Sort = chosenSort ?? {
+    key: hasOrder ? 'custom' : 'value',
+    isDescending: true,
+  };
 
   const names = new Map(accounts.map(entry => [entry.accountId, entry.name]));
   const everything = { search: '', accountId: null, kind: null };
@@ -86,12 +99,14 @@ export function HoldingsSection({
       currency,
     ),
     sort,
+    holdingOrder,
   );
   const total = totalOf(rows);
   const groups = groupRows(
     rows,
     grouping,
     accounts.map(entry => entry.accountId),
+    applyOrder(HOLDING_KINDS, entry => entry, kindOrder),
   ).map(group => ({
     ...group,
     label:
@@ -122,6 +137,23 @@ export function HoldingsSection({
       // column again turns it round.
       isDescending: sort.key === key ? !sort.isDescending : key !== 'name',
     });
+
+  /**
+   * Keeps one group's rows in the order they were dragged into. The rest
+   * stay as they are sorted now, also those a filter hides.
+   */
+  function reorderRows(keys: readonly string[]) {
+    const orderKeys = new Map(rows.map(row => [row.key, row.orderKey]));
+    const sorted = sortRows(all, sort, holdingOrder).map(row => row.orderKey);
+    setHoldingOrder(
+      mergeOrder(
+        [...new Set(sorted)],
+        keys.flatMap(key => orderKeys.get(key) ?? []),
+      ),
+    );
+    setSort({ key: 'custom', isDescending: true });
+  }
+  const reorderGroups = grouping === 'kind' ? setKindOrder : setAccountOrder;
 
   const { splitSuspects, shorts, costShorts, firsts, span } = total;
   const unknownDay =
@@ -247,7 +279,17 @@ export function HoldingsSection({
   const buttonStyle = isNarrowWidth
     ? { width: '100%', minHeight: 44 }
     : undefined;
-  const props = { groups, total, whole, day, currency, money, sort, names };
+  const props = {
+    groups,
+    total,
+    whole,
+    day,
+    currency,
+    money,
+    sort,
+    names,
+    onReorderRows: reorderRows,
+  };
 
   return (
     <View role="region" aria-label={title} style={{ gap: 10 }}>
@@ -337,6 +379,23 @@ export function HoldingsSection({
           </>
         ) : (
           <>
+            {(hasOrder || sort.key === 'custom') && (
+              <Button
+                variant="bare"
+                aria-pressed={sort.key === 'custom'}
+                onPress={() => setSort({ key: 'custom', isDescending: true })}
+                style={{
+                  fontSize: 12,
+                  color:
+                    sort.key === 'custom'
+                      ? theme.pageText
+                      : theme.pageTextSubdued,
+                  fontWeight: sort.key === 'custom' ? 600 : 400,
+                }}
+              >
+                <Trans>My order</Trans>
+              </Button>
+            )}
             <Button
               variant="bare"
               aria-pressed={sort.key === 'move'}
@@ -390,7 +449,12 @@ export function HoldingsSection({
       ) : isNarrowWidth ? (
         <HoldingsList {...props} />
       ) : (
-        <HoldingsTable {...props} label={title} onSort={changeKey} />
+        <HoldingsTable
+          {...props}
+          label={title}
+          onSort={changeKey}
+          onReorderGroups={reorderGroups}
+        />
       )}
       <WealthNotes notes={notes} />
     </View>

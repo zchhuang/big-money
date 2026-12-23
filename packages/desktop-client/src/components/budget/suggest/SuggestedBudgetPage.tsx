@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
@@ -17,6 +16,7 @@ import { useLocalPref } from '#hooks/useLocalPref';
 import { useNavigate } from '#hooks/useNavigate';
 
 import { SuggestedBudgetContent } from './SuggestedBudgetContent';
+import { useCountPayment } from './useCountPayment';
 import { useSuggestedBudget } from './useSuggestedBudget';
 
 /** A budget worked out from the months before, to look over and then apply. */
@@ -26,12 +26,11 @@ export function SuggestedBudgetPage() {
   const navigate = useNavigate();
   // Both budget views keep their month here, so this is for the one shown.
   const [startMonth, setStartMonth] = useLocalPref('budget.startMonth');
-  const [counted, setCounted] = useState<ReadonlySet<string>>(new Set());
+  const { count, retry } = useCountPayment();
   const today = monthUtils.currentDay();
   const state = useSuggestedBudget(
     startMonth || monthUtils.currentMonth(),
     today,
-    counted,
   );
   const title = t('Suggested budget');
 
@@ -87,6 +86,11 @@ export function SuggestedBudgetPage() {
             <Trans>Your spending could not be read.</Trans>
           </WealthAlert>
         )}
+        {retry && (
+          <WealthAlert onRetry={retry}>
+            <Trans>Your choice could not be saved.</Trans>
+          </WealthAlert>
+        )}
         {state.kind === 'ready' && (
           <>
             <View style={{ alignSelf: isNarrowWidth ? 'stretch' : 'start' }}>
@@ -101,14 +105,7 @@ export function SuggestedBudgetPage() {
               // What was changed for one month is not for the next.
               key={state.suggestion.month}
               {...state}
-              onCount={(id, isCounted) =>
-                setCounted(current => {
-                  const next = new Set(current);
-                  if (isCounted) next.add(id);
-                  else next.delete(id);
-                  return next;
-                })
-              }
+              onCount={count}
             />
           </>
         )}

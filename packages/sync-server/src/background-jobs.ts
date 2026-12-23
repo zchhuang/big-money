@@ -35,6 +35,7 @@ import {
   registerOwnerCheck,
   startServerJobs,
 } from '#jobs/runtime';
+import { logUnexpected } from '#logging/errors';
 import { activityBackfillJob } from '#plaid/backfill';
 import { plaidConnections } from '#plaid/connections';
 import { createPlaidConnector } from '#plaid/connector';
@@ -68,12 +69,13 @@ import { alertsVaultKey } from './alerts/vault-key';
 import { createPortfolioRepository } from './financial/portfolio/repository';
 import { createFinancialStore } from './financial/store';
 import {
+  enqueueMarketDataBackfill,
   heldInstruments,
+  marketDataBackfillJob,
   marketDataRefreshJob,
   profilesWithTiingoKey,
   reconcileMarketDataRefreshes,
-  scheduleMarketDataRefresh,
-  unscheduleMarketDataRefresh,
+  tiingoKeyChanged,
 } from './market-data/index';
 import { getMarketDataRuntime } from './market-data/server';
 import { createProfileService } from './profiles/service';
@@ -219,26 +221,38 @@ function registerMarketDataJob(db: Database.Database) {
   registerJob(
     marketDataRefreshJob({
       open: profileId => runtime.open(profileId),
+      storedSymbols: () => runtime.repository.symbolsWithHistory(),
+      enqueueBackfill: profileId => {
+        const jobs = getServerJobs();
+        if (jobs) enqueueMarketDataBackfill(jobs, profileId);
+      },
+    }),
+  );
+  registerJob(
+    marketDataBackfillJob({
+      open: profileId => runtime.open(profileId),
       held: profileId =>
         heldInstruments(
           createPortfolioRepository(db, vault, profileId).securities(),
         ),
-      storedSymbols: () => runtime.repository.symbolsWithHistory(),
-      storedType: symbol =>
-        runtime.repository.instrument(symbol)?.assetType ?? null,
+      stored: symbol => runtime.repository.instrument(symbol),
     }),
   );
 }
 
 /**
  * A profile's Tiingo key was saved or removed: its nightly refresh starts or
- * stops. Nothing to do before jobs start; startup reconciles.
+ * stops, and a saved key starts the backfill of what the profile holds.
+ * Nothing to do before jobs start; startup reconciles. Never fails the save.
  */
 export function marketDataKeyChanged(profileId: string, hasKey: boolean) {
   const jobs = getServerJobs();
   if (!jobs || !getMarketDataRuntime()) return;
-  if (hasKey) scheduleMarketDataRefresh(jobs, profileId);
-  else unscheduleMarketDataRefresh(jobs, profileId);
+  try {
+    tiingoKeyChanged(jobs, profileId, hasKey);
+  } catch (error) {
+    logUnexpected('market-data', error);
+  }
 }
 
 /**

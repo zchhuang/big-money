@@ -271,10 +271,9 @@ gradient or gloss. The source is
 [design/app-icon/icon.svg](design/app-icon/icon.svg), a full-bleed 1024 square
 with the glyph as a path; `yarn generate:brand-assets` renders every
 platform's files from it (web favicons and PWA icons, Electron's `icon.png` and
-`icon.icns`, the Windows Store tiles, iOS and Android launchers and splash
-screens). Each platform's shape is applied there: a rounded square for favicons,
+`icon.icns`, the Windows Store tiles, iOS launchers and splash screens). Each platform's shape is applied there: a rounded square for favicons,
 Linux and Windows, an opaque square for iOS and maskable icons, macOS's 824-unit
-tile with a soft shadow, and Android's adaptive foreground. The `$` belongs to
+tile with a soft shadow. The `$` belongs to
 the icon only; the wordmark still has none. The candidates that were compared
 are listed in the agent ledger entry of 2026-12-18.
 
@@ -528,6 +527,13 @@ Layout B, decided by the owner on 2026-12-15 (W9.1).
   has its own figure, shown only when there is one, so the line adds up to the
   change in balance. Out is Outflow and in is Inflow; the others are Chalk. A split is one transaction and counts
   by its parts.
+- **Market value:** the owner asked on 2026-12-23 that a move in the market not
+  be listed as a transaction; the strip is our proposal. No list of transactions, search, count or Wealth's lists of
+  changes has one. An investment account's page and the Investments view have a
+  strip above the filters instead: the last three months' changes and the whole
+  change, in Inflow or Outflow, then "Open in Portfolio". "See each month" lists
+  the rows behind it as a filter, to correct or delete one. Balances, running
+  balances and net worth count them as before.
 - **Table:** 44px rows on the panel under a heading for each day, which stands
   on the page color: "Today, Tue Dec 15" and what the day moved, out in Outflow
   and in in Inflow, over the amounts. The day's figures cover everything the filters match and
@@ -585,7 +591,8 @@ Layout B, decided by the owner on 2026-12-15 (W9.1).
 - **Second line:** the age of a connected account's reading or its problem in
   Outflow, "by hand" for one kept by hand.
 - **Account groups** are subheadings within a type, after the accounts in none.
-  An account moves by dragging, within its type. A type can hold accounts on
+  An account moves by dragging, within its type, and a type by dragging its
+  heading. The phone shows the types in the same order. A type can hold accounts on
   and off the budget; each side keeps an order of its own.
 - **Closed accounts** fold away at the end. One that still holds money is
   listed in its type, marked closed, because the total counts it.
@@ -659,7 +666,9 @@ Under the line, beside the months. It took the place of the group panels and the
 - **A category's details** stand beside the list, or under the row on a phone:
   what a usual month is in a sentence, its months over a quiet band for the usual
   range, then each month that was out of line with the purchases behind it and
-  "Leave it out / Count it". Beside the list, the first category with something
+  "Leave it out / Count it", remembered for the next time and undone with the
+  app's undo. What setup sorted out of the month, and groups kept outside it,
+  are left out here too. Beside the list, the first category with something
   out of line is open from the start.
 - **The bar at the foot** stays in view with the total and "Budget N categories".
   On a phone it stands where the tabs are elsewhere.
@@ -839,6 +848,12 @@ with its full detail, under a short summary. `components/portfolio/`.
   above, and combined, by account or by type. The names stay in place while the
   figures scroll. On a phone, two lines a holding, and one choice of the second
   figure (Day, Gain, Cost, Share) for all of them.
+- **My order:** an account in the panel, a holding, and a type or account the
+  table is grouped by move by a grip of six dots in the margin left of the name,
+  shown under the pointer and with the keyboard on it (the arrow keys move a
+  row). A Bullion line shows where it would go. Moving a holding puts the table
+  in "My order", which stays the page's first sort; a heading still sorts for
+  the visit. On a phone the grips show while the list is sorted by "My order".
 - **An account:** the same summary (with its share of the portfolio), chart and
   table for one account. Tabs switch accounts. Beside the chart, "Does it add
   up?" sets what is held against the broker's own total, in
@@ -949,6 +964,12 @@ reason follows in Label Chalk Dim in the queue's words, then a Normal "Looks
 right" and a Bare "Undo"; each run has Bare "All N look right" and "Undo all N".
 Nothing in it is Bullion except the keyboard cursor, since the queue holds what
 waits for the person. Its own key legend sits under it on desktop.
+**Not like the others** lists new payments that budget setup would have asked
+about (L064): a large one ("Looks like a one-off") or money moved to an account
+off budget ("Money moved"), in Bullion, with the reason in Label Chalk Dim. A
+Normal "Move outside the month", then Bare "Usual", "Every year" and "Dismiss".
+Nothing is applied unpressed; each press says what it did with an Undo. With no
+such payment there is no list.
 A split opens inline under its row, not in a modal, and so does "Pays
 back…", the purchase picker on money in. Transfers and Refunds and
 repayments sit above the queue as their own lists, in the same row

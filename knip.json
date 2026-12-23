@@ -67,14 +67,6 @@
       "ignoreBinaries": ["bin/update-client"],
       "ignoreDependencies": ["better-sqlite3"]
     },
-    "packages/docs": {
-      "entry": [
-        "src/theme/**/*.{ts,tsx,js,jsx}",
-        "src/components/**/*.{ts,tsx,js,jsx}",
-        "docs/**/*.{js,jsx}"
-      ],
-      "ignore": ["docusaurus.netlify-config.js"]
-    },
     "packages/loot-core": {
       "entry": ["src/**/index-types.ts", "src/mocks/**"],
       "ignoreDependencies": [
@@ -90,11 +82,7 @@
     },
     "packages/mobile-client": {
       "entry": ["bin/*"],
-      "ignore": [
-        "android/app/src/main/assets/**",
-        "ios/App/App/public/**",
-        "ios/DerivedData/**"
-      ],
+      "ignore": ["ios/App/App/public/**", "ios/DerivedData/**"],
       "ignoreDependencies": ["@capacitor/splash-screen"]
     },
     "packages/plugins-service": {
@@ -105,8 +93,7 @@
         "app.ts",
         "src/app.ts",
         "bin/**/*.js",
-        "src/scripts/**/*.{js,ts}",
-        "src/app-*/app-*.{ts,js}"
+        "src/scripts/**/*.{js,ts}"
       ]
     }
   }

@@ -1,7 +1,8 @@
 import { MemoryRouter, Route, Routes } from 'react-router';
 
+import type { SyncedPrefs } from '@actual-app/core/types/prefs';
 import { onlineManager } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import {
@@ -10,6 +11,7 @@ import {
   TestProviders,
 } from '#mocks';
 import { installFakeBackend } from '#mocks/fakeBackend';
+import { mergeSyncedPrefs } from '#prefs/prefsSlice';
 
 import { SuggestedBudgetPage } from './SuggestedBudgetPage';
 
@@ -29,6 +31,8 @@ let transactions: unknown[];
 let schedules: unknown[];
 let budgeted: Record<string, number>;
 let applied: unknown[];
+let synced: SyncedPrefs;
+let store: ReturnType<typeof createTestAppStore>;
 let answer: { error: 'changed' } | null;
 let canRead: (table: string) => boolean;
 
@@ -71,6 +75,7 @@ beforeEach(() => {
   schedules = [];
   budgeted = {};
   applied = [];
+  synced = {};
   answer = null;
   canRead = () => true;
   const month = (args: unknown) => {
@@ -92,6 +97,20 @@ beforeEach(() => {
     'budget/set-amounts': args => {
       applied.push(args);
       return answer;
+    },
+    // As the server does; the app then reads the prefs again (sync-events).
+    'budget/remember-spending': args => {
+      const { transactionId, kind } = args as {
+        transactionId: string;
+        kind: string | null;
+      };
+      const { [transactionId]: _, ...others } = JSON.parse(
+        synced['budget-sorted-spending'] ?? '{}',
+      );
+      synced['budget-sorted-spending'] = JSON.stringify(
+        kind ? { ...others, [transactionId]: kind } : others,
+      );
+      store.dispatch(mergeSyncedPrefs(synced));
     },
     'accounts-get': () => [
       { id: 'checking', name: 'Fixture Checking', offbudget: 0, closed: 0 },
@@ -121,11 +140,10 @@ afterEach(() => {
 });
 
 function renderPage() {
+  store = createTestAppStore();
+  store.dispatch(mergeSyncedPrefs(synced));
   render(
-    <TestProviders
-      store={createTestAppStore()}
-      queryClient={createTestQueryClient()}
-    >
+    <TestProviders store={store} queryClient={createTestQueryClient()}>
       <MemoryRouter initialEntries={['/budget/suggest']}>
         <Routes>
           <Route path="/budget/suggest" element={<SuggestedBudgetPage />} />
@@ -234,6 +252,61 @@ describe('SuggestedBudgetPage', () => {
         ]),
       }),
     ]);
+  });
+
+  it('remembers what was counted when the page is opened again', async () => {
+    const boiler = spend('2016-10-15', 'rent', 840);
+    transactions.push(boiler);
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Count it' }),
+    );
+    expect(await amount('Rent')).toHaveValue('1,555.00');
+    expect(JSON.parse(synced['budget-sorted-spending']!)).toEqual({
+      [boiler.id]: 'usual',
+    });
+
+    cleanup();
+    renderPage();
+    expect(await amount('Rent')).toHaveValue('1,555.00');
+    await userEvent.click(screen.getByRole('button', { name: 'Leave it out' }));
+    expect(await amount('Rent')).toHaveValue('1,200.00');
+    expect(JSON.parse(synced['budget-sorted-spending']!)).toEqual({});
+  });
+
+  it('puts back what setup sorted when a purchase is left out again', async () => {
+    const boiler = spend('2016-10-15', 'rent', 840);
+    transactions.push(boiler);
+    synced['budget-sorted-spending'] = JSON.stringify({
+      [boiler.id]: 'oneOff',
+    });
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Count it' }),
+    );
+    expect(await amount('Rent')).toHaveValue('1,555.00');
+    await userEvent.click(screen.getByRole('button', { name: 'Leave it out' }));
+    expect(await amount('Rent')).toHaveValue('1,200.00');
+    expect(JSON.parse(synced['budget-sorted-spending']!)).toEqual({
+      [boiler.id]: 'oneOff',
+    });
+  });
+
+  it('leaves out payments sorted in setup and groups outside the month', async () => {
+    // Too small to be found out of line, so only the pref leaves it out.
+    const cake = spend('2016-12-15', 'food', 60);
+    transactions.push(cake);
+    synced = {
+      'budget-sorted-spending': JSON.stringify({ [cake.id]: 'oneOff' }),
+    };
+    renderPage();
+    expect(await amount('Food')).toHaveValue('275.00');
+    cleanup();
+
+    synced['budget-outside-month-groups'] = JSON.stringify(['living']);
+    renderPage();
+    expect(await screen.findByTestId('suggested-budget')).toBeVisible();
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 
   it('keeps a typed amount when a purchase is counted', async () => {

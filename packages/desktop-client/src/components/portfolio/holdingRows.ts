@@ -1,10 +1,13 @@
 import type {
+  PortfolioBasisGap,
   PortfolioDayChangeGap,
   PortfolioHoldings,
   PortfolioMoney,
   PortfolioPrice,
   PortfolioQuantity,
 } from '@actual-app/core/types/models';
+
+import { applyOrder } from '#components/reorder/savedOrder';
 
 // The holdings table's rows, from the server's positions (W5.1): filtered,
 // then one security's positions joined into a row, then added up. Every
@@ -41,9 +44,28 @@ export const HOLDING_KINDS: readonly HoldingKind[] = [
   'cash',
 ];
 
+/** Where the parts' cost comes from, when the broker sends none (W5.3). */
+export type CostFrom = {
+  /** Parts whose cost was calculated from the account's trades. */
+  derived: number;
+  /**
+   * The parts whose cost is known for some shares only: what those shares
+   * cost, and how many they are (null across several securities). Null with
+   * none. `cost` leaves these parts out.
+   */
+  partial: {
+    cost: bigint;
+    quantity: PortfolioQuantity | null;
+    parts: number;
+  } | null;
+  /** Why the first part without a whole cost has none. */
+  gap: PortfolioBasisGap | null;
+};
+
 export type Figures = {
   value: Sum;
   cost: Sum;
+  costFrom: CostFrom;
   gain: Sum;
   /** What the parts whose gain is known cost: what it is a percentage of. */
   gainBase: bigint;
@@ -94,6 +116,8 @@ export type Span = {
 
 export type HoldingRow = Figures & {
   key: string;
+  /** The holding in a dragged order: the same in every account. */
+  orderKey: string;
   holdingId: string;
   kind: HoldingKind;
   ticker: string | null;
@@ -200,6 +224,66 @@ export function latestPriceDay(
   return days.length === 0 ? null : days.reduce((a, b) => (a > b ? a : b));
 }
 
+const NONE_FROM: CostFrom = { derived: 0, partial: null, gap: null };
+function addCostFrom(a: CostFrom, b: CostFrom): CostFrom {
+  const partial =
+    a.partial && b.partial
+      ? {
+          cost: a.partial.cost + b.partial.cost,
+          // Shares of different securities do not add up.
+          quantity: null,
+          parts: a.partial.parts + b.partial.parts,
+        }
+      : (a.partial ?? b.partial);
+  return { derived: a.derived + b.derived, partial, gap: a.gap ?? b.gap };
+}
+function costFromOf(position: PortfolioPosition): CostFrom {
+  const { basis } = position;
+  switch (basis?.source) {
+    case 'derived':
+      return { ...NONE_FROM, derived: 1 };
+    case 'partial':
+      return {
+        derived: 0,
+        partial: {
+          cost: BigInt(basis.cost.minor),
+          quantity: basis.quantity,
+          parts: 1,
+        },
+        gap: basis.gap,
+      };
+    case 'unknown':
+      return { ...NONE_FROM, gap: basis.gap };
+    default:
+      return NONE_FROM;
+  }
+}
+/** The parts' cost sources together; quantities only of one security. */
+export function costFromAll(positions: readonly PortfolioPosition[]): CostFrom {
+  const parts = positions.map(costFromOf);
+  const holdings = new Set(
+    positions
+      .filter(({ basis }) => basis?.source === 'partial')
+      .map(({ holdingId }) => holdingId),
+  );
+  const joined = parts.reduce(addCostFrom, NONE_FROM);
+  return joined.partial && holdings.size === 1
+    ? {
+        ...joined,
+        partial: {
+          ...joined.partial,
+          quantity: addQuantities(
+            positions.flatMap(({ basis }) =>
+              basis?.source === 'partial' ? [basis.quantity] : [],
+            ),
+          ),
+        },
+      }
+    : joined.partial
+      ? { ...joined, partial: { ...joined.partial, quantity: null } }
+      : joined;
+}
+
 function figuresOf(
   positions: readonly PortfolioPosition[],
   day: string | null,
@@ -220,6 +304,7 @@ function figuresOf(
           : null,
       ),
     ),
+    costFrom: costFromAll(invested),
     gainBase: invested.reduce(
       (sum, { value, unrealizedGain }) =>
         value && unrealizedGain
@@ -330,6 +415,10 @@ export function averageOf(
   return { code, scale: scale + extra, units: average.toString() };
 }
 
+function orderKeyOf({ isCash, holdingId, side }: PortfolioPosition) {
+  return isCash ? 'cash' : `${holdingId}:${side}`;
+}
+
 function joinPositions(
   key: string,
   positions: readonly PortfolioPosition[],
@@ -354,6 +443,7 @@ function joinPositions(
   return {
     ...figures,
     key,
+    orderKey: orderKeyOf(first),
     holdingId: first.holdingId,
     kind,
     ticker: isCash ? null : first.ticker,
@@ -392,7 +482,7 @@ export function holdingRows(
     if (accountId !== null && position.accountId !== accountId) continue;
     if (kind !== null && kindOf(position) !== kind) continue;
     const key = [
-      position.isCash ? 'cash' : `${position.holdingId}:${position.side}`,
+      orderKeyOf(position),
       ...(grouping === 'account' ? [position.accountId] : []),
     ].join(':');
     groups.set(key, [...(groups.get(key) ?? []), position]);
@@ -433,6 +523,10 @@ export function totalOf(rows: readonly HoldingRow[]): Figures {
   return {
     value: total('value'),
     cost: total('cost'),
+    costFrom: rows.reduce(
+      (sum, { costFrom }) => addCostFrom(sum, costFrom),
+      NONE_FROM,
+    ),
     gain: total('gain'),
     gainBase: rows.reduce((sum, { gainBase }) => sum + gainBase, 0n),
     day: total('day'),
@@ -488,6 +582,8 @@ export function percentOf(
 }
 
 export const SORT_KEYS = [
+  // The order the rows were dragged into.
+  'custom',
   'name',
   'quantity',
   'price',
@@ -507,7 +603,10 @@ function decimal(value: { units: string; scale: number } | null) {
   return value === null ? null : Number(value.units) / 10 ** value.scale;
 }
 
-function sortValue(row: HoldingRow, key: SortKey): number | string | null {
+function sortValue(
+  row: HoldingRow,
+  key: Exclude<SortKey, 'custom'>,
+): number | string | null {
   switch (key) {
     case 'name':
       return (row.ticker ?? row.name ?? '').toLowerCase();
@@ -541,11 +640,22 @@ function sortValue(row: HoldingRow, key: SortKey): number | string | null {
   }
 }
 
-/** Sorted, with what is not known last either way. */
+/**
+ * Sorted, with what is not known last either way. In the dragged `order`, a
+ * holding it does not name yet comes after, the largest first.
+ */
 export function sortRows(
   rows: readonly HoldingRow[],
   { key, isDescending }: Sort,
+  order: readonly string[] = [],
 ): HoldingRow[] {
+  if (key === 'custom') {
+    return applyOrder(
+      sortRows(rows, { key: 'value', isDescending: true }),
+      row => row.orderKey,
+      order,
+    );
+  }
   return [...rows].sort((a, b) => {
     const left = sortValue(a, key);
     const right = sortValue(b, key);
@@ -567,12 +677,13 @@ export function groupRows(
   rows: readonly HoldingRow[],
   grouping: Grouping,
   accountIds: readonly string[],
+  kinds: readonly HoldingKind[] = HOLDING_KINDS,
 ): RowGroup[] {
   const ids: readonly string[] =
     grouping === 'combined'
       ? ['all']
       : grouping === 'kind'
-        ? HOLDING_KINDS
+        ? kinds
         : accountIds;
   return ids.flatMap(id => {
     const members = rows.filter(row =>

@@ -1129,6 +1129,21 @@ describe('one holding', () => {
     expect(points()[1]).toEqual(['2026-12-11', '200000', null]);
   });
 
+  it('says which days each account had its trades read, and leaves out one never read', () => {
+    read({ broker: 'one', day: '2026-12-10', price: '10000' });
+    read({ broker: 'two', day: '2026-12-11', price: '10000', window: null });
+    const detail = holding();
+    const one = detail.accounts.find(({ name }) => name === 'one');
+    expect(detail.activityCoverage).toEqual([
+      {
+        accountId: one?.accountId,
+        from: '2026-01-01',
+        to: '2026-12-10',
+        hasRefused: false,
+      },
+    ]);
+  });
+
   it('ends at zero when it was sold, and keeps its page', () => {
     read({ day: '2026-12-09', price: '10000', position: cost('90000') });
     const { holdingId } = holding();
@@ -1262,5 +1277,106 @@ describe('one holding', () => {
       '2026-12-09',
       '2026-12-08',
     ]);
+  });
+});
+
+// FINANCIAL_DATA.md, Cost from trades.
+describe('cost from trades', () => {
+  const bought = (on: string, shares: string, cents: string) => ({
+    externalId: `buy-${on}`,
+    date: on,
+    type: 'buy' as const,
+    subtype: 'buy',
+    securityExternalId: 'fx-index',
+    quantity: { units: shares, scale: 0 },
+    price: { code: 'USD', units: cents, scale: 2 },
+    amount: dollars(String(-Number(shares) * Number(cents))),
+  });
+
+  it('fills in a cost the broker leaves out, and says so on every read', () => {
+    // 6 at 80.00 and 4 at 90.00: 840.00 for the 10 shares worth 1,000.00.
+    read({
+      day: '2026-12-10',
+      price: '10000',
+      activity: [
+        bought('2026-02-02', '6', '8000'),
+        bought('2026-05-04', '4', '9000'),
+      ],
+    });
+    const { positions, totals } = store.portfolioHoldings();
+    expect(positions[0]).toMatchObject({
+      costBasis: dollars('84000'),
+      unrealizedGain: dollars('16000'),
+      basis: { source: 'derived', since: '2026-02-02' },
+    });
+    expect(totals[0]).toMatchObject({
+      unrealizedGain: dollars('16000'),
+      knownBasis: 1,
+      unknownBasis: 0,
+      derivedBasis: 1,
+    });
+    const { holdingId } = positions[0];
+    const detail = store.portfolioHolding(holdingId);
+    expect(detail.lots).toEqual([
+      expect.objectContaining({
+        isReported: false,
+        isDerived: true,
+        purchasedOn: '2026-02-02',
+        quantity: { units: '6', scale: 0 },
+        cost: dollars('48000'),
+      }),
+      expect.objectContaining({
+        isDerived: true,
+        purchasedOn: '2026-05-04',
+        cost: dollars('36000'),
+      }),
+    ]);
+    expect(detail.history[0].points.at(-1)?.cost).toEqual(dollars('84000'));
+  });
+
+  it('marks the totals partial when the trades explain some shares only', () => {
+    read({
+      day: '2026-12-10',
+      price: '10000',
+      activity: [bought('2026-05-04', '4', '9000')],
+    });
+    const { positions, totals } = store.portfolioHoldings();
+    expect(positions[0]).toMatchObject({
+      costBasis: null,
+      unrealizedGain: null,
+      basis: {
+        source: 'partial',
+        cost: dollars('36000'),
+        quantity: { units: '4', scale: 0 },
+        gap: { reason: 'before-history', historyFrom: '2026-01-01' },
+      },
+    });
+    expect(totals[0]).toMatchObject({
+      unrealizedGain: null,
+      knownBasis: 0,
+      unknownBasis: 1,
+      partialBasis: 1,
+    });
+    expect(store.portfolioHolding(positions[0].holdingId).lots).toEqual([
+      expect.objectContaining({
+        isDerived: true,
+        purchasedOn: null,
+        cost: null,
+      }),
+      expect.objectContaining({ isDerived: true, cost: dollars('36000') }),
+    ]);
+  });
+
+  it("keeps the broker's cost over the trades'", () => {
+    read({
+      day: '2026-12-10',
+      price: '10000',
+      position: { costBasis: dollars('70000') },
+      activity: [bought('2026-02-02', '10', '8000')],
+    });
+    expect(store.portfolioHoldings().positions[0]).toMatchObject({
+      costBasis: dollars('70000'),
+      basis: { source: 'broker' },
+    });
   });
 });

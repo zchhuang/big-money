@@ -15,10 +15,16 @@
   `upcoming-release-notes/` at `big-money-base-v26.11.0`. They are Actual's
   own, none by the owner, and would otherwise land in Big Money's first
   changelog entry.
+- **Brought up to date with #231** (2026-12-23), which released 1.11.0 with a
+  hand-written CHANGELOG.md while this was open: this branch's own 1.11.0 is
+  dropped in the merge and #231's entry kept. The notes #231's entry lists
+  (and its own `changelog.md`) are deleted, as are the 175 Big Money notes from
+  before 1.10.0, which predate the changelog and stay in git history. Only
+  this PR's note is left, for 1.12.0.
 - **Decision:** the version check compares numbers, not commits, so a branch
   deploy needs a bump or `--same-version` too. The running tool is the old
-  one until this merges and deploys; the first deploy of it moves 1.10.0 to
-  1.11.0 either way.
+  one until this merges and deploys, so deploying this needs a 1.12.0 release
+  (or `--same-version` once).
 - **Docs:** RELEASES.md (scheme, changelog, cutting a release), SERVER.md
   (deploy step 1), AGENTS.md (release-note line).
 - **Not done:** no in-app "What's new" screen reads CHANGELOG.md yet; tagging

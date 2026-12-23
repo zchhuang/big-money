@@ -62,6 +62,19 @@ describe('listAccountTypes', () => {
     ]);
   });
 
+  it('lists the types as they were dragged, a new one last', () => {
+    const dragged = listAccountTypes(accounts, groups, known, [
+      'other',
+      'loan',
+      'cash',
+    ]);
+    expect(dragged.types.map(entry => entry.class)).toEqual([
+      'other',
+      'cash',
+      'investment',
+    ]);
+  });
+
   it('adds up what is known, and never calls an unknown balance zero', () => {
     expect(types[0].total).toEqual({ value: 65, unknown: 0 });
     expect(types[1].total).toEqual({ value: null, unknown: 1 });

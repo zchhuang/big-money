@@ -22,7 +22,7 @@ import { moneyOwedQueries } from './money-owed/queries';
 import { addNotification } from './notifications/notificationsSlice';
 import type { Notification } from './notifications/notificationsSlice';
 import { payeeQueries } from './payees';
-import { loadPrefs } from './prefs/prefsSlice';
+import { loadPrefs, loadSyncedPrefs } from './prefs/prefsSlice';
 import type { AppStore } from './redux/store';
 import { dashboardQueries, reportQueries } from './reports';
 import { signOut } from './users/usersSlice';
@@ -118,6 +118,11 @@ export function listenForSyncEvent(store: AppStore, queryClient: QueryClient) {
 
       if (tables.includes('prefs')) {
         void store.dispatch(loadPrefs());
+      }
+
+      // Written by a handler such as budget setup, an undo or another device
+      if (tables.includes('preferences')) {
+        void store.dispatch(loadSyncedPrefs());
       }
 
       if (

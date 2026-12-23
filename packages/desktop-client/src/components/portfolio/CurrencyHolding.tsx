@@ -6,6 +6,7 @@ import type {
   PortfolioHoldingDetail,
   PortfolioMoney,
 } from '@actual-app/core/types/models';
+import { useQuery } from '@tanstack/react-query';
 
 import { isEarned } from './activityLabel';
 import { ActivitySection } from './ActivitySection';
@@ -19,11 +20,15 @@ import {
 } from './holdingRows';
 import { HoldingSummary } from './HoldingSummary';
 import { LotsSection } from './LotsSection';
+import { marketAssetTypeOf } from './marketPrices';
+import { reconstructValue, withMarketValue } from './marketValue';
 import { bySize, isTotalPartial } from './portfolioFigures';
 import { PortfolioNote } from './PortfolioNote';
 import { PriceHistory } from './PriceHistory';
+import { marketQueries } from './queries';
 import { usePortfolioMoney } from './usePortfolioMoney';
 import type { PortfolioCurrency } from './usePortfolioMoney';
+import { valueGapSentence } from './valueGapText';
 import { WhereHeld } from './WhereHeld';
 
 type CurrencyHoldingProps = {
@@ -84,6 +89,51 @@ export function CurrencyHolding({
     });
   }
 
+  // Market data prices it by its ticker and kind (L034); a holding sold has
+  // no kind left to match by.
+  const assetType = positions[0] ? marketAssetTypeOf(positions[0].type) : null;
+  const listing =
+    detail.ticker && assetType ? { symbol: detail.ticker, assetType } : null;
+  // The value before the first read: daily closes from the day every
+  // account's trades are read from.
+  const tradedAt = new Set([
+    ...positions.map(({ accountId }) => accountId),
+    ...activity.map(({ accountId }) => accountId),
+  ]);
+  const covered = detail.activityCoverage.filter(({ accountId }) =>
+    tradedAt.has(accountId),
+  );
+  const coveredFrom =
+    covered.length === tradedAt.size && covered.length > 0
+      ? covered.map(({ from }) => from).reduce((a, b) => (a > b ? a : b))
+      : null;
+  const closesFrom = useQuery({
+    ...marketQueries.history({
+      symbol: listing?.symbol ?? '',
+      from: coveredFrom ?? undefined,
+      interval: 'daily',
+    }),
+    enabled: listing !== null && coveredFrom !== null,
+  });
+  const serverPoints = detail.history.find(isOurs)?.points ?? [];
+  const reconstruction =
+    listing && closesFrom.data?.kind === 'ready'
+      ? reconstructValue({
+          positions,
+          activity,
+          coverage: detail.activityCoverage,
+          accounts,
+          bars: closesFrom.data.history.bars,
+          currency,
+        })
+      : listing && coveredFrom === null && tradedAt.size > 0
+        ? ({ kind: 'kept', gap: 'no-activity' } as const)
+        : null;
+  const valuePoints =
+    reconstruction?.kind === 'reconstructed'
+      ? withMarketValue(serverPoints, reconstruction, currency)
+      : serverPoints;
+
   return (
     <View style={{ gap: 24 }}>
       {rows.length === 0 ? (
@@ -117,8 +167,16 @@ export function CurrencyHolding({
       >
         <View style={{ flex: atLeastMediumWidth ? 1 : undefined, minWidth: 0 }}>
           <HoldingHistory
-            points={detail.history.find(isOurs)?.points ?? []}
+            points={valuePoints}
             money={money}
+            market={
+              reconstruction?.kind === 'reconstructed' ? reconstruction : null
+            }
+            note={
+              reconstruction?.kind === 'kept'
+                ? valueGapSentence(t, reconstruction.gap)
+                : null
+            }
           />
         </View>
         {/* A holding sold keeps its prices: they are the market's, not ours. */}
@@ -145,6 +203,9 @@ export function CurrencyHolding({
               gap={only?.dayGap ?? null}
               currencyCode={currency.code}
               isHeld={rows.length > 0}
+              listing={listing}
+              averageCost={only?.averageCost ?? null}
+              activity={activity}
             />
           </View>
         )}

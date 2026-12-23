@@ -221,11 +221,35 @@ export function exactMoney(
     exact.units === '0' ? '0' : exact.units + '0'.repeat(scale - exact.scale);
   return { code, scale, minor };
 }
+// `value` rounded to the currency's minor unit, half away from zero, from the
+// decimal Plaid printed. Past fifteen digits before the point a double has
+// lost whole units, so that one is refused (`financial-precision-loss`).
+function minorUnitMoney(
+  value: number,
+  code: string,
+  currencies: Readonly<Record<string, number>>,
+): Money {
+  const scale = currencies[code];
+  if (scale === undefined) throw new Error('unsupported-currency');
+  // Under a millionth, the digits may be too many to read.
+  const exact =
+    Math.abs(value) < 1e-6
+      ? { units: '0', scale: 0 }
+      : decimalToQuantity(printed(value));
+  const minor = roundHalfAwayFromZero(
+    BigInt(exact.units),
+    exact.scale,
+    scale,
+  ).toString();
+  if (minor.replace('-', '').length > MAX_SIGNIFICANT_DIGITS) {
+    throw new Error('financial-precision-loss');
+  }
+  return { code, scale, minor };
+}
 // An activity record's amount or fees. One with more digits than money carries
 // (12.3456789, or float noise) is rounded to the currency's minor unit, half
 // away from zero: refusing it would lose the whole record for a fraction of a
-// cent. Past fifteen digits before the point a double has lost whole units,
-// so that one is still refused.
+// cent.
 export function activityMoney(
   value: number,
   code: string,
@@ -234,31 +258,22 @@ export function activityMoney(
   try {
     return exactMoney(value, code, currencies);
   } catch (error) {
-    const scale = currencies[code];
     if (
-      scale === undefined ||
       !(error instanceof Error) ||
       error.message !== 'financial-precision-loss'
     ) {
       throw error;
     }
-    // Under a millionth, the digits may be too many to read.
-    const exact =
-      Math.abs(value) < 1e-6
-        ? { units: '0', scale: 0 }
-        : decimalToQuantity(printed(value));
-    const minor = roundHalfAwayFromZero(
-      BigInt(exact.units),
-      exact.scale,
-      scale,
-    ).toString();
-    if (minor.replace('-', '').length > MAX_SIGNIFICANT_DIGITS) throw error;
-    return { code, scale, minor };
+    return minorUnitMoney(value, code, currencies);
   }
 }
-// A value Plaid computed (a holding's value or cost basis) can carry a float
-// artifact past any real amount's digits. It is optional in the portfolio,
-// so it is left out rather than costing the account its snapshot.
+// A value Plaid computed (a holding's value, its cost basis, a lot's cost
+// basis) is a double such as 4417.3245 or 1234.5600000000002. It is rounded
+// to the currency's minor unit, half away from zero, as every reader works in
+// that unit: kept at a finer scale, no total, gain or average could use it.
+// It is optional in the portfolio, so one that cannot be read (seventeen
+// digits before the point) is left out rather than costing the account its
+// snapshot.
 function computedMoney(
   value: number | null | undefined,
   code: string,
@@ -266,11 +281,12 @@ function computedMoney(
 ): Money | null {
   if (value === null || value === undefined) return null;
   try {
-    return exactMoney(value, code, currencies);
+    return minorUnitMoney(value, code, currencies);
   } catch (error) {
     if (
       error instanceof Error &&
-      error.message === 'financial-precision-loss'
+      (error.message === 'financial-precision-loss' ||
+        error.message === 'invalid-financial-decimal')
     ) {
       return null;
     }

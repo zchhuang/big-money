@@ -1,8 +1,5 @@
 // @ts-strict-ignore
-import type {
-  ImportTransactionsResult,
-  SyncResponse,
-} from '#server/accounts/app';
+import type { ImportTransactionsResult } from '#server/accounts/app';
 import type { PayeeNameNormalization } from '#server/accounts/sync';
 import type {
   APIAccountEntity,
@@ -142,10 +139,6 @@ export type ApiHandlers = {
   }) => Promise<TransactionEntity['id']>;
 
   'api/sync': () => Promise<void>;
-
-  'api/bank-sync': (arg?: {
-    accountId: APIAccountEntity['id'];
-  }) => Promise<SyncResponse>;
 
   'api/accounts-get': () => Promise<APIAccountEntity[]>;
 
