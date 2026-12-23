@@ -14,7 +14,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { parseEnv } from 'node:util';
 
-import { fetchChecksProblem } from './checks.mts';
+import { fetchChecksProblem, versionProblem } from './checks.mts';
 import {
   createLaunchdService,
   hasAgent,
@@ -216,14 +216,22 @@ async function deploy(args: string[], isNightly: boolean) {
     );
     return;
   }
-  if (commit !== releases.currentCommit() && !args.includes('--skip-checks')) {
+  const running = releases.currentCommit();
+  const refuse = (problem: string) => {
+    const message = `Did not update to ${commit.slice(0, 9)}: ${problem}.`;
+    if (!isNightly) throw new Error(message);
+    record(message);
+  };
+  if (running && commit !== running && !args.includes('--same-version')) {
+    const problem = versionProblem(
+      releases.versionAt(running),
+      releases.versionAt(commit),
+    );
+    if (problem) return refuse(problem);
+  }
+  if (commit !== running && !args.includes('--skip-checks')) {
     const problem = await fetchChecksProblem(REPOSITORY, commit);
-    if (problem) {
-      const message = `Did not update to ${commit.slice(0, 9)}: ${problem}.`;
-      if (isNightly) record(message);
-      else throw new Error(message);
-      return;
-    }
+    if (problem) return refuse(problem);
   }
   report(await releases.deploy(commit));
   await updateMacApp(releases);
@@ -296,10 +304,15 @@ async function status() {
   );
   try {
     const latest = releases.resolveCommit('main');
+    const latestVersion = releases.versionAt(latest);
+    const problem =
+      running && versionProblem(releases.versionAt(running), latestVersion);
     console.log(
       latest === running
         ? 'Latest:   you have it'
-        : `Latest:   ${latest.slice(0, 9)} is ready to deploy`,
+        : problem
+          ? `Latest:   ${latest.slice(0, 9)} is still ${latestVersion}; cut a release to deploy it`
+          : `Latest:   ${latestVersion} (${latest.slice(0, 9)}) is ready to deploy`,
     );
   } catch {
     console.log('Latest:   could not reach GitHub');
@@ -329,7 +342,8 @@ async function status() {
 
 const USAGE = `Use: big-money <command>
   status               what is running, and whether there is something newer
-  deploy [branch]      update now (from main unless you name a branch)
+  deploy [branch]      update now (from main unless you name a branch); it
+                       must carry a newer version, or add --same-version
   undo                 go back to the version before, with today's data
   undo --old-data      go back to the data from before the update too
   undo <version> --old-data   further back; "status" lists the versions

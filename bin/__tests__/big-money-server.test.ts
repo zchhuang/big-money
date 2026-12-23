@@ -12,7 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { checksProblem } from '../big-money-server/checks.mts';
+import { checksProblem, versionProblem } from '../big-money-server/checks.mts';
 import { agentPlist, parseTime } from '../big-money-server/launchd.mts';
 import { createMacApp } from '../big-money-server/mac-app.mts';
 import { createReleases } from '../big-money-server/releases.mts';
@@ -95,6 +95,7 @@ function setUp() {
     deployMain,
     home,
     isUp: () => isUp,
+    origin,
     ledger: () => readFileSync(ledger, 'utf8'),
     write: (text: string) => writeFileSync(ledger, text),
     releases,
@@ -370,6 +371,36 @@ describe('a switch that was cut off', () => {
 });
 
 describe('deciding whether to update', () => {
+  it('takes only a newer version, since every deploy is a release', () => {
+    expect(versionProblem('1.10.0', '1.11.0')).toBeNull();
+    expect(versionProblem('1.10.0', '1.10.1')).toBeNull();
+    expect(versionProblem('1.10.3', '2.0.0')).toBeNull();
+    expect(versionProblem('1.9.0', '1.10.0')).toBeNull();
+    expect(versionProblem('1.11.0', '1.11.0')).toContain(
+      'the same version as the running 1.11.0',
+    );
+    expect(versionProblem('1.11.0', '1.11.0')).toContain('yarn version:bump');
+    expect(versionProblem('2.0.0', '1.12.0')).toContain('older than');
+    expect(versionProblem('1.11.0', 'next')).toContain('not x.y.z');
+  });
+
+  it("reads a commit's version before building it", async () => {
+    const server = setUp();
+    const packageJson = (version: string) =>
+      writeFileSync(
+        path.join(server.origin, 'package.json'),
+        JSON.stringify({ name: 'actual', version }),
+      );
+    packageJson('1.10.0');
+    const running = server.commit('two');
+    await server.deployMain();
+    packageJson('1.11.0');
+    const next = server.commit('three');
+    expect(server.releases.resolveCommit('main')).toBe(next);
+    expect(server.releases.versionAt(running)).toBe('1.10.0');
+    expect(server.releases.versionAt(next)).toBe('1.11.0');
+  });
+
   const run = (status: string, conclusion: string | null, name = 'extra') => ({
     name,
     status,

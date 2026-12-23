@@ -54,7 +54,12 @@ jobs:
           CHANGED_FILES=$(git diff --name-only origin/${GITHUB_BASE_REF}...HEAD)
           NON_DOCS_FILES=$(echo "$CHANGED_FILES" | grep -v -e "^packages/docs/" -e "^\.github/actions/docs-spelling/" || true)
 
-          if [ -z "$NON_DOCS_FILES" ] && [ -n "$CHANGED_FILES" ]; then
+          # A Big Money release (yarn version:bump) moves the notes into
+          # CHANGELOG.md instead of adding one.
+          if echo "$CHANGED_FILES" | grep -qx "CHANGELOG.md"; then
+            echo "only_docs=true" >> $GITHUB_OUTPUT
+            echo "CHANGELOG.md changed: a release, skipping release notes check"
+          elif [ -z "$NON_DOCS_FILES" ] && [ -n "$CHANGED_FILES" ]; then
             echo "only_docs=true" >> $GITHUB_OUTPUT
             echo "only documentation files changed, skipping release notes check"
           else

@@ -189,6 +189,14 @@ export function createReleases({
     return git(release, 'rev-parse', 'FETCH_HEAD');
   }
 
+  /** Big Money's version in `commit`'s package.json, fetched or running. */
+  function versionAt(commit: string) {
+    const release = readLink(at.current);
+    if (!release) throw new Error('Big Money is not installed here yet.');
+    const text = git(release, 'show', `${commit}:package.json`);
+    return String(JSON.parse(text).version);
+  }
+
   function prepare(commit: string) {
     const release = path.join(at.releases, commit.slice(0, 12));
     const current = readLink(at.current);
@@ -485,5 +493,6 @@ export function createReleases({
     resolveCommit,
     skippedCommit,
     undo,
+    versionAt,
   };
 }

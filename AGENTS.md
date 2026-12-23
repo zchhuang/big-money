@@ -146,8 +146,8 @@ generated icons in `packages/component-library/src/icons/`.
 - Descriptive names with auxiliary verbs (`isLoaded`, `hasError`).
 - Create each new component in its own file.
 - Minimize mocks in tests; prefer real implementations.
-- User-facing changes need a release note in `upcoming-release-notes/` (use the
-  `writing-release-notes` skill).
+- Every change needs a release note in `upcoming-release-notes/`
+  (`writing-release-notes` skill); a release moves them into `CHANGELOG.md`.
 
 ### Module Responsibilities
 

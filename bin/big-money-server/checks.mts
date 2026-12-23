@@ -24,3 +24,24 @@ export async function fetchChecksProblem(repository: string, commit: string) {
   const body: { check_runs: CheckRun[] } = await response.json();
   return checksProblem(body.check_runs);
 }
+
+function versionParts(version: string) {
+  return /^(\d+)\.(\d+)\.(\d+)$/.exec(version)?.slice(1).map(Number) ?? null;
+}
+
+/**
+ * Why a deploy should not move from the running version to `next`, or null.
+ * Every deploy is a release, so it must carry a newer version than the one
+ * running: `yarn version:bump` sets it and writes the changelog entry.
+ */
+export function versionProblem(running: string, next: string): string | null {
+  const now = versionParts(running);
+  const then = versionParts(next);
+  if (!then) return `its version, "${next}", is not x.y.z`;
+  // A release from before versions were tracked is not held against it.
+  if (!now) return null;
+  const differs = then.findIndex((part, i) => part !== now[i]);
+  if (differs >= 0 && then[differs] > now[differs]) return null;
+  const which = differs < 0 ? 'the same version as' : 'older than';
+  return `it is version ${next}, ${which} the running ${running}. Cut a release first with "yarn version:bump" (see docs/big-money/RELEASES.md)`;
+}

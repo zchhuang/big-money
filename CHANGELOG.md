@@ -1,6 +1,7 @@
 # Changelog
 
-Big Money's releases, newest first. See docs/big-money/RELEASES.md.
+Big Money's releases, newest first. `yarn version:bump` writes each entry from
+the notes in `upcoming-release-notes/`; see docs/big-money/RELEASES.md.
 
 ## 1.11.0 (2026-12-23)
 
