@@ -31,6 +31,20 @@ function newYork(time: number) {
   };
 }
 
+/** New York's calendar day at `time`. */
+export function newYorkDay(time: number): string {
+  return newYork(time).date;
+}
+
+/** The time `clock` (`HH:MM`) strikes in New York on `day`, in ms. */
+export function newYorkTime(day: string, clock: string): number {
+  const [year, month, date] = day.split('-').map(Number);
+  const [hour, minute] = clock.split(':').map(Number);
+  // Five hours behind UTC in winter, four in summer.
+  const winter = Date.UTC(year, month - 1, date, hour + 5, minute);
+  return newYork(winter).clock === clock ? winter : winter - 60 * 60_000;
+}
+
 /** Whether US markets are open at `time`: 9:30 to 16:00 on a trading day. */
 export function isMarketOpen(time: number): boolean {
   const { date, clock } = newYork(time);

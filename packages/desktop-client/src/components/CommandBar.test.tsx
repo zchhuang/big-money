@@ -1,5 +1,6 @@
 import { MemoryRouter, useLocation } from 'react-router';
 
+import { send } from '@actual-app/core/platform/client/connection';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -16,6 +17,7 @@ import { rememberView } from '#util/lastViews';
 
 import { AppSearchProvider } from './appSearch/AppSearchProvider';
 import { CommandBar } from './CommandBar';
+import { ServerProvider } from './ServerContext';
 import { TourProvider } from './tour/TourProvider';
 
 vi.mock('@actual-app/core/platform/client/connection', () => ({
@@ -38,7 +40,7 @@ function Place() {
   );
 }
 
-async function openSearchWith(typed: string) {
+async function openSearchWith(typed: string, isOnServer = false) {
   const queryClient = createTestQueryClient();
   queryClient.setDefaultOptions({ queries: { staleTime: Infinity } });
   queryClient.setQueryData(payeeQueries.list().queryKey, [
@@ -49,18 +51,21 @@ async function openSearchWith(typed: string) {
     list: [{ id: 'groceries', name: 'Groceries' }],
     grouped: [],
   } as never);
+  const app = (
+    <MemoryRouter initialEntries={['/budget']}>
+      <TourProvider>
+        <SpreadsheetProvider>
+          <AppSearchProvider>
+            <CommandBar />
+            <Place />
+          </AppSearchProvider>
+        </SpreadsheetProvider>
+      </TourProvider>
+    </MemoryRouter>
+  );
   render(
     <TestProviders store={createTestAppStore()} queryClient={queryClient}>
-      <MemoryRouter initialEntries={['/budget']}>
-        <TourProvider>
-          <SpreadsheetProvider>
-            <AppSearchProvider>
-              <CommandBar />
-              <Place />
-            </AppSearchProvider>
-          </SpreadsheetProvider>
-        </TourProvider>
-      </MemoryRouter>
+      {isOnServer ? <ServerProvider>{app}</ServerProvider> : app}
     </TestProviders>,
   );
   const user = userEvent.setup();
@@ -133,6 +138,24 @@ describe('CommandBar', () => {
     await user.keyboard('{Enter}');
     expect(path()).toBe('/accounts');
     expect(state().search).toBe('reports');
+  });
+
+  it('looks up stocks and funds by those words, with a server', async () => {
+    vi.mocked(send).mockImplementation((async (name: string) =>
+      name === 'get-server-url'
+        ? 'https://bigmoney.test'
+        : { data: [], dependencies: [] }) as unknown as typeof send);
+    const user = await openSearchWith('fixture fund', true);
+    expect(options()).toEqual([
+      'Search transactions for "fixture fund"',
+      'Look up "fixture fund" in stocks, ETFs and funds',
+    ]);
+    await user.click(
+      screen.getByRole('option', {
+        name: 'Look up "fixture fund" in stocks, ETFs and funds',
+      }),
+    );
+    expect(path()).toBe('/portfolio');
   });
 
   it('starts empty each time, with pages but not settings', async () => {

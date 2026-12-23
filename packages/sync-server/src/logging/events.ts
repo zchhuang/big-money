@@ -324,7 +324,7 @@ export const EVENTS = {
   /** One request to a market-data provider. Never a ticker or a query. */
   'market.request': {
     provider: oneOf('tiingo', 'alphavantage'),
-    call: oneOf('search', 'quote', 'meta', 'daily'),
+    call: oneOf('search', 'quote', 'meta', 'daily', 'intraday'),
     /** `refused`: our own limit, so nothing was sent. */
     outcome: oneOf('ok', 'failed', 'refused'),
     code: upperCode,

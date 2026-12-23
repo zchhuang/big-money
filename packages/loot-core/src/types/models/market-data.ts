@@ -138,6 +138,58 @@ export type MarketHistory = {
   summary: MarketHistorySummary | null;
 };
 
+/**
+ * The short ranges of a stock's or ETF's price (Tiingo's IEX feed): `1d` is
+ * the latest regular session, `5d` the latest five. A mutual fund has none:
+ * it is priced once a day.
+ */
+export type MarketIntradayRange = '1d' | '5d';
+
+/** One stretch of a session. `time` is when it began, an ISO time in UTC. */
+export type MarketIntradayBar = {
+  time: string;
+  open: PortfolioPrice | null;
+  high: PortfolioPrice | null;
+  low: PortfolioPrice | null;
+  close: PortfolioPrice;
+};
+
+/** A regular session, 9:30 to 16:00 New York time, as ISO times in UTC. */
+export type MarketSession = {
+  /** Its trading day in New York, `YYYY-MM-DD`. */
+  day: string;
+  opensAt: string;
+  closesAt: string;
+};
+
+export type MarketIntradayQuery = {
+  symbol: string;
+  range: MarketIntradayRange;
+};
+
+export type MarketIntraday = {
+  instrument: MarketInstrument;
+  range: MarketIntradayRange;
+  /** Minutes each bar covers: 5 for `1d`, 30 for `5d`. */
+  intervalMinutes: number;
+  /** Oldest first, inside `sessions`. */
+  bars: MarketIntradayBar[];
+  /** The sessions drawn, oldest first. */
+  sessions: MarketSession[];
+  /**
+   * The close before the first session drawn: the change is from it. The
+   * stored daily close when there is one, else the last price of the session
+   * before. Null when neither is known.
+   */
+  previousClose: PortfolioPrice | null;
+  /** Whether the last session drawn is still trading. */
+  isOpen: boolean;
+  /** When the provider was asked, an ISO time. */
+  fetchedAt: string;
+  /** True when the provider could not be asked and kept bars were sent. */
+  stale: boolean;
+};
+
 /** Which keys the profile has saved. The keys themselves never come back. */
 export type MarketDataSettings = {
   hasTiingoKey: boolean;

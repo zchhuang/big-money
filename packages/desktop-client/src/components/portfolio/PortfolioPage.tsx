@@ -10,6 +10,7 @@ import { describeError } from '#components/banksync/connectionStatus';
 import { Link } from '#components/common/Link';
 import { MOBILE_NAV_HEIGHT } from '#components/mobile/MobileNavTabs';
 import { MobilePageHeader, Page } from '#components/Page';
+import { useServerURL } from '#components/ServerContext';
 import { WealthAlert } from '#components/wealth/WealthAlert';
 
 import { CurrencyPortfolio } from './CurrencyPortfolio';
@@ -17,6 +18,7 @@ import { PortfolioLoading } from './PortfolioLoading';
 import { PortfolioNote } from './PortfolioNote';
 import { PortfolioUnavailable } from './PortfolioUnavailable';
 import { PortfolioError, portfolioQueries } from './queries';
+import { SecuritySearch } from './SecuritySearch';
 
 /**
  * The portfolio (W5.1): what it is worth and why that changed, each account,
@@ -27,6 +29,8 @@ export function PortfolioPage() {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
   const portfolio = useQuery(portfolioQueries.holdings());
+  // Market data is on the server.
+  const serverURL = useServerURL();
 
   let body: ReactNode;
   if (portfolio.isPending) {
@@ -114,6 +118,7 @@ export function PortfolioPage() {
           paddingBottom: MOBILE_NAV_HEIGHT,
         }}
       >
+        {serverURL && <SecuritySearch />}
         {body}
       </View>
     </Page>

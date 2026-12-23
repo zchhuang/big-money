@@ -3,8 +3,9 @@
 Big Money can look up any US stock, ETF or mutual fund by ticker or name, get
 its latest price, and keep its daily price history on the server (W5.8,
 architecture ledger L065). It lives in `packages/sync-server/src/market-data/`.
-The search screen, the security page and watchlists are later work; this is the
-server, its loot-core handlers, the key setting, and the holding page's charts.
+Watchlists are later work; this is the server, its loot-core handlers, the key
+setting, the search on the portfolio page, the security page and the price
+charts.
 
 ## What it does
 
@@ -24,6 +25,15 @@ server, its loot-core handlers, the key setting, and the holding page's charts.
   arrives among new days, the whole history is read again, since every adjusted
   close before it changes. When the provider cannot be asked (a limit, an
   outage) and bars are stored, those are sent with `stale: true`.
+- **Intraday** gives the latest regular session (`1d`, in five-minute bars) or
+  the latest five (`5d`, in 30-minute bars) of a stock or ETF, with the close
+  before them, from Tiingo's IEX feed. One request, at five minutes over the
+  last ten calendar days (about 550 bars, under the feed's 2,000), serves both
+  ranges. The bars are never stored: they are kept in memory for the whole
+  server, five minutes while the market is open and an hour after it closes
+  (bars fetched during a session are old once it ends). A mutual fund has
+  none (`market-data-no-intraday`), and is not asked about once search has
+  said what it is. See [Intraday](#intraday).
 - **Querying history.** The same route reads a stored history between two days
   (`from`, `to`) or over a range, as daily, weekly or monthly bars, and says
   which trading days have no stored bar. It works out figures from the stored
@@ -52,12 +62,39 @@ own: they never replace the closes a broker reports through Plaid.
 
 ## Screens that use it
 
+- **Look up** (`SecuritySearch.tsx`, on the portfolio page, under its title):
+  any US stock, ETF or mutual fund by ticker or name, held or not. It waits
+  400 ms after typing stops, since each search spends one of the key's
+  requests. Each result shows its ticker, name, kind and exchange (when
+  known), and "Held" when a holding matches it by ticker and kind (L034), and
+  opens the security page. App search's last row, "Look up "…" in stocks, ETFs
+  and funds", opens the portfolio page with the words filled in (`?q=`).
+- **A security's page** (`SecurityPage.tsx`, `/portfolio/securities/:ticker`):
+  its name, ticker, kind and exchange, the price now with its day change and
+  when it is from (a close, or a time), "You hold this" with the way to the
+  holding's page, or "You don't hold this", the same price chart as a
+  holding's (without trades or cost), and figures over the last year from the
+  history's `summary`: the lowest and highest close, the change of the price
+  and with dividends put back, and the largest fall. Opening it the first time
+  reads the ticker's whole history through `market-data-history`, within the
+  limits. A ticker whose kind is not known yet (opened by its address) is
+  searched once, which says and stores it. Without a key it says so, with a
+  link to Settings, General; at a limit it says to try later. A holding keeps
+  its own page as the main one.
+
 Since 2026-12-22, a holding's page (`components/portfolio/`):
 
 - **Price chart** (`PriceChart.tsx`). It asks `market-data-history` for the
   holding's ticker when its type is a stock, ETF or mutual fund, and draws the
   answer only when the ticker is not stored as another kind of security
-  (L034; a kind not known yet counts). Ranges 1M, 3M, 6M, YTD, 1Y (daily
+  (L034; a kind not known yet counts). Since 2026-12-23 a stock or ETF also has
+  1D and 5D (`IntradayPrices.tsx`), from `market-data-intraday`: the change
+  from the close before, the price in the viewer's own time with each session
+  put end to end (a line where one ends), and a note of the session hours in
+  New York and the viewer's time, whether the market is trading, and the bar
+  size. 5D counts five trading sessions, not calendar days. A mutual fund has
+  no 1D or 5D, and the chart says why. When the key's plan has no intraday
+  prices, it says so and the daily ranges still work. Ranges 1M, 3M, 6M, YTD, 1Y (daily
   bars), 5Y (weekly) and Max (monthly), each back from the last stored day; a
   toggle between the close and the adjusted close ("Total return"); the change
   and percent over the range from the history's `summary`; the hover shows the
@@ -94,6 +131,8 @@ deployment (no `NODE_ENV` of `development` or `test`) never has it.
 | Alpha Vantage | Search and quotes, when Tiingo cannot answer | 25 requests a day                                     |
 
 Tiingo endpoints: `/tiingo/utilities/search?query=`, `/iex/?tickers=`,
+`/iex/<ticker>/prices?startDate=&resampleFreq=5min&afterHours=false`
+(intraday),
 `/tiingo/daily/<ticker>` (first and last day) and
 `/tiingo/daily/<ticker>/prices?startDate=&endDate=`, with the key in an
 `Authorization: Token <key>` header. Alpha Vantage: `SYMBOL_SEARCH` and
@@ -161,10 +200,14 @@ Vantage key on the profile, as with a login.
 | `POST /market-data/search`    | `market-data-search`       | `{query}`, 1–64 characters                     |
 | `POST /market-data/quote`     | `market-data-quotes`       | `{symbols}`, 1–50 tickers                      |
 | `POST /market-data/history`   | `market-data-history`      | `MarketHistoryQuery`, below                    |
+| `POST /market-data/intraday`  | `market-data-intraday`     | `{symbol, range}`, range `1d` or `5d`          |
 
 Types are in `packages/loot-core/src/types/models/market-data.ts`. Refusals:
 `market-data-no-key` (409), `market-data-not-found` (404),
 `market-data-not-stored` (404: nothing stored, and no provider to be asked),
+`market-data-no-intraday` (404: a mutual fund, or no bars in the last ten
+days), `market-data-plan-refused` (502: the key works, but its plan has no
+intraday prices),
 `market-data-rate-limited` (429), `market-data-key-refused` and
 `market-data-unavailable` (502), `market-data-invalid` and
 `market-data-invalid-key` (400), `secrets-key-missing` (503).
@@ -220,6 +263,31 @@ first, and its first time its whole history is read; `--stored` asks nothing.
 From Claude, `market_history` and `market_search`
 ([ASSISTANT_ACCESS.md](ASSISTANT_ACCESS.md#what-it-answers)).
 
+## Intraday
+
+`POST /market-data/intraday` answers `MarketIntraday`: the bars of the
+sessions drawn (each dated when its stretch began, an ISO time in UTC), the
+sessions themselves (`day`, `opensAt`, `closesAt`: 9:30 to 16:00 New York
+time; early closes are not known, so a half day's chart leaves room to
+16:00),
+`previousClose` (the stored daily close of the trading day before the first
+session, else the last price of the session before it), `isOpen`, `fetchedAt`
+and `stale` (kept bars were sent because the provider could not be asked).
+Outside market hours `1d` is the last session with bars. Bars outside the
+regular session are left out.
+
+**Plan caveat.** Whether Tiingo's free plan answers IEX's historical intraday
+prices is not confirmed: its pages list the free plan's request limits and
+say intraday data goes back to 2017, but not which plans include it. So a
+403 from the intraday endpoint (the key reads daily prices, so it is the
+plan) is `PLAN_REFUSED`, never retried: that profile's key is not asked for
+intraday bars again for six hours, and the chart says "Prices during the day
+need a Tiingo plan that includes IEX intraday data". A 401 is still
+`KEY_REFUSED`, and a 200 with only a `detail` is `NO_INTRADAY`. Each request
+counts against the key's limits like any other (`market.request`, `call:
+intraday`). The route is not open to read-only keys: nothing intraday is
+stored, so every answer may ask the provider.
+
 ## Storage
 
 Migration `1798700000000-market-data`, in the account database:
@@ -235,4 +303,8 @@ Migration `1798700000000-market-data`, in the account database:
 No request has been made to Tiingo or Alpha Vantage with a real key; the
 adapters are tested against invented responses in each provider's documented
 shape. `/iex/?tickers=` for several tickers at once is widely used but not on
-Tiingo's documentation page, which shows `/iex/<ticker>`.
+Tiingo's documentation page, which shows `/iex/<ticker>`. For
+`/iex/<ticker>/prices`, Tiingo's page shows `startDate` and `resampleFreq`
+only; `afterHours` and the cap of the most recent 2,000 bars come from the
+`riingo` client's documentation. Whether the free plan answers it is not
+known (see [Intraday](#intraday)).

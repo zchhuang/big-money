@@ -10,10 +10,16 @@ import {
   validateSessionMiddleware,
 } from '#util/middlewares';
 
-import type { FailureCode, MarketHistoryRange, MarketInterval } from './models';
+import type {
+  FailureCode,
+  MarketHistoryRange,
+  MarketInterval,
+  MarketIntradayRange,
+} from './models';
 import {
   HISTORY_RANGES,
   INTERVALS,
+  INTRADAY_RANGES,
   isMarketDataFailure,
   parseSymbol,
 } from './models';
@@ -30,6 +36,8 @@ const REFUSALS: Record<FailureCode, { status: number; reason: string }> = {
   LIMIT_REACHED: { status: 429, reason: 'market-data-rate-limited' },
   RATE_LIMITED: { status: 429, reason: 'market-data-rate-limited' },
   NOT_FOUND: { status: 404, reason: 'market-data-not-found' },
+  PLAN_REFUSED: { status: 502, reason: 'market-data-plan-refused' },
+  NO_INTRADAY: { status: 404, reason: 'market-data-no-intraday' },
   NOT_STORED: { status: 404, reason: 'market-data-not-stored' },
   UNAVAILABLE: { status: 502, reason: 'market-data-unavailable' },
   MALFORMED: { status: 502, reason: 'market-data-unavailable' },
@@ -56,6 +64,8 @@ function isDay(value: unknown): value is string | undefined {
 
 const isRange = (value: unknown): value is MarketHistoryRange | undefined =>
   value === undefined || HISTORY_RANGES.some(known => known === value);
+const isIntradayRange = (value: unknown): value is MarketIntradayRange =>
+  INTRADAY_RANGES.some(known => known === value);
 const isInterval = (value: unknown): value is MarketInterval | undefined =>
   value === undefined || INTERVALS.some(known => known === value);
 
@@ -243,6 +253,24 @@ export function createMarketDataRouter({
           interval,
           refresh: !isReadOnly(res) && refresh !== false,
         }),
+      });
+    } catch (error) {
+      refuse(res, error);
+    }
+  });
+
+  // Not open to read-only keys (READ_KEY_ROUTES): intraday bars are never
+  // stored, so every answer may ask the provider.
+  router.post('/intraday', async (req, res) => {
+    const symbol = parseSymbol(req.body?.symbol);
+    const range: unknown = req.body?.range;
+    if (!symbol || !isIntradayRange(range)) return invalid(res);
+    const service = serviceFor(res);
+    if (!service) return;
+    try {
+      res.send({
+        status: 'ok',
+        data: await service.intraday({ symbol, range }),
       });
     } catch (error) {
       refuse(res, error);

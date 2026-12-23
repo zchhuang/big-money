@@ -192,4 +192,81 @@ describe('the Tiingo provider', () => {
       retryable: true,
     });
   });
+
+  it('reads IEX intraday bars at the time they began, oldest first', async () => {
+    const { fetch, seen } = fakeFetch(() =>
+      json([
+        {
+          date: '2026-12-16T14:35:00.000Z',
+          open: 100.5,
+          high: 100.9,
+          low: 100.4,
+          close: 100.75,
+        },
+        {
+          date: '2026-12-16T14:30:00.000Z',
+          open: 100.1,
+          high: 100.6,
+          low: 100,
+          close: 100.5,
+        },
+        // No zone: it could be read as anyone's clock, so it is left out.
+        { date: '2026-12-16T14:40:00', close: 101 },
+        { date: '2026-12-16T14:45:00.000Z', close: null },
+      ]),
+    );
+    const provider = createTiingoProvider({ apiKey: KEY, fetch });
+    const bars = await provider.intradayBars('fixa', '2026-12-06', 5);
+    expect(bars).toEqual([
+      {
+        time: '2026-12-16T14:30:00.000Z',
+        open: usd('100.1'),
+        high: usd('100.6'),
+        low: usd('100'),
+        close: usd('100.5'),
+      },
+      {
+        time: '2026-12-16T14:35:00.000Z',
+        open: usd('100.5'),
+        high: usd('100.9'),
+        low: usd('100.4'),
+        close: usd('100.75'),
+      },
+    ]);
+    expect(seen[0].url.pathname).toBe('/iex/fixa/prices');
+    expect(Object.fromEntries(seen[0].url.searchParams)).toEqual({
+      startDate: '2026-12-06',
+      resampleFreq: '5min',
+      afterHours: 'false',
+    });
+    expect(seen[0].headers.authorization).toBe(`Token ${KEY}`);
+    expect(seen[0].url.href).not.toContain(KEY);
+  });
+
+  it.each([
+    [403, 'PLAN_REFUSED', false],
+    [401, 'KEY_REFUSED', false],
+    [429, 'RATE_LIMITED', true],
+  ] as const)(
+    'turns an intraday %i into %s',
+    async (status, code, retryable) => {
+      const { fetch } = fakeFetch(() =>
+        json({ detail: `Error: fixture message ${KEY}` }, status),
+      );
+      const provider = createTiingoProvider({ apiKey: KEY, fetch });
+      const error = await provider
+        .intradayBars('FIXA', '2026-12-06', 5)
+        .catch((e: unknown) => e);
+      expect(error).toMatchObject({ code, retryable });
+      expect(String((error as Error).message)).not.toContain(KEY);
+    },
+  );
+
+  it('says a ticker has no intraday bars when IEX answers with a detail', async () => {
+    const { fetch } = fakeFetch(() => json({ detail: 'fixture detail' }));
+    const provider = createTiingoProvider({ apiKey: KEY, fetch });
+    await expect(
+      provider.intradayBars('FIXF', '2026-12-06', 5),
+    ).rejects.toMatchObject({ code: 'NO_INTRADAY' });
+  });
 });

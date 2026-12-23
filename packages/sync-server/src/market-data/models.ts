@@ -7,6 +7,8 @@ import type {
   MarketHistoryRange,
   MarketInstrument,
   MarketInterval,
+  MarketIntradayBar,
+  MarketIntradayRange,
   MarketQuote,
 } from '@actual-app/core/types/models';
 
@@ -18,6 +20,8 @@ export type {
   MarketHistoryRange,
   MarketInstrument,
   MarketInterval,
+  MarketIntradayBar,
+  MarketIntradayRange,
   MarketQuote,
 };
 
@@ -32,6 +36,11 @@ export const HISTORY_RANGES = [
   '5y',
   'max',
 ] as const satisfies readonly MarketHistoryRange[];
+
+export const INTRADAY_RANGES = [
+  '1d',
+  '5d',
+] as const satisfies readonly MarketIntradayRange[];
 
 export const INTERVALS = [
   'daily',
@@ -76,6 +85,17 @@ export type MarketDataProvider = QuoteProvider & {
     to: string,
     signal?: AbortSignal,
   ) => Promise<ProviderBar[]>;
+  /**
+   * Regular-session bars of `minutes` each, from New York's `from` day to
+   * now, oldest first. A plan without intraday data refuses with
+   * `PLAN_REFUSED`; a ticker with none (a mutual fund) gives none.
+   */
+  intradayBars: (
+    symbol: string,
+    from: string,
+    minutes: number,
+    signal?: AbortSignal,
+  ) => Promise<MarketIntradayBar[]>;
 };
 
 export const FAILURE_CODES = [
@@ -88,6 +108,10 @@ export const FAILURE_CODES = [
   /** The provider said too many requests. */
   'RATE_LIMITED',
   'NOT_FOUND',
+  /** The key works, but its plan does not include this data (intraday). */
+  'PLAN_REFUSED',
+  /** The ticker has no intraday prices: a mutual fund, or none traded. */
+  'NO_INTRADAY',
   /** Nothing stored, and no provider was to be asked. */
   'NOT_STORED',
   'UNAVAILABLE',

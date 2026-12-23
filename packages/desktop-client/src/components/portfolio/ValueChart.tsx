@@ -43,6 +43,19 @@ export type ChartFormat = (
   options?: { whole?: boolean },
 ) => string;
 
+/**
+ * An axis other than days, such as trading sessions put end to end: where
+ * each point sits, the ticks and their labels, lines drawn across (where a
+ * session ends), and how the tooltip names a point.
+ */
+export type ChartAxis = {
+  positions: readonly number[];
+  domain: [number, number];
+  ticks: ReadonlyArray<{ at: number; label: string }>;
+  dividers?: readonly number[];
+  pointLabel: (point: ValuePoint) => string;
+};
+
 type ValueChartProps = {
   points: readonly ValuePoint[];
   format: ChartFormat;
@@ -69,6 +82,8 @@ type ValueChartProps = {
    * named in the tooltip. A day with no point is not marked.
    */
   marks?: readonly ChartMark[];
+  /** Without it, the axis is days, with a tick on whole days. */
+  axis?: ChartAxis;
 };
 
 /** A small triangle for a buy (up) or a sale (down), at the point. */
@@ -125,6 +140,7 @@ export function ValueChart({
   isPrivateFigure = true,
   level = null,
   marks = [],
+  axis,
 }: ValueChartProps) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
@@ -145,9 +161,11 @@ export function ValueChart({
     );
   }
 
-  const data = points.map(point => ({
+  const data = points.map((point, index) => ({
     date: point.date,
-    time: monthUtils.parseDate(point.date).getTime(),
+    time: axis
+      ? (axis.positions[index] ?? index)
+      : monthUtils.parseDate(point.date).getTime(),
     // For drawing only; every figure shown comes from the exact amounts.
     value: point.value === null ? null : Number(point.value),
     putIn: point.putIn === null ? null : Number(point.putIn),
@@ -159,7 +177,10 @@ export function ValueChart({
     monthUtils.differenceInCalendarDays(last.date, first.date) > 400
       ? "MMM ''yy"
       : 'MMM d';
-  const ticks = dayTicks(first.date, last.date, isNarrowWidth ? 3 : 7);
+  const ticks = axis
+    ? axis.ticks.map(({ at }) => at)
+    : dayTicks(first.date, last.date, isNarrowWidth ? 3 : 7);
+  const tickLabels = new Map(axis?.ticks.map(({ at, label }) => [at, label]));
   // A known day with no known day beside it has no line to be on.
   const isAlone = (index: number) =>
     data[index]?.value !== null &&
@@ -195,13 +216,22 @@ export function ValueChart({
             accessibilityLayer
           >
             <CartesianGrid vertical={false} />
+            {axis?.dividers?.map(at => (
+              <ReferenceLine
+                key={`divider-${at}`}
+                x={at}
+                stroke={theme.tableBorder}
+              />
+            ))}
             <XAxis
               dataKey="time"
               type="number"
-              domain={['dataMin', 'dataMax']}
+              domain={axis ? axis.domain : ['dataMin', 'dataMax']}
               ticks={ticks}
               tickFormatter={(time: number) =>
-                monthUtils.format(new Date(time), tickFormat, locale)
+                axis
+                  ? (tickLabels.get(time) ?? '')
+                  : monthUtils.format(new Date(time), tickFormat, locale)
               }
               interval="preserveStartEnd"
               tick={{ fill: theme.pageTextSubdued }}
@@ -244,7 +274,9 @@ export function ValueChart({
                     }}
                   >
                     <span style={{ color: theme.pageTextSubdued }}>
-                      {monthUtils.format(point.date, 'MMM d, yyyy', locale)}
+                      {axis
+                        ? axis.pointLabel(point)
+                        : monthUtils.format(point.date, 'MMM d, yyyy', locale)}
                     </span>
                     {[
                       { name: valueLabel ?? t('Value'), amount: point.value },

@@ -45,11 +45,13 @@ describe('market-data handlers', () => {
       refresh: false,
     } as const;
     await app.handlers['market-data-history'](query);
+    await app.handlers['market-data-intraday']({ symbol: 'FIXT', range: '5d' });
     expect(post.mock.calls).toEqual([
       [url('/search'), { query: 'index fund' }, headers],
       [url('/quote'), { symbols: ['FIXT'] }, headers],
       [url('/history'), { symbol: 'FIXT', range: '1y' }, headers],
       [url('/history'), query, headers],
+      [url('/intraday'), { symbol: 'FIXT', range: '5d' }, headers],
     ]);
   });
 
