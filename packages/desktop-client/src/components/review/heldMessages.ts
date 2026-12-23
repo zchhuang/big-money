@@ -216,7 +216,7 @@ function describeValuation(t: TFunction, row: HeldRow): HeldSentence {
           'Bank sync cannot tell which copy of this market value change is its own: there is more than one, or the one it wrote has not reached this budget yet.',
         ),
         ends: t(
-          'If you see two, delete the one you do not want. Otherwise it clears once this budget syncs.',
+          "See each month on the account's page: if one is there twice, delete the one you do not want. Otherwise it clears once this budget syncs.",
         ),
       };
     case 'account-unavailable':

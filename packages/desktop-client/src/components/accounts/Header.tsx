@@ -57,11 +57,13 @@ import { FiguresLine } from './FiguresLine';
 import { FilterBar } from './filters/FilterBar';
 import type { PageFilters } from './filters/FilterBar';
 import { ListedFilters } from './filters/ListedFilters';
+import { asksForValuations, valuationsCondition } from './filters/valuations';
 import { PageMenu } from './PageMenu';
 import { ReconcileMenu, ReconcilingMessage } from './Reconcile';
 import { SortMenu } from './SortMenu';
 import type { Sort } from './SortMenu';
 import { changeOf } from './transactionFigures';
+import { ValueChanges } from './ValueChanges';
 
 type AccountHeaderProps = {
   tableRef: TableRef;
@@ -203,6 +205,8 @@ export function AccountHeader({
     canSync = accounts.some(isSyncable);
   }
 
+  const listedAccountIds = account ? [account.id] : typeAccountIds;
+
   function onToggleSplits() {
     if (tableRef.current) {
       splitsExpanded.dispatch({
@@ -310,6 +314,17 @@ export function AccountHeader({
             accountId={account.id}
             onAdjust={onCreateReconciliationTransaction}
             style={{ marginTop: 10, maxWidth: 720 }}
+          />
+        )}
+        {listedAccountIds && reconcileAmount == null && (
+          <ValueChanges
+            accountIds={listedAccountIds}
+            onShowMonths={
+              asksForValuations(filterConditions)
+                ? undefined
+                : () => onApplyFilter(valuationsCondition(t))
+            }
+            style={{ marginTop: 10, maxWidth: 860 }}
           />
         )}
         <SpaceBetween gap={10} style={{ marginTop: 12 }}>

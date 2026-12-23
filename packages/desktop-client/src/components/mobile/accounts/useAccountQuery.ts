@@ -7,6 +7,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { checkFilter } from '#components/accounts/filters/checks';
 import { conditionsFilter } from '#components/accounts/filters/conditionsFilter';
 import type { PageFilters } from '#components/accounts/filters/FilterBar';
+import { withoutValuations } from '#components/accounts/filters/valuations';
 import { useDateFormat } from '#hooks/useDateFormat';
 import * as queries from '#queries';
 
@@ -47,9 +48,10 @@ export function useAccountQuery({
   });
 
   const all = queries.transactions(accountId);
-  const base = hidesReconciled
+  const loadable = hidesReconciled
     ? all.filter({ reconciled: { $eq: false } })
     : all;
+  const base = withoutValuations(loadable, filterConditions);
 
   function narrow(query: Query) {
     return searched === ''
@@ -70,6 +72,11 @@ export function useAccountQuery({
   return {
     /** Null until the filters are understood. */
     query: unchecked && narrowByCheck(unchecked),
+    /**
+     * With the market value changes that the page does not list, which running
+     * balances need. For a page that is not narrowed.
+     */
+    balancesQuery: loadable,
     uncheckedQuery: unchecked,
     isNarrowed:
       filterConditions.length > 0 || check !== null || searched !== '',

@@ -21,7 +21,13 @@ import { FiguresLine } from '#components/accounts/FiguresLine';
 import { FilterBar } from '#components/accounts/filters/FilterBar';
 import { ListedFilters } from '#components/accounts/filters/ListedFilters';
 import { NoMatches } from '#components/accounts/filters/NoMatches';
+import {
+  asksForValuations,
+  listedRows,
+  valuationsCondition,
+} from '#components/accounts/filters/valuations';
 import { importFile } from '#components/accounts/importFile';
+import { ValueChanges } from '#components/accounts/ValueChanges';
 import { MobileBackButton } from '#components/mobile/MobileBackButton';
 import { MOBILE_NAV_HEIGHT } from '#components/mobile/MobileNavTabs';
 import { PullToRefresh } from '#components/mobile/PullToRefresh';
@@ -109,7 +115,7 @@ export function AccountTransactions({
     keepForBack,
   } = useAccountFilters(savedFilters);
   const moneyOwed = useMoneyOwed();
-  const { query, uncheckedQuery, isNarrowed, getQueryWithout } =
+  const { query, balancesQuery, uncheckedQuery, isNarrowed, getQueryWithout } =
     useAccountQuery({
       accountId: typeAccountIds ?? view,
       filters,
@@ -134,7 +140,7 @@ export function AccountTransactions({
     fetchNextPage,
   } = useTransactions({
     // With filters, a split comes with all its parts, and which of them match.
-    query: query
+    query: (hasRunningBalances ? balancesQuery : query)
       ?.options({ splits: isNarrowed ? 'grouped' : 'all' })
       .select('*'),
     options: {
@@ -144,7 +150,7 @@ export function AccountTransactions({
       startingBalance: balance || 0,
     },
   });
-  const rows = phoneRows(loaded);
+  const rows = phoneRows(listedRows([...loaded], filters.filterConditions));
   // The rows first: the database answers one question at a time.
   const isLoading = isPending || isPlaceholderData;
   const figures = useTransactionFigures(isLoading ? null : query);
@@ -215,6 +221,8 @@ export function AccountTransactions({
     );
   }
 
+  const listedAccountIds = account ? [account.id] : typeAccountIds;
+
   let empty = (
     <View style={{ padding: spacing.xl, alignItems: 'center' }}>
       <Trans>No transactions</Trans>
@@ -282,6 +290,20 @@ export function AccountTransactions({
           accountId={account.id}
           onAdjust={onCreateReconciliationTransaction}
           style={{ margin: `${spacing.sm}px ${spacing.lg}px` }}
+        />
+      )}
+      {listedAccountIds && !isReconciling && (
+        <ValueChanges
+          accountIds={listedAccountIds}
+          onShowMonths={
+            asksForValuations(filters.filterConditions)
+              ? undefined
+              : () => onApplyFilter(valuationsCondition(t))
+          }
+          style={{
+            flexShrink: 0,
+            margin: `${spacing.sm}px ${spacing.lg}px`,
+          }}
         />
       )}
       <View style={{ flexShrink: 0 }}>
