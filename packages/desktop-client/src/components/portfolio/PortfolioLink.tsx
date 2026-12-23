@@ -20,6 +20,11 @@ export function holdingPath(holdingId: string) {
   return `/portfolio/holdings/${encodeURIComponent(holdingId)}`;
 }
 
+/** Any stock's, ETF's or fund's page, by its ticker, held or not. */
+export function securityPath(symbol: string) {
+  return `/portfolio/securities/${encodeURIComponent(symbol)}`;
+}
+
 /** A name that opens its own page, in the color of the text around it. */
 export function PortfolioLink({
   to,

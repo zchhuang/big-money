@@ -6,8 +6,11 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { WealthRange } from '@actual-app/core/shared/wealth/wealthModel';
 
-/** Wealth's ranges, and the portfolio's year to date and five years. */
-type ChartRange = WealthRange | 'YTD' | '5Y';
+/**
+ * Wealth's ranges, the portfolio's year to date and five years, and a
+ * price's day and five sessions.
+ */
+type ChartRange = WealthRange | 'YTD' | '5Y' | '1D' | '5D';
 
 type RangePickerProps<Range extends ChartRange> = {
   ranges: readonly Range[];
@@ -26,6 +29,8 @@ export function RangePicker<Range extends ChartRange>({
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
   const labels: Record<ChartRange, string> = {
+    '1D': t('1D'),
+    '5D': t('5D'),
     '1W': t('1W'),
     '1M': t('1M'),
     '3M': t('3M'),

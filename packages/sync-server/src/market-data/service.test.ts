@@ -378,7 +378,7 @@ describe('market-data quotes and search', () => {
     tiingo.setQuote({
       symbol: 'FIXA',
       price: usd('101'),
-      previousClose: usd('102.25'),
+      previousClose: usd('101.5'),
       asOf: '2026-12-17T17:00:00.000Z',
     });
     const service = setUp();
@@ -392,7 +392,7 @@ describe('market-data quotes and search', () => {
     tiingo.setQuote({
       symbol: 'FIXA',
       price: usd('101.75'),
-      previousClose: usd('102.25'),
+      previousClose: usd('101.5'),
       asOf: '2026-12-17T17:03:00.000Z',
     });
     expect((await service.quotes(['FIXA'])).quotes[0].price).toEqual(
@@ -409,5 +409,91 @@ describe('market-data quotes and search', () => {
     await expect(service.quotes(['FIXA'])).rejects.toMatchObject({
       code: 'NO_KEY',
     });
+  });
+});
+
+describe('market-data intraday', () => {
+  // Wednesday 2026-12-16, 9:30 New York time is 14:30 UTC.
+  const bars = ['100.5', '101', '100.75'].map((close, index) => ({
+    time: new Date(
+      Date.parse('2026-12-16T14:30:00Z') + index * 5 * 60_000,
+    ).toISOString(),
+    open: null,
+    high: null,
+    low: null,
+    close: usd(close),
+  }));
+
+  it('asks once for five-minute bars, keeps them briefly, and measures from the stored close of the day before', async () => {
+    const service = setUp();
+    await service.history({ symbol: 'FIXA', range: 'max' });
+    tiingo.setIntraday('FIXA', bars);
+    time = THURSDAY_MIDDAY;
+    const day = await service.intraday({ symbol: 'FIXA', range: '1d' });
+    expect(day).toMatchObject({
+      range: '1d',
+      intervalMinutes: 5,
+      previousClose: usd('101.5'),
+      stale: false,
+      sessions: [{ day: '2026-12-16' }],
+    });
+    expect(day.bars.map(bar => bar.close)).toEqual(bars.map(bar => bar.close));
+    const week = await service.intraday({ symbol: 'FIXA', range: '5d' });
+    expect(week.intervalMinutes).toBe(30);
+    expect(tiingo.calls.filter(({ call }) => call === 'intraday')).toEqual([
+      {
+        call: 'intraday',
+        symbol: 'FIXA',
+        from: '2026-12-07',
+        minutes: 5,
+      },
+    ]);
+  });
+
+  it('remembers a plan that refused intraday bars, and does not ask again', async () => {
+    const service = setUp();
+    tiingo.failWith(new MarketDataFailure('PLAN_REFUSED', { status: 403 }));
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await expect(
+        service.intraday({ symbol: 'FIXA', range: '1d' }),
+      ).rejects.toMatchObject({ code: 'PLAN_REFUSED' });
+    }
+    expect(tiingo.calls.filter(({ call }) => call === 'intraday')).toHaveLength(
+      1,
+    );
+  });
+
+  it('sends the kept bars, marked stale, when the limit is reached', async () => {
+    const service = setUp({
+      limits: {
+        tiingo: {
+          buckets: [{ capacity: 1, perMs: 60 * 60_000 }],
+          symbolsPerMonth: null,
+        },
+      },
+    });
+    tiingo.setIntraday('FIXA', bars);
+    time = THURSDAY_MIDDAY;
+    await service.intraday({ symbol: 'FIXA', range: '1d' });
+    time += 10 * 60_000;
+    const again = await service.intraday({ symbol: 'FIXA', range: '1d' });
+    expect(again.stale).toBe(true);
+    expect(again.bars).toHaveLength(3);
+  });
+
+  it('asks nothing for a mutual fund, which has no intraday prices', async () => {
+    const service = setUp();
+    tiingo.addInstrument({
+      symbol: 'FIXF',
+      name: 'Fixture Index Fund',
+      assetType: 'mutual-fund',
+      exchange: null,
+      isActive: true,
+    });
+    await service.search('FIXF');
+    await expect(
+      service.intraday({ symbol: 'FIXF', range: '1d' }),
+    ).rejects.toMatchObject({ code: 'NO_INTRADAY' });
+    expect(tiingo.calls.some(({ call }) => call === 'intraday')).toBe(false);
   });
 });

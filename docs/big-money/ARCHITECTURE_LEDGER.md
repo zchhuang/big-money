@@ -2204,3 +2204,40 @@ Rejected:
   profile data.
 - Backfilling the portfolio page's value from every holding in this change:
   it needs a history request per holding on each visit; left for later.
+
+### L069 — Intraday prices are kept in memory only; any ticker has a page
+
+**Status:** implemented on `claude/stock-search-intraday` (2026-12-23, W5.8).
+Contract: [MARKET_DATA.md](MARKET_DATA.md#intraday), `MarketIntraday` in
+`loot-core/src/types/models/market-data.ts`.
+
+- **Decision (owner asked, 2026-12-23):** look up tickers that are not held,
+  and give the price charts shorter ranges. Stocks and ETFs get 1D and 5D
+  (five trading sessions, not a calendar week) from Tiingo's IEX feed;
+  mutual funds, priced once a day, get neither.
+- **A route of its own, `POST /market-data/intraday`,** not a range of
+  `/history`: intraday bars are not daily bars (a time, no adjusted close, no
+  missing-day calendar), and they are not stored, so the history's contract
+  (stored days, `missingDays`, `summary`) would not hold for them.
+- **Not stored.** One request at five minutes over the last ten calendar days
+  serves both ranges; the bars are kept in memory for the whole server (public
+  prices, as L065), five minutes while trading and an hour after the close, at
+  most 200 tickers. A restart forgets them. No migration.
+- **A plan refusal is its own failure.** A 403 on the intraday endpoint is
+  `PLAN_REFUSED`, classified in the Tiingo adapter, since the same key reads
+  daily prices. It is not retryable; the profile's key is not asked for
+  intraday bars again for six hours. A 401 stays `KEY_REFUSED`.
+- **Not open to read-only keys** (L051, L066): nothing is stored to read, so
+  every answer may spend the profile's allowance.
+- **A security's page reads only market data and the holdings read model.**
+  "You hold this" matches a holding by ticker and kind (L034) on the client;
+  the financial module still does not read market storage (L068).
+
+Rejected:
+
+- Storing intraday bars in a table: they age in minutes, the daily store is
+  the long-term record, and the free plan may not answer them at all.
+- Asking 5-minute and 30-minute bars separately: two requests where one
+  serves both, out of 50 an hour.
+- A 1W calendar range: a holiday week would draw four sessions under a name
+  that says a week.

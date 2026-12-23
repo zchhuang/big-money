@@ -171,6 +171,13 @@ describe('the market-data routes', () => {
           .send({ symbol: 'FIXA', range: '2w' }),
         'market-data-invalid',
       ],
+      [
+        await request(app)
+          .post('/intraday')
+          .set('x-actual-token', OWNER)
+          .send({ symbol: 'FIXA', range: '1w' }),
+        'market-data-invalid',
+      ],
     ] as const) {
       expect(res.status).toBe(400);
       expect(res.body.reason).toBe(reason);
@@ -189,6 +196,21 @@ describe('the market-data routes', () => {
     expect(res.status).toBe(429);
     expect(res.body.reason).toBe('market-data-rate-limited');
     expect(res.headers['retry-after']).toBe('90');
+    await change(OWNER, { tiingoKey: null });
+  });
+
+  it("say when the key's plan has no intraday prices", async () => {
+    await change(OWNER, { tiingoKey: KEY });
+    answer = () => json({ detail: 'fixture' }, 403);
+    const res = await request(app)
+      .post('/intraday')
+      .set('x-actual-token', OWNER)
+      .send({ symbol: 'FIXA', range: '1d' });
+    expect(res.status).toBe(502);
+    expect(res.body.reason).toBe('market-data-plan-refused');
+    expect(provider.seen.map(({ url }) => url.pathname)).toEqual([
+      '/iex/FIXA/prices',
+    ]);
     await change(OWNER, { tiingoKey: null });
   });
 
@@ -258,6 +280,10 @@ describe('the market-data routes', () => {
           .post('/market-data/quote')
           .set('x-actual-token', key)
           .send({ symbols: ['FIXA'] }),
+        await request(server)
+          .post('/market-data/intraday')
+          .set('x-actual-token', key)
+          .send({ symbol: 'FIXA', range: '1d' }),
       ]) {
         expect(res.status).toBe(403);
         expect(res.body.reason).toBe('read-only-key');
@@ -305,6 +331,55 @@ describe('the demo market data of development servers', () => {
     expect(history.summary.totalReturnPct).toBeGreaterThan(
       history.summary.priceReturnPct,
     );
+    expect(provider.seen).toEqual([]);
+  });
+
+  it('finds tickers the demo does not hold, and draws its last sessions', async () => {
+    const found = await request(demo)
+      .post('/search')
+      .set('x-actual-token', OWNER)
+      .send({ query: 'calder' });
+    expect(
+      found.body.data.instruments.map(
+        ({ symbol, assetType }: { symbol: string; assetType: string }) => [
+          symbol,
+          assetType,
+        ],
+      ),
+    ).toEqual([
+      ['CBAX', 'mutual-fund'],
+      ['CGRX', 'mutual-fund'],
+    ]);
+
+    const day = await request(demo)
+      .post('/intraday')
+      .set('x-actual-token', OWNER)
+      .send({ symbol: 'HTMX', range: '1d' });
+    expect(day.status).toBe(200);
+    expect(day.body.data.sessions).toEqual([
+      {
+        day: '2026-12-10',
+        opensAt: '2026-12-10T14:30:00.000Z',
+        closesAt: '2026-12-10T21:00:00.000Z',
+      },
+    ]);
+    expect(day.body.data.bars).toHaveLength(78);
+    // Its last bar is the day's close, measured from the close before.
+    expect(day.body.data.bars.at(-1).close).toEqual(usd('284.16'));
+    expect(day.body.data.previousClose).toEqual(usd('282.91'));
+    const week = await request(demo)
+      .post('/intraday')
+      .set('x-actual-token', OWNER)
+      .send({ symbol: 'HTMX', range: '5d' });
+    expect(week.body.data.sessions).toHaveLength(5);
+    expect(week.body.data.bars).toHaveLength(5 * 13);
+
+    const fund = await request(demo)
+      .post('/intraday')
+      .set('x-actual-token', OWNER)
+      .send({ symbol: 'CGRX', range: '1d' });
+    expect(fund.status).toBe(404);
+    expect(fund.body.reason).toBe('market-data-no-intraday');
     expect(provider.seen).toEqual([]);
   });
 });

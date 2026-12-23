@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { useResponsive } from '@actual-app/components/hooks/useResponsive';
-import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import * as monthUtils from '@actual-app/core/shared/months';
@@ -18,21 +17,25 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { RangePicker } from '#components/wealth/RangePicker';
 import { useLocale } from '#hooks/useLocale';
 
-import { toneOf } from './Amount';
+import { IntradayPrices } from './IntradayPrices';
 import { KeptClosesChart } from './KeptClosesChart';
+import { MarketGapNote } from './MarketGapNote';
 import {
+  isIntradayRange,
   isSameListing,
   priceLine,
+  priceRangesOf,
   rangeChange,
   tradeMarks,
   unitsAt,
 } from './marketPrices';
-import type { PriceMode } from './marketPrices';
+import type { PriceMode, PriceRange } from './marketPrices';
 import { OptionTabs } from './OptionTabs';
-import { formatPercent, formatPrice } from './portfolioFigures';
+import { formatPrice } from './portfolioFigures';
+import { PriceChange } from './PriceChange';
 import { marketQueries } from './queries';
 import { ValueChart } from './ValueChart';
-import { MARKET_RANGES, PORTFOLIO_RANGES } from './valueSplit';
+import { MARKET_RANGES } from './valueSplit';
 import type { PortfolioRange } from './valueSplit';
 
 /** Daily bars up to a year; weekly over five; monthly over its whole life. */
@@ -50,8 +53,11 @@ type PriceChartProps = {
   /** The closes the broker sent, drawn when market data has none. */
   closes: readonly PortfolioClose[];
   currencyCode: string;
-  /** Its ticker and kind, when market data can price it. */
-  listing: { symbol: string; assetType: MarketAssetType } | null;
+  /**
+   * Its ticker and kind, when market data can price it. A kind not known
+   * yet (a ticker opened by its address) draws whatever is stored for it.
+   */
+  listing: { symbol: string; assetType: MarketAssetType | null } | null;
   /** The average cost of the shares held, drawn as a level. */
   averageCost: PortfolioPrice | null;
   /** Its buys and sales, marked on the line. */
@@ -59,9 +65,11 @@ type PriceChartProps = {
 };
 
 /**
- * The holding's price from market data (W5.8) over a range: the close, or the
- * close with dividends put back, its change over the range, its buys and
- * sales, and the average cost. Without market data, the closes kept.
+ * The price from market data (W5.8) over a range: its latest session or
+ * five (stocks and ETFs, from IEX), or the close, or the close with
+ * dividends put back, over months and years; its change over the range,
+ * its buys and sales, and the average cost. Without market data, the closes
+ * kept.
  */
 export function PriceChart({
   closes,
@@ -73,22 +81,42 @@ export function PriceChart({
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
   const locale = useLocale();
-  const [range, setRange] = useState<PortfolioRange>('1Y');
+  const [picked, setRange] = useState<PriceRange>('1Y');
+  const ranges = priceRangesOf(listing?.assetType ?? null);
+  // A kind learnt later (a fund) can take a range away.
+  const range = ranges.includes(picked) ? picked : '1Y';
   const [mode, setMode] = useState<PriceMode>('price');
+  const dailyRange = isIntradayRange(range) ? null : range;
   const market = useQuery({
     ...marketQueries.history({
       symbol: listing?.symbol ?? '',
-      range: MARKET_RANGES[range],
-      interval: INTERVALS[range],
+      range: MARKET_RANGES[dailyRange ?? '1Y'],
+      interval: INTERVALS[dailyRange ?? '1Y'],
     }),
     enabled: listing !== null,
     placeholderData: keepPreviousData,
   });
 
+  const picker = (
+    <RangePicker ranges={ranges} range={range} onChange={setRange} isAllMax />
+  );
+  if (listing && isIntradayRange(range)) {
+    return (
+      <IntradayPrices
+        listing={listing}
+        range={range}
+        currencyCode={currencyCode}
+        averageCost={averageCost}
+        picker={picker}
+      />
+    );
+  }
+
   const history =
     listing &&
     market.data?.kind === 'ready' &&
-    isSameListing(market.data.history, listing.assetType)
+    (listing.assetType === null ||
+      isSameListing(market.data.history, listing.assetType))
       ? market.data.history
       : null;
   if (!history || history.bars.length < 2) {
@@ -114,19 +142,13 @@ export function PriceChart({
           </span>
         )}
         {listing && market.data?.kind === 'none' && (
-          <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
-            {market.data.reason === 'no-key'
-              ? t(
-                  'For its price over years, add a Tiingo key in Settings, Market data.',
-                )
-              : market.data.reason === 'not-found'
-                ? t('Market data has no prices for {{symbol}}.', {
-                    symbol: listing.symbol,
-                  })
-                : t(
-                    'Market data could not be reached. These are the closes kept.',
-                  )}
-          </span>
+          <MarketGapNote
+            reason={market.data.reason}
+            symbol={listing.symbol}
+            after={
+              closes.length > 0 ? t('These are the closes kept.') : undefined
+            }
+          />
         )}
       </View>
     );
@@ -145,9 +167,6 @@ export function PriceChart({
       { code: currencyCode, units: amount.toString(), scale },
       currencyCode,
     );
-  const change = rangeChange(history.summary, mode);
-  const changeUnits = change ? BigInt(change.amount.units) : null;
-  const sign = changeUnits === null ? '' : changeUnits < 0n ? '−' : '+';
   const shortDay = (date: string) =>
     monthUtils.format(date, 'MMM d, yyyy', locale);
   // Named by day only: the shares are private, the day is not a figure.
@@ -163,43 +182,13 @@ export function PriceChart({
   const first = points[0];
   const last = points[points.length - 1];
 
-  const picker = (
-    <RangePicker
-      ranges={PORTFOLIO_RANGES}
-      range={range}
-      onChange={setRange}
-      isAllMax
-    />
-  );
   return (
     <View style={{ gap: 6 }}>
-      <View role="group" aria-label={t('Change over the range')}>
-        <span
-          style={{
-            ...styles.tnum,
-            fontSize: 15,
-            fontWeight: 600,
-            color:
-              changeUnits === null
-                ? theme.pageTextSubdued
-                : toneOf(changeUnits),
-          }}
-        >
-          {change && changeUnits !== null
-            ? `${sign}${formatPrice(
-                {
-                  ...change.amount,
-                  units: (changeUnits < 0n
-                    ? -changeUnits
-                    : changeUnits
-                  ).toString(),
-                },
-                currencyCode,
-              )} ${formatPercent(change.percent, { digits: 2, signed: true })}`
-            : t('unknown')}
-        </span>
-        <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
-          {mode === 'price'
+      <PriceChange
+        change={rangeChange(history.summary, mode)}
+        currencyCode={currencyCode}
+        caption={
+          mode === 'price'
             ? t('Price change, {{from}} to {{to}}', {
                 from: shortDay(first.date),
                 to: shortDay(last.date),
@@ -207,9 +196,9 @@ export function PriceChart({
             : t('With dividends put back, {{from}} to {{to}}', {
                 from: shortDay(first.date),
                 to: shortDay(last.date),
-              })}
-        </span>
-      </View>
+              })
+        }
+      />
       <View
         style={{
           flexDirection: 'row',
@@ -255,6 +244,8 @@ export function PriceChart({
             })}
         {marks.length > 0 &&
           ` ${t('Triangles mark your buys (up) and sales (down).')}`}
+        {listing?.assetType === 'mutual-fund' &&
+          ` ${t('A mutual fund is priced once a day, after the close, so it has no 1D or 5D.')}`}
       </span>
     </View>
   );

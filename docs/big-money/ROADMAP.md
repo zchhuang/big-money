@@ -935,7 +935,13 @@ two, L three or more.
   page draws its price from market data, over 1M to Max, price or total
   return, with its trades and average cost, and its value back as far as its
   trades are read (`claude/cost-and-live-charts`). The portfolio page's value
-  is still only the days read.** _Depends on:_ W6.1 for keys per
+  is still only the days read.** **Status (2026-12-23): look up any ticker from
+  the portfolio page or app search, held or not, and open its own page (price,
+  day change, chart, a year's figures, "You hold this"); price charts of stocks
+  and ETFs have 1D and 5D from Tiingo's IEX feed, kept in memory, with a clear
+  note when the key's plan has no intraday prices
+  (`claude/stock-search-intraday`, L069). Whether the free plan answers
+  intraday is not verified; watchlists come next.** _Depends on:_ W6.1 for keys per
   profile; W8.1 jobs.
 
 **Done when:** a supplied brokerage snapshot reconciles to the application;

@@ -1,10 +1,11 @@
-// Tiingo (https://www.tiingo.com/documentation/): search, IEX quotes, and
-// end-of-day history for US stocks, ETFs and mutual funds. The key goes in
+// Tiingo (https://www.tiingo.com/documentation/): search, IEX quotes and
+// intraday bars, and end-of-day history for US stocks, ETFs and mutual funds. The key goes in
 // the Authorization header, never in a URL. Normalization only.
 import type {
   MarketAssetType,
   MarketDataProvider,
   MarketInstrument,
+  MarketIntradayBar,
   ProviderBar,
   ProviderInstrument,
   ProviderQuote,
@@ -160,6 +161,58 @@ export function createTiingoProvider({
         ];
       });
       return bars.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+    },
+
+    async intradayBars(symbol, from, minutes, signal) {
+      let body: unknown;
+      try {
+        body = await getJson(
+          fetch,
+          url(`/iex/${encodeURIComponent(symbol)}/prices`, {
+            startDate: from,
+            resampleFreq: `${minutes}min`,
+            afterHours: 'false',
+          }),
+          headers,
+          signal,
+        );
+      } catch (error) {
+        // The same key reads daily prices, so a 403 here is the plan's: the
+        // free plan may not include IEX's historical intraday bars.
+        if (
+          error instanceof MarketDataFailure &&
+          error.code === 'KEY_REFUSED' &&
+          error.status === 403
+        ) {
+          throw new MarketDataFailure('PLAN_REFUSED', { status: 403 });
+        }
+        throw error;
+      }
+      if (!Array.isArray(body)) {
+        // A ticker IEX does not trade can come back as 200 with a `detail`.
+        if (isObject(body)) throw new MarketDataFailure('NO_INTRADAY');
+        throw new MarketDataFailure('MALFORMED');
+      }
+      const bars = body.flatMap((row): MarketIntradayBar[] => {
+        if (!isObject(row) || typeof row.date !== 'string') return [];
+        // Only a time with its zone: a bare clock would be read as ours.
+        if (!/(Z|[+-]\d{2}:?\d{2})$/.test(row.date)) return [];
+        const at = Date.parse(row.date);
+        const close = readPrice(row.close);
+        if (!Number.isFinite(at) || !close) return [];
+        return [
+          {
+            time: new Date(at).toISOString(),
+            open: readPrice(row.open),
+            high: readPrice(row.high),
+            low: readPrice(row.low),
+            close,
+          },
+        ];
+      });
+      return bars.sort((a, b) =>
+        a.time < b.time ? -1 : a.time > b.time ? 1 : 0,
+      );
     },
   };
 }

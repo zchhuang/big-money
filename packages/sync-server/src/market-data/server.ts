@@ -35,6 +35,7 @@ function demoProvider(): MarketDataProvider {
     quote: async (...args) => (await demo()).quote(...args),
     describe: async (...args) => (await demo()).describe(...args),
     dailyBars: async (...args) => (await demo()).dailyBars(...args),
+    intradayBars: async (...args) => (await demo()).intradayBars(...args),
   };
 }
 

@@ -871,6 +871,20 @@ with its full detail, under a short summary. `components/portfolio/`.
   its buys, sells and dividends with their account. With under ten days read, the
   line has dots and a note says since when. On a phone a holding's whole line in
   the list opens its page.
+- **Look up:** a field under the page title ("Look up any stock, ETF or fund
+  by ticker or name"), at most 480px wide. Results list under it, one row
+  each: the ticker in 600, the name, then kind and exchange in Chalk Dim; a
+  held one carries "Held" on a 1px Line chip, never Bullion. App search's last
+  row opens it with the words filled in.
+- **A security:** any ticker, held or not, under the portfolio: its kind and
+  exchange in Chalk Dim, the price in 30px figures with the day change beside
+  it, "You hold this" with an underlined link to the holding (the holding's
+  page stays the main one), then the price chart and the year's figures as a
+  list of name and value.
+- **Price ranges:** a stock or ETF adds 1D and 5D before 1M. The sessions sit
+  end to end, a 1px Line where one ends; hours are the viewer's own, with the
+  New York session hours said under the chart. A fund has neither, and says
+  why.
 - **Names that open a page** are underlined, in the color of the text around them.
 - **Not known:** "unknown", dim; "not yet" for a price that is a day behind.
   Never 0.00. A sum that leaves something out carries `*` and a note under the

@@ -3,10 +3,14 @@ import type {
   MarketBar,
   MarketHistory,
   MarketHistorySummary,
+  MarketIntraday,
+  MarketIntradayRange,
   PortfolioActivity,
+  PortfolioHolding,
   PortfolioPrice,
 } from '@actual-app/core/types/models';
 
+import { PORTFOLIO_RANGES } from './valueSplit';
 import type { ChartMark, ValuePoint } from './valueSplit';
 
 // A holding's prices from public market data (W5.8): the line a chart draws,
@@ -134,4 +138,123 @@ export function tradeMarks(
     const at = points.find(({ date }) => date >= record.date);
     return at ? [{ date: at.date, kind, label: label(record) }] : [];
   });
+}
+
+/**
+ * A price chart's ranges: a day and five sessions from the IEX feed, then
+ * the daily ranges. 5D counts trading sessions, not calendar days.
+ */
+export const PRICE_RANGES = ['1D', '5D', ...PORTFOLIO_RANGES] as const;
+export type PriceRange = (typeof PRICE_RANGES)[number];
+
+export const INTRADAY_RANGES = {
+  '1D': '1d',
+  '5D': '5d',
+} as const satisfies Partial<Record<PriceRange, MarketIntradayRange>>;
+export type IntradayRange = keyof typeof INTRADAY_RANGES;
+
+export function isIntradayRange(range: PriceRange): range is IntradayRange {
+  return Object.hasOwn(INTRADAY_RANGES, range);
+}
+
+/** A mutual fund is priced once a day, so it has no 1D or 5D. */
+export function priceRangesOf(
+  assetType: MarketAssetType | null,
+): readonly PriceRange[] {
+  return assetType === 'mutual-fund' ? PORTFOLIO_RANGES : PRICE_RANGES;
+}
+
+/**
+ * The intraday bars as a line, with where each sits along an axis that puts
+ * the sessions end to end and leaves out the hours between: one slot per
+ * bar, `slots` to a session, so a session still trading leaves room for the
+ * rest of it. Only prices in `code` are drawn.
+ */
+export function intradayLine(
+  intraday: MarketIntraday,
+  code: string,
+  minScale = 0,
+): {
+  points: ValuePoint[];
+  scale: number;
+  /** Where each point sits, in slots from the first session's opening. */
+  positions: number[];
+  /** Slots in one session. */
+  slots: number;
+} {
+  const size = intraday.intervalMinutes * 60_000;
+  const first = intraday.sessions[0];
+  const slots = first
+    ? Math.round(
+        (Date.parse(first.closesAt) - Date.parse(first.opensAt)) / size,
+      )
+    : 0;
+  const sessionIndex = new Map(
+    intraday.sessions.map((session, index) => [session.day, index] as const),
+  );
+  const kept = intraday.bars.flatMap(bar => {
+    if (bar.close.code !== code) return [];
+    const session = intraday.sessions.find(
+      ({ opensAt, closesAt }) => bar.time >= opensAt && bar.time < closesAt,
+    );
+    if (!session) return [];
+    const slot = Math.floor(
+      (Date.parse(bar.time) - Date.parse(session.opensAt)) / size,
+    );
+    return [{ bar, at: (sessionIndex.get(session.day) ?? 0) * slots + slot }];
+  });
+  const scale = Math.max(minScale, ...kept.map(({ bar }) => bar.close.scale));
+  return {
+    points: kept.map(({ bar }) => ({
+      date: bar.time,
+      value: unitsAt(bar.close, scale),
+      putIn: null,
+    })),
+    scale,
+    positions: kept.map(({ at }) => at),
+    slots,
+  };
+}
+
+/**
+ * How far the last price is from an earlier one (the close before a range,
+ * or before today), and by what
+ * percent (two places). Null without the earlier one, or in another currency.
+ */
+export function changeFrom(
+  previousClose: PortfolioPrice | null,
+  last: PortfolioPrice | undefined,
+): { amount: PortfolioPrice; percent: number } | null {
+  if (!previousClose || !last || previousClose.code !== last.code) return null;
+  const scale = Math.max(previousClose.scale, last.scale);
+  const before = unitsAt(previousClose, scale);
+  if (before === 0n) return null;
+  const amount = unitsAt(last, scale) - before;
+  // In hundredths of a percent, half away from zero.
+  const basisPoints = (amount * 20_000n) / before;
+  const rounded = (basisPoints + (basisPoints < 0n ? -1n : 1n)) / 2n;
+  return {
+    amount: { code: last.code, scale, units: amount.toString() },
+    percent: Number(rounded) / 100,
+  };
+}
+
+/**
+ * The user's holding of a listing, by ticker and kind (L034), or null. A
+ * kind not known yet counts, as for the charts.
+ */
+export function holdingOf(
+  positions: ReadonlyArray<
+    Pick<PortfolioHolding, 'holdingId' | 'ticker' | 'type'>
+  >,
+  symbol: string,
+  assetType: MarketAssetType | null,
+): string | null {
+  const found = positions.find(
+    position =>
+      position.ticker?.toUpperCase() === symbol &&
+      marketAssetTypeOf(position.type) !== null &&
+      (assetType === null || marketAssetTypeOf(position.type) === assetType),
+  );
+  return found?.holdingId ?? null;
 }
