@@ -119,6 +119,7 @@ import {
 } from './filters/conditionsFilter';
 import type { ConditionEntity } from './filters/conditionsFilter';
 import { NoMatches } from './filters/NoMatches';
+import { listedRows, withoutValuations } from './filters/valuations';
 import { AccountHeader } from './Header';
 import { importFile } from './importFile';
 import { useAccountsWealth } from './list/accountsWealth';
@@ -131,6 +132,7 @@ type AllTransactionsProps = {
   balances: Record<TransactionEntity['id'], IntegerAmount> | null;
   showBalances?: boolean | undefined;
   filtered?: boolean | undefined;
+  filterConditions: readonly ConditionEntity[];
   children: (
     transactions: TransactionEntity[],
     balances: Record<TransactionEntity['id'], IntegerAmount> | null,
@@ -143,6 +145,7 @@ function AllTransactions({
   balances,
   showBalances,
   filtered,
+  filterConditions,
   children,
 }: AllTransactionsProps) {
   const accountId = account?.id;
@@ -206,9 +209,9 @@ function AllTransactions({
   }, [filtered, prependBalances, balances]);
 
   if (!previewTransactions?.length || filtered) {
-    return children(transactions, balances);
+    return children(listedRows(transactions, filterConditions), balances);
   }
-  return children(allTransactions, allBalances);
+  return children(listedRows(allTransactions, filterConditions), allBalances);
 }
 
 function getField(field?: string) {
@@ -520,7 +523,12 @@ class AccountInternal extends PureComponent<
       return [];
     }
 
-    const { data } = await aqlQuery(this.paged.query.select('id'));
+    // It can hold market value changes that the page does not list.
+    const { data } = await aqlQuery(
+      withoutValuations(this.paged.query, this.state.filterConditions).select(
+        'id',
+      ),
+    );
     // Remember, this is the `grouped` split type so we need to deal
     // with the `subtransactions` property
     return data.reduce((arr: string[], t: TransactionEntity) => {
@@ -607,10 +615,12 @@ class AccountInternal extends PureComponent<
     this.updateQuery(this.narrow(this.currentQuery), this.isFiltered());
   };
 
-  withoutHidden = (query: Query) =>
-    this.state.showReconciled
-      ? query
-      : query.filter({ reconciled: { $eq: false } });
+  withoutHidden = (query: Query) => {
+    const listed = withoutValuations(query, this.state.filterConditions);
+    return this.state.showReconciled
+      ? listed
+      : listed.filter({ reconciled: { $eq: false } });
+  };
 
   updateQuery(query: Query, isFiltered: boolean = false) {
     if (this.paged) {
@@ -621,13 +631,9 @@ class AccountInternal extends PureComponent<
       shownQuery: this.withoutHidden(query),
     });
 
-    // Filter out reconciled transactions if they are hidden
-    // and we're not showing balances.
-    if (
-      !this.state.showReconciled &&
-      (!this.state.showBalances || !this.canCalculateBalance())
-    ) {
-      query = query.filter({ reconciled: { $eq: false } });
+    // Leave out what the page hides, unless running balances need it.
+    if (!this.state.showBalances || !this.canCalculateBalance()) {
+      query = this.withoutHidden(query);
     }
 
     this.paged = pagedQuery(query.select('*'), {
@@ -1873,6 +1879,7 @@ class AccountInternal extends PureComponent<
         balances={balances}
         showBalances={showBalances}
         filtered={transactionsFiltered}
+        filterConditions={this.state.filterConditions}
       >
         {(allTransactions, allBalances) => (
           <SelectedProviderWithItems
@@ -1957,7 +1964,10 @@ class AccountInternal extends PureComponent<
                       // @ts-expect-error - fix me
                       tableRef={this.table}
                       account={account}
-                      transactions={transactions}
+                      transactions={listedRows(
+                        transactions,
+                        this.state.filterConditions,
+                      )}
                       allTransactions={allTransactions}
                       loadMoreTransactions={() =>
                         this.paged && this.paged.fetchNext()

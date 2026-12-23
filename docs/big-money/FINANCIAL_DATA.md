@@ -1113,6 +1113,12 @@ device's row that has not arrived (`missing-row`) or two copies
 until the row is here once. A month never waits for the account's own
 history. Written straight to the budget, cleared, no category, no rules.
 
+**The rows are not listed as transactions** (2026-12-23). They stay in the
+budget, so balances and net worth count them, but account pages, search and
+Wealth's lists of changes leave them out (`shared/valuations.ts`). The account
+page shows them as months in a strip, whose "See each month" lists the rows.
+One the user split is listed. Export, queries and reports still include them.
+
 **Reconciling locks a month for good.** Reconciling the account mid-month
 reconciles that month's row too, and bank sync never changes it again, so
 later reads in the month stay out of it. The balance check says how far the

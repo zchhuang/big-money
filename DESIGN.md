@@ -527,6 +527,13 @@ Layout B, decided by the owner on 2026-12-15 (W9.1).
   has its own figure, shown only when there is one, so the line adds up to the
   change in balance. Out is Outflow and in is Inflow; the others are Chalk. A split is one transaction and counts
   by its parts.
+- **Market value:** the owner asked on 2026-12-23 that a move in the market not
+  be listed as a transaction; the strip is our proposal. No list of transactions, search, count or Wealth's lists of
+  changes has one. An investment account's page and the Investments view have a
+  strip above the filters instead: the last three months' changes and the whole
+  change, in Inflow or Outflow, then "Open in Portfolio". "See each month" lists
+  the rows behind it as a filter, to correct or delete one. Balances, running
+  balances and net worth count them as before.
 - **Table:** 44px rows on the panel under a heading for each day, which stands
   on the page color: "Today, Tue Dec 15" and what the day moved, out in Outflow
   and in in Inflow, over the amounts. The day's figures cover everything the filters match and
