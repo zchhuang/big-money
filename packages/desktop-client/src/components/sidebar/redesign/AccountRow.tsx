@@ -129,6 +129,7 @@ export function AccountRow({
         }
       }}
       className={css({
+        position: 'relative',
         outline: 'none',
         borderRadius: radius.sm,
         cursor: 'pointer',

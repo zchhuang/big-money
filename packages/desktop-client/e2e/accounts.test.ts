@@ -2,6 +2,7 @@ import { join } from 'path';
 
 import type { Locator, Page } from '@playwright/test';
 
+import { dragAbove } from './drag';
 import { expect, test } from './fixtures';
 import { AccountPage } from './page-models/account-page';
 import { ConfigurationPage } from './page-models/configuration-page';
@@ -58,6 +59,29 @@ test.describe('Accounts', () => {
 
   test.afterEach(async () => {
     await page?.close();
+  });
+
+  test('keeps the order account types are dragged into', async () => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page
+      .getByRole('navigation', { name: 'Main navigation' })
+      .getByRole('link', { name: 'Accounts' })
+      .click();
+    const list = page.getByTestId('account-list');
+    const headings = list.getByRole('link', {
+      name: /^(Cash|Investments|Property|Loans)/,
+    });
+    await expect(headings.first()).toContainText('Cash');
+    await dragAbove(
+      page,
+      list.getByRole('button', { name: /^Move Loans/ }),
+      headings.first(),
+    );
+    await expect(headings.first()).toContainText('Loans');
+    await expect(headings.nth(1)).toContainText('Cash');
+
+    await page.reload();
+    await expect(headings.first()).toContainText('Loans');
   });
 
   test('creates a new account and views the initial balance transaction', async () => {

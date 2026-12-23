@@ -7,6 +7,8 @@ import { useQuery } from '@tanstack/react-query';
 
 import { describeError } from '#components/banksync/connectionStatus';
 import { ViewTabs } from '#components/common/ViewTabs';
+import { applyOrder } from '#components/reorder/savedOrder';
+import { useSavedOrder } from '#components/reorder/useSavedOrder';
 import { WealthAlert } from '#components/wealth/WealthAlert';
 
 import { AccountContent } from './AccountContent';
@@ -27,6 +29,7 @@ export function AccountPage() {
   // For the other accounts' tabs and this one's share. The page stands
   // without it.
   const { data: rest } = useQuery(portfolioQueries.holdings());
+  const [accountOrder] = useSavedOrder('portfolio-account-order');
   const portfolio = rest?.kind === 'ready' ? rest.portfolio : null;
 
   let body: ReactNode;
@@ -77,7 +80,11 @@ export function AccountPage() {
         {portfolio && portfolio.accounts.length > 1 && (
           <ViewTabs
             label={t('Investment accounts')}
-            tabs={[...portfolio.accounts].sort(bySize).map(entry => ({
+            tabs={applyOrder(
+              [...portfolio.accounts].sort(bySize),
+              entry => entry.accountId,
+              accountOrder,
+            ).map(entry => ({
               to: accountPath(entry.accountId),
               label: entry.name,
             }))}

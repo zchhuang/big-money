@@ -6,7 +6,16 @@ import { spacing } from '@actual-app/components/tokens';
 import { View } from '@actual-app/components/view';
 import type { WealthClass } from '@actual-app/core/shared/wealth/wealthModel';
 import type { AccountEntity } from '@actual-app/core/types/models';
+import { css } from '@emotion/css';
 
+import { DropLine } from '#components/reorder/DropLine';
+import { Grip } from '#components/reorder/Grip';
+import {
+  REORDER_ROOT,
+  reorderItem,
+  useReorder,
+} from '#components/reorder/useReorder';
+import { useSavedOrder } from '#components/reorder/useSavedOrder';
 import { AccountTree } from '#components/sidebar/redesign/AccountTree';
 import { ClosedSection } from '#components/sidebar/redesign/ClosedSection';
 import type { GroupBucket } from '#components/sidebar/redesign/useSidebarAccountTree';
@@ -30,6 +39,12 @@ import { ToReview } from './ToReview';
 
 const LIST_WIDTH = 300;
 
+// Only the heading shows the type's grip, not its accounts' rows.
+const headingClass = css({
+  position: 'relative',
+  '&:hover > button': { opacity: 1 },
+});
+
 const groupKey = (bucket: GroupBucket, entry: WealthClass) =>
   `group-${bucket.group?.id}-${entry}`;
 
@@ -45,8 +60,15 @@ export function AccountList({ wealth }: { wealth: WealthState }) {
   const now = useNow();
   const toReview = useReviewSummary()?.countByAccount;
 
+  const [typeOrder, setTypeOrder] = useSavedOrder('accounts-type-order');
   const known = wealth.kind === 'ready' ? wealth.accounts : [];
-  const { types, closed } = listAccountTypes(accounts, groups, known);
+  const { types, closed } = listAccountTypes(
+    accounts,
+    groups,
+    known,
+    typeOrder,
+  );
+  const reorder = useReorder([types.map(entry => entry.class)], setTypeOrder);
   const byId = new Map(known.map(account => [account.id, account]));
 
   function isOpen(key: string) {
@@ -134,7 +156,7 @@ export function AccountList({ wealth }: { wealth: WealthState }) {
           padding: `0 ${spacing.xs}px ${spacing.md}px`,
         }}
       >
-        <View style={{ flexShrink: 0 }}>
+        <View {...REORDER_ROOT} style={{ flexShrink: 0 }}>
           <AccountListLink
             to="/accounts"
             label={t('All accounts')}
@@ -178,18 +200,27 @@ export function AccountList({ wealth }: { wealth: WealthState }) {
             return (
               <View
                 key={entry.class}
+                {...reorderItem(entry.class)}
                 style={{
+                  opacity: reorder.draggedId === entry.class ? 0.5 : undefined,
                   marginTop: spacing.sm,
                   paddingTop: spacing.sm,
                   borderTop: `1px solid ${theme.sidebarBorder}`,
                 }}
               >
-                <AccountListLink
-                  to={`/accounts/${entry.class}`}
-                  label={label}
-                  figure={<TotalFigure total={entry.total} />}
-                  isHeading
-                />
+                <View className={headingClass}>
+                  <AccountListLink
+                    to={`/accounts/${entry.class}`}
+                    label={label}
+                    figure={<TotalFigure total={entry.total} />}
+                    isHeading
+                  />
+                  <Grip
+                    grip={reorder.gripFor(entry.class)}
+                    name={label}
+                    style={{ position: 'absolute', left: 0, top: 0, bottom: 0 }}
+                  />
+                </View>
                 <AccountTree
                   label={label}
                   side={entry.class}
@@ -224,6 +255,7 @@ export function AccountList({ wealth }: { wealth: WealthState }) {
           )}
         </View>
       </View>
+      <DropLine place={reorder.line} />
     </View>
   );
 }

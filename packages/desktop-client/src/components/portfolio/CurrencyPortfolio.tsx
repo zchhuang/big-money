@@ -5,6 +5,8 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 import type { PortfolioHoldings } from '@actual-app/core/types/models';
 
+import { applyOrder } from '#components/reorder/savedOrder';
+import { useSavedOrder } from '#components/reorder/useSavedOrder';
 import { useWideLayout } from '#hooks/useWideLayout';
 
 import { AccountsPanel } from './AccountsPanel';
@@ -40,7 +42,12 @@ export function CurrencyPortfolio({
   const isOurs = (entry: { currency: PortfolioCurrency }) =>
     entry.currency.code === code && entry.currency.scale === currency.scale;
 
-  const accounts = portfolio.accounts.filter(isOurs).sort(bySize);
+  const [accountOrder] = useSavedOrder('portfolio-account-order');
+  const accounts = applyOrder(
+    portfolio.accounts.filter(isOurs).sort(bySize),
+    entry => entry.accountId,
+    accountOrder,
+  );
   const ids = new Set(accounts.map(({ accountId }) => accountId));
   const positions = portfolio.positions.filter(({ accountId }) =>
     ids.has(accountId),

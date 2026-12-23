@@ -584,7 +584,8 @@ Layout B, decided by the owner on 2026-12-15 (W9.1).
 - **Second line:** the age of a connected account's reading or its problem in
   Outflow, "by hand" for one kept by hand.
 - **Account groups** are subheadings within a type, after the accounts in none.
-  An account moves by dragging, within its type. A type can hold accounts on
+  An account moves by dragging, within its type, and a type by dragging its
+  heading. The phone shows the types in the same order. A type can hold accounts on
   and off the budget; each side keeps an order of its own.
 - **Closed accounts** fold away at the end. One that still holds money is
   listed in its type, marked closed, because the total counts it.
@@ -840,6 +841,12 @@ with its full detail, under a short summary. `components/portfolio/`.
   above, and combined, by account or by type. The names stay in place while the
   figures scroll. On a phone, two lines a holding, and one choice of the second
   figure (Day, Gain, Cost, Share) for all of them.
+- **My order:** an account in the panel, a holding, and a type or account the
+  table is grouped by move by a grip of six dots in the margin left of the name,
+  shown under the pointer and with the keyboard on it (the arrow keys move a
+  row). A Bullion line shows where it would go. Moving a holding puts the table
+  in "My order", which stays the page's first sort; a heading still sorts for
+  the visit. On a phone the grips show while the list is sorted by "My order".
 - **An account:** the same summary (with its share of the portfolio), chart and
   table for one account. Tabs switch accounts. Beside the chart, "Does it add
   up?" sets what is held against the broker's own total, in

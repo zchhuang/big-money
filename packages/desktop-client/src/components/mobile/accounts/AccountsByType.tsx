@@ -14,6 +14,7 @@ import {
 } from '#components/accounts/list/accountListModel';
 import { useAccountsWealth } from '#components/accounts/list/accountsWealth';
 import { MOBILE_NAV_HEIGHT } from '#components/mobile/MobileNavTabs';
+import { useSavedOrder } from '#components/reorder/useSavedOrder';
 import { TotalFigure } from '#components/wealth/TotalFigure';
 import { useNow } from '#components/wealth/useNow';
 import { WealthAlert } from '#components/wealth/WealthAlert';
@@ -36,7 +37,9 @@ export function AccountsByType({ accounts }: { accounts: AccountEntity[] }) {
 
   const ready = wealth?.kind === 'ready' ? wealth : null;
   const known = ready?.accounts ?? [];
-  const { types, closed } = listAccountTypes(accounts, [], known);
+  // Dragged into on a computer.
+  const [typeOrder] = useSavedOrder('accounts-type-order');
+  const { types, closed } = listAccountTypes(accounts, [], known, typeOrder);
 
   function renderRows(label: string, members: AccountEntity[]) {
     return (
