@@ -47,6 +47,8 @@ const figureStyle = styles.tnum;
 type BalanceSheetProps = {
   title: string;
   classes: ClassSummary[];
+  /** What the changes are over, over their column. */
+  changeLabel: string;
   sources: WealthSources;
   now: number;
 };
@@ -55,6 +57,7 @@ type BalanceSheetProps = {
 export function BalanceSheet({
   title,
   classes,
+  changeLabel,
   sources,
   now,
 }: BalanceSheetProps) {
@@ -75,7 +78,7 @@ export function BalanceSheet({
             {title}
           </th>
           <td style={{ fontSize: 12, color: theme.pageTextSubdued }}>
-            {t('this month')}
+            {changeLabel}
           </td>
           <td style={{ ...figureStyle, fontWeight: 600 }}>
             <TotalFigure total={total} />

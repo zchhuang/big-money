@@ -47,6 +47,7 @@ let recent: unknown[];
 let checks: Record<string, object>;
 
 beforeEach(() => {
+  localStorage.clear();
   starting = [
     { account: 'checking', date: '2016-10-01', amount: 100_000 },
     { account: 'loan', date: '2016-10-01', amount: -400_000 },
@@ -407,6 +408,63 @@ describe('WealthPage', () => {
     expect(
       links.map(link => [link.textContent, link.getAttribute('href')]),
     ).toEqual([['Investments', '/portfolio']]);
+  });
+
+  it('shows the change today, in seven days and this month', async () => {
+    totals.push({ account: 'checking', date: '2016-12-28', amount: -700 });
+    renderPage();
+    expect(await screen.findByTestId('change-day')).toHaveTextContent(
+      '+25.00today',
+    );
+    expect(screen.getByTestId('change-week')).toHaveTextContent(
+      '+18.00past 7 days',
+    );
+    expect(screen.getByTestId('change-month')).toHaveTextContent(
+      '+25.00this month',
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Week' }));
+    const assets = await row('Assets', /^Assets/);
+    expect(assets).toHaveTextContent('past 7 days');
+    expect(await row('Assets', /^Cash/)).toHaveTextContent('+18.00');
+    // The chart's own week takes its place, so it shows once.
+    await userEvent.click(screen.getByRole('button', { name: '1W' }));
+    expect(screen.queryByTestId('change-week')).not.toBeInTheDocument();
+    expect(screen.getByTestId('change-range')).toHaveTextContent('+18.00');
+  });
+
+  it('steps through what moved it by day and by week', async () => {
+    totals.push({ account: 'checking', date: '2016-12-28', amount: -700 });
+    renderPage({}, '/wealth/moved');
+    await userEvent.click(await screen.findByRole('button', { name: 'Day' }));
+    const change = screen.getByRole('group', { name: 'Change in net worth' });
+    expect(screen.getByTestId('days-shown')).toHaveTextContent('Sun, Jan 1');
+    expect(change).toHaveTextContent('+25.00');
+    await userEvent.click(screen.getByRole('button', { name: 'Previous day' }));
+    expect(change).toHaveTextContent('0.00');
+    expect(screen.getByTestId('address')).toHaveTextContent(
+      '?period=day&day=2016-12-31',
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Back to today' }),
+    );
+    expect(screen.getByTestId('address')).toBeEmptyDOMElement();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Week' }));
+    expect(screen.getByTestId('days-shown')).toHaveTextContent(
+      'Dec 26 – Jan 1',
+    );
+    expect(change).toHaveTextContent('+18.00');
+    expect(screen.getByRole('button', { name: 'Next week' })).toBeDisabled();
+  });
+
+  it('draws the last seven days one by one', async () => {
+    renderPage({}, '/wealth/made-of');
+    await userEvent.click(await screen.findByRole('button', { name: '1W' }));
+    const table = await screen.findByRole('table', { name: 'Balances by day' });
+    // A corner, then seven days.
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(7);
+    expect(within(table).getByText('Dec 26')).toBeVisible();
   });
 
   it('explains a month, and calls unknown what it cannot', async () => {

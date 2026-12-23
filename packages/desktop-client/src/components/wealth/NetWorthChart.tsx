@@ -29,6 +29,7 @@ import { useLocale } from '#hooks/useLocale';
 import { usePrivacyMode } from '#hooks/usePrivacyMode';
 import { useWideLayout } from '#hooks/useWideLayout';
 
+import { ChangeFigure } from './ChangeFigure';
 import { withMinus } from './wealthLabels';
 
 // Recharts hides the ring of the chart, which takes the arrow keys.
@@ -44,6 +45,7 @@ type ChartPoint = {
   /** The day as a time, so days keep their distance on the axis. */
   time: number;
   value: number;
+  change: number | null;
   whole: number | null;
   partial: number | null;
 };
@@ -51,17 +53,28 @@ type ChartPoint = {
 // The partial line runs on to the first whole point, so the step where the
 // last account was added belongs to it and not to the solid line.
 function toChartPoints(points: readonly WealthPoint[]): ChartPoint[] {
-  return points.map(({ date, value, isPartial }, index) => ({
+  return points.map(({ date, value, change, isPartial }, index) => ({
     date,
     time: monthUtils.parseDate(date).getTime(),
     value,
+    change,
     whole: isPartial ? null : value,
     partial: isPartial || points[index - 1]?.isPartial ? value : null,
   }));
 }
 
+// So few points are days one can tell apart: each has a dot and its own label.
+const FEW_POINTS = 8;
+
 /** Up to `count` evenly spaced times, first and last included. */
 function spacedTimes(points: readonly ChartPoint[], count: number) {
+  if (points.length <= FEW_POINTS) {
+    const gaps = Math.min(count, points.length) - 1;
+    return Array.from(
+      { length: gaps + 1 },
+      (_, i) => points[Math.round(((points.length - 1) * i) / gaps)].time,
+    );
+  }
   const first = points[0].time;
   const last = points[points.length - 1].time;
   const steps = Math.min(count, points.length) - 1;
@@ -130,7 +143,10 @@ export function NetWorthChart({ series, label }: NetWorthChartProps) {
               dataKey="time"
               type="number"
               domain={['dataMin', 'dataMax']}
-              ticks={spacedTimes(points, isNarrowWidth ? 3 : 7)}
+              ticks={spacedTimes(
+                points,
+                isNarrowWidth ? 3 : points.length <= FEW_POINTS ? 8 : 7,
+              )}
               tickFormatter={formatTick}
               interval="preserveStartEnd"
               tick={{ fill: theme.pageTextSubdued }}
@@ -156,6 +172,14 @@ export function NetWorthChart({ series, label }: NetWorthChartProps) {
               content={({ active, payload }) => {
                 const point = payload?.[0]?.payload as ChartPoint | undefined;
                 if (!active || !point) return null;
+                const index = points.indexOf(point);
+                const days =
+                  index > 0
+                    ? monthUtils.differenceInCalendarDays(
+                        point.date,
+                        points[index - 1].date,
+                      )
+                    : 0;
                 const joined = series.joins.find(
                   join => join.date === point.date,
                 );
@@ -181,6 +205,22 @@ export function NetWorthChart({ series, label }: NetWorthChartProps) {
                         ? '…'
                         : withMinus(format(point.value, 'financial'))}
                     </FinancialText>
+                    {point.change !== null && (
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'baseline',
+                          gap: 4,
+                        }}
+                      >
+                        <ChangeFigure amount={point.change} />
+                        <span style={{ color: theme.pageTextSubdued }}>
+                          {days === 1
+                            ? t('that day')
+                            : t('in {{count}} days', { count: days })}
+                        </span>
+                      </View>
+                    )}
                     {point.whole === null && (
                       <span style={{ color: theme.pageTextSubdued }}>
                         {t('before every account counted')}
@@ -218,7 +258,13 @@ export function NetWorthChart({ series, label }: NetWorthChartProps) {
               dataKey="whole"
               stroke={theme.pageText}
               strokeWidth={2}
-              dot={false}
+              dot={
+                points.length <= FEW_POINTS && {
+                  r: 3,
+                  fill: theme.pageText,
+                  stroke: 'none',
+                }
+              }
               activeDot={{ r: 4 }}
               {...animationProps}
             />

@@ -292,7 +292,17 @@ export type PortfolioTotals = {
 export type PortfolioOverview = {
   accounts: PortfolioAccountSummary[];
   totals: PortfolioTotals[];
+  /**
+   * What each account mapped in this budget was worth, by `accountId`, on the
+   * days every holding had a value, the oldest first. The month's row in the
+   * budget is worked out from the same days, so Wealth can tell it apart by
+   * day. Only `/portfolio/overview` sends it, and only a server that knows it.
+   */
+  dailyValues?: Record<string, PortfolioDailyValue[]>;
 };
+
+/** An account's value on a day it changed, in its currency's minor units. */
+export type PortfolioDailyValue = { date: string; minor: string };
 
 /**
  * The account's value on each day its current snapshot changed (see

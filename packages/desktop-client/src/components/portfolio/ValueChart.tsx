@@ -177,9 +177,12 @@ export function ValueChart({
     monthUtils.differenceInCalendarDays(last.date, first.date) > 400
       ? "MMM ''yy"
       : 'MMM d';
+  const isWeek =
+    monthUtils.differenceInCalendarDays(last.date, first.date) <= 7;
+  // A week names each of its days.
   const ticks = axis
     ? axis.ticks.map(({ at }) => at)
-    : dayTicks(first.date, last.date, isNarrowWidth ? 3 : 7);
+    : dayTicks(first.date, last.date, isNarrowWidth ? 3 : isWeek ? 8 : 7);
   const tickLabels = new Map(axis?.ticks.map(({ at, label }) => [at, label]));
   // A known day with no known day beside it has no line to be on.
   const isAlone = (index: number) =>

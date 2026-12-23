@@ -29,7 +29,13 @@ export type WealthLedger = {
    * The rows the bank data wrote for an account as a whole. Their import ID
    * names the bank account, and outlives its mapping.
    */
-  sourceRows: Array<{ account: AccountEntity['id']; imported_id: string }>;
+  sourceRows: Array<{
+    account: AccountEntity['id'];
+    imported_id: string;
+    /** As written: it can be tomorrow's, unlike in `totals`. */
+    date: string;
+    amount: number;
+  }>;
   /** Each account's last comparison with its bank, where there is one. */
   checks: Record<
     AccountEntity['id'],

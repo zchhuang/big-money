@@ -117,6 +117,21 @@ describe('splitChange', () => {
   });
 });
 
+it('takes seven days, from the value held when they began', () => {
+  const points = [
+    point('2026-12-05', 1000, null),
+    point('2026-12-10', 1200, 100, { since: '2026-12-05' }),
+    point('2026-12-15', 1250, 0, { since: '2026-12-10' }),
+  ];
+  const week = pointsInRange(points, '1W', '2026-12-15');
+  expect(week.map(({ date }) => date)).toEqual([
+    '2026-12-08',
+    '2026-12-10',
+    '2026-12-15',
+  ]);
+  expect(splitChange(week)?.parts).toMatchObject({ market: 150n, added: 100n });
+});
+
 it('starts after an account whose first value is unknown', () => {
   // The second account turns out to hold 5,000: nobody gained it.
   const points = [

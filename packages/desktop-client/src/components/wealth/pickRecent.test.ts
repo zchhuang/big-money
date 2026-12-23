@@ -20,6 +20,7 @@ function account(id: string, patch: Partial<WealthAccount>): WealthAccount {
     endedOn: null,
     maybeSameAs: [],
     lastChangedOn: null,
+    wholeMoves: [],
     days: [],
     ...patch,
   };

@@ -31,6 +31,7 @@ export function RangePicker<Range extends ChartRange>({
   const labels: Record<ChartRange, string> = {
     '1D': t('1D'),
     '5D': t('5D'),
+    '1W': t('1W'),
     '1M': t('1M'),
     '3M': t('3M'),
     '6M': t('6M'),

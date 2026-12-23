@@ -1,5 +1,6 @@
 import { collectionThrough } from '@actual-app/core/shared/account-collections';
 import type {
+  ChangePeriod,
   WealthClass,
   WealthRange,
 } from '@actual-app/core/shared/wealth/wealthModel';
@@ -40,6 +41,8 @@ export function rangeLabel(
   since: string,
 ): string {
   switch (range) {
+    case '1W':
+      return t('past 7 days');
     case '1M':
       return t('past month');
     case '3M':
@@ -50,6 +53,18 @@ export function rangeLabel(
       return t('past year');
     default:
       return t('since {{date}}', { date: since });
+  }
+}
+
+/** The period a change is measured over, after its figure. */
+export function periodLabel(t: TFunction, period: ChangePeriod): string {
+  switch (period) {
+    case 'day':
+      return t('today');
+    case 'week':
+      return t('past 7 days');
+    default:
+      return t('this month');
   }
 }
 

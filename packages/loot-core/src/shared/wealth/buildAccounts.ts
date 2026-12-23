@@ -2,6 +2,7 @@ import * as monthUtils from '#shared/months';
 import type { AccountEntity } from '#types/models';
 
 import { joinRelinked } from './joinRelinked';
+import { spreadValuations } from './spreadValuations';
 import { alignTransfers, classifyAccount } from './wealthModel';
 import type { LedgerDay, WealthAccount } from './wealthModel';
 import { isConnected, isReporting, linksByAccount } from './wealthSources';
@@ -65,8 +66,9 @@ export function buildAccounts({
 }): WealthAccount[] {
   const links = linksByAccount(sources);
   const starts = startingBalances(ledger.startingRows);
+  const { totals, wholeMoves } = spreadValuations(ledger, sources);
   const days = alignTransfers(
-    ledger.totals.map((total): LedgerDay => {
+    totals.map((total): LedgerDay => {
       const start = starts.get(total.account);
       return {
         ...total,
@@ -173,6 +175,7 @@ export function buildAccounts({
       endedOn: null,
       maybeSameAs: [],
       lastChangedOn: rows.at(-1)?.date ?? null,
+      wholeMoves: known ? [] : (wholeMoves.get(account.id) ?? []),
       days,
     };
   });

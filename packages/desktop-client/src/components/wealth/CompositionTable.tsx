@@ -42,12 +42,17 @@ const tableClass = css({
 });
 
 type CompositionTableProps = {
+  label: string;
   months: Array<CompositionMonth & { tick: string; title: string }>;
   classes: readonly WealthClass[];
 };
 
 /** The chart's figures, and the key to its colors. */
-export function CompositionTable({ months, classes }: CompositionTableProps) {
+export function CompositionTable({
+  label,
+  months,
+  classes,
+}: CompositionTableProps) {
   const { t } = useTranslation();
   const format = useFormat();
   const scroller = useRef<HTMLDivElement>(null);
@@ -97,13 +102,13 @@ export function CompositionTable({ months, classes }: CompositionTableProps) {
   return (
     <div
       role="group"
-      aria-label={t('Balances by month')}
+      aria-label={label}
       // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={0}
       ref={scroller}
       style={{ overflowX: 'auto' }}
     >
-      <table className={tableClass} aria-label={t('Balances by month')}>
+      <table className={tableClass} aria-label={label}>
         <thead>
           <tr>
             <td />

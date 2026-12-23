@@ -7,8 +7,14 @@ import { View } from '@actual-app/components/view';
 import * as monthUtils from '@actual-app/core/shared/months';
 import {
   buildMovement,
+  buildMovementBetween,
   movementBounds,
 } from '@actual-app/core/shared/wealth/movement';
+import {
+  CHANGE_PERIODS,
+  earliestDay,
+  periodStart,
+} from '@actual-app/core/shared/wealth/wealthModel';
 
 import { MonthStepper } from '#components/common/MonthStepper';
 import { useFormat } from '#hooks/useFormat';
@@ -18,9 +24,12 @@ import { useWideLayout } from '#hooks/useWideLayout';
 
 import { ChangeBars } from './ChangeBars';
 import { ChangeFigure } from './ChangeFigure';
+import { DayStepper } from './DayStepper';
 import { LargestChanges } from './LargestChanges';
 import { MovementTable } from './MovementTable';
+import { PeriodPicker } from './PeriodPicker';
 import { totalNotes } from './totalNotes';
+import { useChangePeriod } from './useChangePeriod';
 import type { WealthState } from './useWealth';
 import { WaterfallChart } from './WaterfallChart';
 import type { WaterfallStep } from './WaterfallChart';
@@ -30,7 +39,7 @@ import { WealthPanel } from './WealthPanel';
 
 const MONTH = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 
-/** "What moved it" (W9.1): from one month's end to the next. */
+/** "What moved it" (W9.1): over a day, seven days or a month. */
 export function MovementContent({
   accounts,
   today,
@@ -48,12 +57,38 @@ export function MovementContent({
   const isShown =
     MONTH.test(asked) && asked >= bounds.start && asked <= bounds.end;
   const month = isShown ? asked : bounds.end;
-  const movement = buildMovement(accounts, month, today);
+
+  const [lastPeriod, setLastPeriod] = useChangePeriod();
+  // An address with a month, or with a period, shows that one.
+  const period =
+    CHANGE_PERIODS.find(entry => entry === params.get('period')) ??
+    (isShown ? 'month' : lastPeriod);
+  const known = accounts.filter(account => account.balance !== null);
+  const days = { start: earliestDay(known) ?? today, end: today };
+  const askedDay = params.get('day') ?? '';
+  const day =
+    monthUtils.isValidYearMonthDay(askedDay) &&
+    askedDay >= days.start &&
+    askedDay <= today
+      ? askedDay
+      : today;
+
+  const movement =
+    period === 'month'
+      ? buildMovement(accounts, month, today)
+      : buildMovementBetween(accounts, periodStart(period, day), day);
   const { from, to, start, end, change, added, unexplained } = movement;
 
   function onSelectMonth(next: string) {
     // This month has no address of its own: it moves on with the calendar.
     setParams(next === bounds.end ? {} : { month: next }, { replace: true });
+  }
+  function onSelectDay(next: string) {
+    setParams(next === today ? {} : { period, day: next }, { replace: true });
+  }
+  function onSelectPeriod(next: typeof period) {
+    setLastPeriod(next);
+    setParams({}, { replace: true });
   }
 
   const balance = (value: number | null) =>
@@ -114,12 +149,16 @@ export function MovementContent({
         end: balance(end),
       });
 
-  const notes = totalNotes(t, accounts, sources, locale);
+  const notes = totalNotes(t, accounts, sources, today, locale);
   if (added.names.length > 0) {
     notes.push(
-      t('First counted this month, and not a gain: {{names}}.', {
-        names: added.names.join(', '),
-      }),
+      period === 'month'
+        ? t('First counted this month, and not a gain: {{names}}.', {
+            names: added.names.join(', '),
+          })
+        : t('First counted in these days, and not a gain: {{names}}.', {
+            names: added.names.join(', '),
+          }),
     );
   }
   for (const name of unexplained.names) {
@@ -146,12 +185,21 @@ export function MovementContent({
           gap: isNarrowWidth ? 10 : 28,
         }}
       >
-        <MonthStepper
-          month={month}
-          bounds={bounds}
-          today={today}
-          onSelect={onSelectMonth}
-        />
+        {period === 'month' ? (
+          <MonthStepper
+            month={month}
+            bounds={bounds}
+            today={today}
+            onSelect={onSelectMonth}
+          />
+        ) : (
+          <DayStepper
+            day={day}
+            length={period === 'week' ? 7 : 1}
+            bounds={days}
+            onSelect={onSelectDay}
+          />
+        )}
         <View
           role="group"
           aria-label={t('Change in net worth')}
@@ -179,6 +227,15 @@ export function MovementContent({
             })}
           </span>
         )}
+        <View
+          style={{
+            order: isNarrowWidth ? -1 : undefined,
+            marginLeft: isNarrowWidth ? undefined : 'auto',
+            alignSelf: isNarrowWidth ? undefined : 'flex-start',
+          }}
+        >
+          <PeriodPicker period={period} onChange={onSelectPeriod} />
+        </View>
       </View>
       <View
         style={{
@@ -193,13 +250,26 @@ export function MovementContent({
         }}
       >
         <WealthPanel
-          title={t('What moved it in {{month}}', {
-            month: monthUtils.format(month, 'MMMM', locale),
-          })}
+          title={
+            period === 'month'
+              ? t('What moved it in {{month}}', {
+                  month: monthUtils.format(month, 'MMMM', locale),
+                })
+              : period === 'week'
+                ? t('What moved it from {{first}} to {{last}}', {
+                    first: dayName(monthUtils.addDays(from, 1)),
+                    last: dayName(to),
+                  })
+                : t('What moved it on {{day}}', { day: dayName(to) })
+          }
         >
           {!hasMoved ? (
             <span style={{ color: theme.pageTextSubdued }}>
-              <Trans>Nothing moved this month.</Trans>
+              {period === 'month' ? (
+                <Trans>Nothing moved this month.</Trans>
+              ) : (
+                <Trans>Nothing moved in these days.</Trans>
+              )}
             </span>
           ) : isNarrowWidth ? (
             <ChangeBars label={t('What moved net worth')} steps={allSteps} />
@@ -229,7 +299,16 @@ export function MovementContent({
           )}
         </WealthPanel>
         {isWide && byAccount}
-        <LargestChanges accounts={accounts} from={from} to={to} />
+        <LargestChanges
+          accounts={accounts}
+          from={from}
+          to={to}
+          emptyText={
+            period === 'month'
+              ? t('No transactions this month.')
+              : t('No transactions in these days.')
+          }
+        />
       </View>
       {!isWide && byAccount}
       <WealthNotes notes={notes} />

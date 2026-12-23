@@ -16,13 +16,16 @@ export const PORTFOLIO_RANGES = [
   'All',
 ] as const;
 export type PortfolioRange = (typeof PORTFOLIO_RANGES)[number];
+/** The ranges of the value chart, which has a point for each day read. */
+export const VALUE_RANGES = ['1W', ...PORTFOLIO_RANGES] as const;
+export type ValueRange = (typeof VALUE_RANGES)[number];
 
 /**
  * The first day of a range that ends on `today`, but not before `earliest`
  * (the first day known; null when nothing is). `YTD` starts on January 1.
  */
 export function portfolioRangeStart(
-  range: PortfolioRange,
+  range: ValueRange,
   today: string,
   earliest: string | null,
 ): string {
@@ -91,7 +94,7 @@ export type ValueSplit = {
  */
 export function pointsInRange<
   Point extends { date: string; addedSince?: string | null },
->(points: readonly Point[], range: PortfolioRange, today: string): Point[] {
+>(points: readonly Point[], range: ValueRange, today: string): Point[] {
   const first = points.at(0);
   const last = points.at(-1);
   if (!first || !last) return [];

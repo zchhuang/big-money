@@ -1,4 +1,5 @@
 import type {
+  PortfolioDailyValue,
   PortfolioMoney,
   PortfolioValuePoint,
 } from '@actual-app/core/types/models';
@@ -42,6 +43,18 @@ function isComplete(
   point: PortfolioValuePoint,
 ): point is PortfolioValuePoint & { value: PortfolioMoney } {
   return point.unknownValues === 0 && point.value !== null;
+}
+
+/**
+ * The days a month's row is worked out from, so a reader can tell the row
+ * apart by day: the complete points only.
+ */
+export function dailyValues(
+  points: readonly PortfolioValuePoint[],
+): PortfolioDailyValue[] {
+  return points
+    .filter(isComplete)
+    .map(({ date, value }) => ({ date, minor: value.minor }));
 }
 
 /**
