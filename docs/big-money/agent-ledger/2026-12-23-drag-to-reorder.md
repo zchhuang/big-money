@@ -24,7 +24,9 @@
 
 ## Checks
 
-See the pull request's Testing section.
+See the pull request's Testing section. The "lists accounts by type" snapshots were
+regenerated in the Playwright docker image: the test leaves the pointer on the
+Cash heading, which now shows its grip.
 
 ## Left out
 
