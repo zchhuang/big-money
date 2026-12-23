@@ -1,6 +1,7 @@
 import * as monthUtils from '#shared/months';
 
 import { balanceOn } from './composition';
+import { cutsWholeMove } from './spreadValuations';
 import { addUp, earliestDay, WEALTH_CLASSES } from './wealthModel';
 import type { Total, WealthAccount, WealthClass } from './wealthModel';
 
@@ -8,7 +9,7 @@ export type MovementAccount = {
   account: WealthAccount;
   start: number | null;
   /**
-   * Of every link that held it in the month. The old one's can be known and
+   * Of every link that held it in the period. The old one's can be known and
    * the new one's not, as when the bank has told only what it holds now.
    */
   change: Total;
@@ -25,9 +26,9 @@ export type MovementStep = {
 };
 
 export type Movement = {
-  /** The last day before the month. */
+  /** The last day before the period. */
   from: string;
-  /** Its last day, or today in the month under way. */
+  /** Its last day, or today in one under way. */
   to: string;
   /** Null when no known account was there yet: not known is not zero. */
   start: number | null;
@@ -36,7 +37,7 @@ export type Movement = {
   end: number | null;
   change: Total;
   steps: MovementStep[];
-  /** What first counted in the month: the total moved, and nobody gained. */
+  /** What first counted in the period: the total moved, and nobody gained. */
   added: { value: number; names: string[] };
   /**
    * Where a bank account linked again started at another balance than it had
@@ -56,23 +57,35 @@ export function movementBounds(
   return { start: start > end ? end : start, end };
 }
 
-/**
- * How net worth got from the start of a month to its end, class by class.
- * Start, every change, what was added and what is unexplained come to the end
- * exactly, for the accounts whose balance is known. A bank account that was
- * linked again is one account throughout, under the name it has now.
- */
+/** How net worth got from the start of a month to its end. */
 export function buildMovement(
   accounts: readonly WealthAccount[],
   month: string,
   today: string,
 ): Movement {
-  const from = monthUtils.lastDayOfMonth(monthUtils.prevMonth(month));
-  const to =
+  return buildMovementBetween(
+    accounts,
+    monthUtils.lastDayOfMonth(monthUtils.prevMonth(month)),
     month === monthUtils.getMonth(today)
       ? today
-      : monthUtils.lastDayOfMonth(month);
+      : monthUtils.lastDayOfMonth(month),
+  );
+}
 
+/**
+ * How net worth got from the end of one day to the end of another, class by
+ * class.
+ * Start, every change, what was added and what is unexplained come to the end
+ * exactly, for the accounts whose balance is known. A bank account that was
+ * linked again is one account throughout, under the name it has now. One whose
+ * market moves are known only by the month is held at its last balance over a
+ * shorter period, with an unknown change.
+ */
+export function buildMovementBetween(
+  accounts: readonly WealthAccount[],
+  from: string,
+  to: string,
+): Movement {
   const current = accounts.filter(({ continuedBy }) => continuedBy === null);
   const rows = current.map(account => {
     const { balance, knownFrom } = account;
@@ -86,14 +99,15 @@ export function buildMovement(
     const isKnown = balance !== null && (knownFrom === null || knownFrom <= to);
     const daysOf = ({ days }: WealthAccount) =>
       isKnown ? days.filter(({ date }) => date > from && date <= to) : [];
-    const inMonth = links.flatMap(daysOf);
+    const inPeriod = links.flatMap(daysOf);
+    const isCut = links.some(link => cutsWholeMove(link.wholeMoves, from, to));
     const openings = (isHandover: boolean) =>
-      inMonth
+      inPeriod
         .filter(({ date }) => handovers.has(date) === isHandover)
         .reduce((sum, { opening }) => sum + opening, 0);
     const heldOn = (date: string) =>
       links.reduce((sum, link) => sum + balanceOn(link, date), 0);
-    // The links that held the account at some time in the month.
+    // The links that held the account at some time in the period.
     const holders = links.filter(
       ({ days, endedOn }) =>
         olds.length === 0 ||
@@ -103,11 +117,14 @@ export function buildMovement(
     return {
       account,
       isThere: isKnown ? first !== null && first <= to : !account.closed,
-      start: isKnown && first !== null && first <= from ? heldOn(from) : null,
+      start:
+        isKnown && first !== null && first <= from
+          ? heldOn(isCut ? to : from)
+          : null,
       end: isKnown ? heldOn(to) : null,
       change: addUp(
         holders.map(link =>
-          isKnown && link.hasHistory
+          isKnown && link.hasHistory && !isCut
             ? daysOf(link).reduce(
                 (sum, day) => sum + day.amount - day.opening,
                 0,
@@ -189,7 +206,7 @@ export function hasUnknownStart({
   );
 }
 
-// An account added during the month had no start; one whose balance is not
+// An account added during the period had no start; one whose balance is not
 // known has an unknown one.
 function startOf(
   rows: ReadonlyArray<{ account: WealthAccount; start: number | null }>,

@@ -9,11 +9,12 @@ import * as monthUtils from '@actual-app/core/shared/months';
 import {
   ASSET_CLASSES,
   buildSeries,
+  CHANGE_PERIODS,
   coversRange,
   earliestDay,
   LIABILITY_CLASSES,
-  monthStart,
   percentChange,
+  periodStart,
   rangeStart,
   summarizeClasses,
   summarizeTotal,
@@ -30,16 +31,18 @@ import { BudgetPanel } from './BudgetPanel';
 import { ChangeFigure } from './ChangeFigure';
 import { NeedsAttention } from './NeedsAttention';
 import { NetWorthChart } from './NetWorthChart';
+import { PeriodPicker } from './PeriodPicker';
 import { RangePicker } from './RangePicker';
 import { RecentChanges } from './RecentChanges';
 import { totalNotes } from './totalNotes';
 import { UnknownCount } from './UnknownCount';
+import { useChangePeriod } from './useChangePeriod';
 import { useNow } from './useNow';
 import type { WealthState } from './useWealth';
-import { rangeLabel, withMinus } from './wealthLabels';
+import { periodLabel, rangeLabel, withMinus } from './wealthLabels';
 import { WealthNotes } from './WealthNotes';
 
-const RANGES = ['1M', '3M', '1Y', 'All'] as const;
+const RANGES = ['1W', '1M', '3M', '1Y', 'All'] as const;
 
 /** The page once the accounts are read. */
 export function WealthContent({
@@ -53,14 +56,20 @@ export function WealthContent({
   const format = useFormat();
   const locale = useLocale();
   const [range, setRange] = useState<(typeof RANGES)[number]>('1Y');
+  const [period, setPeriod] = useChangePeriod();
   // Ages are read against one moment, so they agree with each other.
   const now = useNow();
 
-  const month = monthStart(today);
   const earliest = earliestDay(accounts);
   const start = rangeStart(range, today, earliest);
-  const total = summarizeTotal(accounts, month);
-  const inRange = summarizeTotal(accounts, start).change;
+  const changes = CHANGE_PERIODS.map(entry => ({
+    key: entry,
+    change: summarizeTotal(accounts, periodStart(entry, today), today).change,
+    suffix: undefined,
+    label: periodLabel(t, entry),
+  }));
+  const total = summarizeTotal(accounts, start, today);
+  const inRange = total.change;
   const series = buildSeries(accounts, start, today);
   const percent = percentChange(inRange, series.points.at(0));
   const since = monthUtils.format(start, 'MMM d, yyyy', locale);
@@ -70,7 +79,7 @@ export function WealthContent({
       ? t('unknown')
       : withMinus(format(total.balance.value, 'financial'));
 
-  const notes = totalNotes(t, accounts, sources, locale);
+  const notes = totalNotes(t, accounts, sources, today, locale);
   if (series.points.some(point => point.isPartial)) {
     notes.push(t('Dashed: before every account counted.'));
   }
@@ -110,12 +119,7 @@ export function WealthContent({
         <UnknownCount total={total.balance} testId="net-worth-unknown" />
       </View>
       {[
-        {
-          key: 'month',
-          change: total.change,
-          suffix: undefined,
-          label: t('this month'),
-        },
+        ...changes,
         {
           key: 'range',
           change: inRange,
@@ -130,23 +134,30 @@ export function WealthContent({
             since,
           ),
         },
-      ].map(({ key, change, suffix, label }) => (
-        <View key={key} style={{ paddingBottom: 3 }}>
-          {change.value === null ? (
-            <span style={{ ...styles.tnum, color: theme.pageTextSubdued }}>
-              {t('unknown')}
+      ]
+        // The chart's week is already there; only its percentage is new.
+        .filter(({ key }) => !(key === 'week' && range === '1W'))
+        .map(({ key, change, suffix, label }) => (
+          <View
+            key={key}
+            data-testid={`change-${key}`}
+            style={{ paddingBottom: 3 }}
+          >
+            {change.value === null ? (
+              <span style={{ ...styles.tnum, color: theme.pageTextSubdued }}>
+                {t('unknown')}
+              </span>
+            ) : (
+              <ChangeFigure amount={change.value} suffix={suffix} />
+            )}
+            <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+              {label}
             </span>
-          ) : (
-            <ChangeFigure amount={change.value} suffix={suffix} />
-          )}
-          <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
-            {label}
-          </span>
-          {change.unknown > total.balance.unknown && (
-            <UnknownCount total={change} />
-          )}
-        </View>
-      ))}
+            {change.unknown > total.balance.unknown && (
+              <UnknownCount total={change} />
+            )}
+          </View>
+        ))}
       {!isNarrowWidth && (
         <View style={{ marginLeft: 'auto', paddingBottom: 3 }}>
           <RangePicker ranges={RANGES} range={range} onChange={setRange} />
@@ -178,12 +189,24 @@ export function WealthContent({
     >
       <BalanceSheet
         title={title}
-        classes={summarizeClasses(accounts, classes, month)}
+        classes={summarizeClasses(
+          accounts,
+          classes,
+          periodStart(period, today),
+          today,
+        )}
+        changeLabel={periodLabel(t, period)}
         sources={sources}
         now={now}
       />
     </View>
   ));
+
+  const periodPicker = (
+    <View style={{ alignItems: isNarrowWidth ? 'stretch' : 'flex-end' }}>
+      <PeriodPicker period={period} onChange={setPeriod} />
+    </View>
+  );
 
   const chart = (
     <NetWorthChart
@@ -228,15 +251,18 @@ export function WealthContent({
             <BudgetPanel />
           </View>
         </View>
-        <View
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(440px, 1fr))',
-            alignItems: 'start',
-            gap: 32,
-          }}
-        >
-          {sheets}
+        <View style={{ gap: 8 }}>
+          {periodPicker}
+          <View
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(440px, 1fr))',
+              alignItems: 'start',
+              gap: 32,
+            }}
+          >
+            {sheets}
+          </View>
         </View>
       </View>
     );
@@ -258,6 +284,7 @@ export function WealthContent({
         )}
         <WealthNotes notes={notes} />
         {isNarrowWidth && attention}
+        {periodPicker}
         <View
           style={{
             flexDirection: isNarrowWidth ? 'column' : 'row',

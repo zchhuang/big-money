@@ -112,7 +112,7 @@ export async function netWorth(
   ]);
   const first = earliestDay(accounts);
   const from = rangeStart(range, today, first);
-  const total = summarizeTotal(accounts, from);
+  const total = summarizeTotal(accounts, from, today);
   const sum = (classes: typeof ASSET_CLASSES | typeof LIABILITY_CLASSES) =>
     addUp(
       accounts
@@ -123,6 +123,7 @@ export async function netWorth(
     accounts,
     [...ASSET_CLASSES, ...LIABILITY_CLASSES],
     from,
+    today,
   );
   const known = accounts.filter(({ balance }) => balance !== null);
   const months = monthUtils.rangeInclusive(

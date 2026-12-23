@@ -935,7 +935,8 @@ again over another connection's (a relink read again).
 - `/financial/portfolio/overview`: every investment account of the profile
   (`PortfolioOverview`), each with this budget's mapping, and totals per
   currency. An investment account no source has sent holdings for is listed
-  as `no-holdings`.
+  as `no-holdings`. `dailyValues` has each mapped account's value on the days
+  every holding had one: what its monthly rows are worked out from.
 - `/financial/portfolio/holdings`: the overview, every position of every
   account with its day change and `holdingId`, and the accounts' value
   histories added up per currency (`PortfolioHoldings`). In that history an
@@ -1112,6 +1113,11 @@ device's row that has not arrived (`missing-row`) or two copies
 (`duplicate-rows`) make the balance check wait, with no adjustment offered,
 until the row is here once. A month never waits for the account's own
 history. Written straight to the budget, cleared, no category, no rules.
+
+**Wealth tells the rows apart by day** (2026-12-23, `shared/wealth/spreadValuations.ts`):
+it puts each month's row on the days of `dailyValues`, in memory only, when they
+add up to it exactly. A row that does not follow them, such as a reconciled
+month, stays whole, and the change over a day or a week inside it is unknown.
 
 **The rows are not listed as transactions** (2026-12-23). They stay in the
 budget, so balances and net worth count them, but account pages, search and

@@ -27,6 +27,7 @@ function account(
     endedOn: null,
     maybeSameAs: [],
     lastChangedOn: days.at(-1)?.[0] ?? null,
+    wholeMoves: [],
     days: days.map(([date, amount, opening = 0]) => ({
       account: id,
       date,
@@ -125,5 +126,45 @@ describe('buildComposition', () => {
     expect(quarters.months.at(-1)?.date).toBe(TODAY);
     expect(quarters.months.at(-2)?.month).toBe('2026-09');
     expect(buildComposition([old], '1Y', TODAY).months).toHaveLength(12);
+  });
+});
+
+describe('buildComposition in a month or less', () => {
+  it('has a bar a day in a week, and a bar a week in a month', () => {
+    const week = buildComposition([checking, card], '1W', TODAY);
+    expect(week.unit).toBe('day');
+    expect(week.months.map(({ date }) => date)).toEqual([
+      '2026-12-09',
+      '2026-12-10',
+      '2026-12-11',
+      '2026-12-12',
+      '2026-12-13',
+      '2026-12-14',
+      '2026-12-15',
+    ]);
+    const month = buildComposition([checking, card], '1M', TODAY);
+    expect(month.unit).toBe('week');
+    expect(month.months.map(({ date, total }) => [date, total])).toEqual([
+      ['2026-11-17', 440_00],
+      ['2026-11-24', 440_00],
+      ['2026-12-01', 440_00],
+      ['2026-12-08', 540_00],
+      ['2026-12-15', 540_00],
+    ]);
+  });
+
+  it('marks the days before a market move known by the month only', () => {
+    const broker = account('broker', 'investment', [['2026-10-01', 9]], {
+      wholeMoves: [{ from: '2026-11-30', to: '2026-12-14' }],
+    });
+    const { months } = buildComposition([broker], '1W', TODAY);
+    expect(months.map(({ waiting }) => waiting.length)).toEqual([
+      1, 1, 1, 1, 1, 0, 0,
+    ]);
+    expect(
+      buildComposition([broker], '3M', TODAY).months.every(
+        ({ waiting }) => waiting.length === 0,
+      ),
+    ).toBe(true);
   });
 });

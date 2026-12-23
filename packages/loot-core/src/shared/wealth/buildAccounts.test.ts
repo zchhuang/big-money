@@ -72,13 +72,14 @@ function linkedTo(
   };
 }
 
+const TODAY = '2026-12-15';
 const ledger: WealthLedger = {
   totals: [],
   startingRows: [],
   transfers: [],
   sourceRows: [],
   checks: {},
-  today: '2026-12-15',
+  today: TODAY,
 };
 const noSources: WealthSources = {
   accounts: [],
@@ -195,7 +196,7 @@ describe('buildAccounts', () => {
         balance: -1_300,
         disagreement: { bank: -1_000, readOn: '2026-11-20', counts: 'here' },
       });
-      const total = summarizeTotal([account], '2026-11-30');
+      const total = summarizeTotal([account], '2026-11-30', TODAY);
       expect([total.balance.value, total.change.value]).toEqual([-1_300, -300]);
     });
 
@@ -212,12 +213,12 @@ describe('buildAccounts', () => {
       });
       const { points } = buildSeries([account], '2026-12-13', ledger.today);
       expect(points).toEqual([
-        { date: '2026-12-13', value: 0, isPartial: true },
-        { date: '2026-12-14', value: -900, isPartial: false },
-        { date: '2026-12-15', value: -900, isPartial: false },
+        { date: '2026-12-13', value: 0, isPartial: true, change: null },
+        { date: '2026-12-14', value: -900, isPartial: false, change: 0 },
+        { date: '2026-12-15', value: -900, isPartial: false, change: 0 },
       ]);
       // Its arrival is no loss, and what moved before it nobody knows.
-      expect(summarizeTotal([account], '2026-11-30').change).toEqual({
+      expect(summarizeTotal([account], '2026-11-30', TODAY).change).toEqual({
         value: null,
         unknown: 1,
       });
@@ -268,7 +269,7 @@ describe('buildAccounts', () => {
     expect(of({ checks: { a: check(900, 0) } }).balance).toBeNull();
     const imported_id = 'big-money:opening:bank-a';
     expect(
-      of({ sourceRows: [{ account: 'a', imported_id }] }).balance,
+      of({ sourceRows: [{ ...start[0], imported_id }] }).balance,
     ).toBeNull();
     expect(of({ totals: [], startingRows: [] }).balance).toBeNull();
   });
@@ -359,8 +360,8 @@ describe('a bank account linked again', () => {
     ],
     startingRows: starts,
     sourceRows: [
-      { account: 'a', imported_id: 'big-money:opening:old' },
-      { account: 'b', imported_id: 'big-money:opening:new' },
+      { ...starts[0], imported_id: 'big-money:opening:old' },
+      { ...starts[1], imported_id: 'big-money:opening:new' },
     ],
   };
   function wealth(
@@ -391,7 +392,7 @@ describe('a bank account linked again', () => {
       loan('old', mappedTo, 'item-1', { supersededBy: 'new' }),
     );
 
-    const total = summarizeTotal(accounts, '2026-10-31');
+    const total = summarizeTotal(accounts, '2026-10-31', TODAY);
     expect(total.balance).toEqual({ value: -460_000, unknown: 0 });
     // Handing over is not a change: only the new link's payment is.
     expect(total.change).toEqual({ value: 10_000, unknown: 0 });
@@ -407,7 +408,7 @@ describe('a bank account linked again', () => {
     expect(points.some(point => point.isPartial)).toBe(false);
     expect(joins).toEqual([]);
 
-    const [loans] = summarizeClasses(accounts, ['loan'], '2026-10-31');
+    const [loans] = summarizeClasses(accounts, ['loan'], '2026-10-31', TODAY);
     expect(loans.accounts.map(account => account.id)).toEqual(['b']);
     expect(accounts[0].continuedBy?.id).toBe('b');
   });
@@ -417,7 +418,7 @@ describe('a bank account linked again', () => {
       loan('old', null, 'item-1', { maybeSameAs: ['new'] }),
       loan('new', 'b', 'item-2', { maybeSameAs: ['old'] }),
     );
-    expect(summarizeTotal(accounts, '2026-10-31').balance.value).toBe(
+    expect(summarizeTotal(accounts, '2026-10-31', TODAY).balance.value).toBe(
       -475_000 - 460_000,
     );
     expect(accounts.map(account => account.maybeSameAs)).toEqual([
@@ -429,7 +430,7 @@ describe('a bank account linked again', () => {
 
   it('keeps two accounts the server says nothing about', () => {
     const accounts = wealth(loan('old', 'a', 'item-1'));
-    expect(summarizeTotal(accounts, '2026-10-31').balance.value).toBe(
+    expect(summarizeTotal(accounts, '2026-10-31', TODAY).balance.value).toBe(
       -475_000 - 460_000,
     );
     expect(accounts.flatMap(account => account.maybeSameAs)).toEqual([]);

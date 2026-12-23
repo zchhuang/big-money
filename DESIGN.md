@@ -445,11 +445,12 @@ is home. "What it's made of" (the stacked chart) is a tab of its own beside it, 
 "What moved it" (the month's changes) is to be a view opened from here; neither is
 home.
 
-- **Header:** net worth in Display, in Chalk, with the change this month and
-  over the chosen range beside it. No card around it.
+- **Header:** net worth in Display, in Chalk, with the change today,
+  in the past 7 days, this month and over the chosen range beside it. No card around it.
 - **Chart:** one Chalk line, no fill. Dashed and Chalk Dim while an account was
   still to be added, with a dotted rule on the day each one was. The arrow keys
-  step through its days.
+  step through its days, each with its change since the one before. A week (1W)
+  has a dot and a label a day.
 - **Balance sheet:** Assets and Liabilities side by side (see Wide Windows), each class in Chalk
   600 over its accounts in Chalk Dim, and a debt in Outflow. On phone the classes open to their
   accounts. A connected account shows its age, or its failure in Outflow; one
@@ -460,6 +461,9 @@ home.
   "Update" after its label: the Update value dialog takes the estimate and its
   day and, for property, what was paid and when, and shows the gain since in
   the money colors.
+- **Changes over:** Day, Week or Month over the balance sheet sets what its
+  changes cover, for the three tabs, and the device remembers it. A week is the
+  seven days up to today.
 - **Unknown:** a balance the app does not know reads "unknown", never zero. A
   total that leaves an account out shows the count beside the figure, the
   headline included, and a note names it. When the server cannot be read, an
@@ -475,12 +479,13 @@ class, then one stacked bar a month: assets up from a zero line, debts down, net
 worth as a Chalk line with a dot a month, dashed while an account was still to be
 added. The table under it has every figure and is the key to the colors. It marks
 those months "partial", and puts a * on a figure that counts today's balance
-because that month's is unknown. Long
+because that month's is unknown. 1W has a bar a day and 1M a bar every seven
+days. Long
 histories show a bar a quarter or a year, and say so. Investments in the table
 opens the Portfolio, whose Accounts panel links back here.
 
-**What moved it** (`/wealth/moved`): one month, from its first balance to its
-last, with arrows to the months before it.
+**What moved it** (`/wealth/moved`): one day, seven days or one month, from its
+first balance to its last, with arrows to the ones before it.
 
 - **Waterfall:** a short level mark at each end, and between them one bar a
   class, Inflow up and Outflow down, joined by dashed lines. The scale covers
@@ -497,7 +502,8 @@ last, with arrows to the months before it.
   other accounts. Then every class with the accounts that changed, start, change
   and end, on phones too. Start, changes, additions and the unexplained reach the
   end exactly.
-- **Month:** in the address (`?month=2026-11`); this month has none.
+- **Address:** an earlier month (`?month=2026-11`), or day or week
+  (`?period=week&day=2026-12-16`, its last day); the latest has none.
 
 ### Accounts
 

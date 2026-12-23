@@ -26,6 +26,7 @@ export function RangePicker<Range extends ChartRange>({
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
   const labels: Record<ChartRange, string> = {
+    '1W': t('1W'),
     '1M': t('1M'),
     '3M': t('3M'),
     '6M': t('6M'),

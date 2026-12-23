@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest';
 import type { FinancialAccountListEntity } from '#types/models';
 
 import { joinRelinked } from './joinRelinked';
-import { buildMovement, movementBounds } from './movement';
+import {
+  buildMovement,
+  buildMovementBetween,
+  movementBounds,
+} from './movement';
 import { summarizeTotal } from './wealthModel';
 import type { WealthAccount, WealthClass } from './wealthModel';
 
@@ -31,6 +35,7 @@ function account(
     endedOn: null,
     maybeSameAs: [],
     lastChangedOn: days.at(-1)?.[0] ?? null,
+    wholeMoves: [],
     days: days.map(([date, amount, opening = 0]) => ({
       account: id,
       date,
@@ -228,7 +233,9 @@ describe('buildMovement', () => {
         change,
         accounts: [{ account: { id: 'new' }, start: held, change }],
       });
-      expect(summarizeTotal(accounts, result.from).change).toEqual(change);
+      expect(summarizeTotal(accounts, result.from, TODAY).change).toEqual(
+        change,
+      );
     },
   );
 
@@ -279,7 +286,7 @@ describe('buildMovement', () => {
           wrong.push({ month, mix, reached, end: result.end });
         }
         if (month !== '2026-12') continue;
-        const home = summarizeTotal(accounts, result.from).change;
+        const home = summarizeTotal(accounts, result.from, TODAY).change;
         if (
           (home.value ?? 0) !== (result.change.value ?? 0) ||
           home.unknown !== result.change.unknown
@@ -326,6 +333,44 @@ describe('movementBounds', () => {
     expect(movementBounds([unread], TODAY)).toEqual({
       start: '2026-12',
       end: '2026-12',
+    });
+  });
+});
+
+describe('buildMovementBetween', () => {
+  it('explains a day and a week, to the exact end', () => {
+    const day = buildMovementBetween(all, '2026-12-13', '2026-12-14');
+    expect(day.change).toEqual({ value: -40, unknown: 2 });
+    expect(day.steps.flatMap(step => step.accounts)).toMatchObject([
+      { account: { id: 'checking' }, change: { value: -40 } },
+      { account: { id: 'unread' } },
+      { account: { id: 'loan' } },
+    ]);
+    const week = buildMovementBetween(all, '2026-12-08', TODAY);
+    expect(week.change.value).toBe(70 - 40);
+    expect((week.start ?? 0) + (week.change.value ?? 0)).toBe(week.end);
+  });
+
+  it('calls a day unknown when the market move is known by the month only', () => {
+    const monthly = account(
+      'monthly',
+      'investment',
+      [
+        ['2026-10-01', 5000, 5000],
+        ['2026-12-14', 300],
+      ],
+      { wholeMoves: [{ from: '2026-11-30', to: '2026-12-14' }] },
+    );
+    const day = buildMovementBetween(
+      [checking, monthly],
+      '2026-12-13',
+      '2026-12-14',
+    );
+    expect(day.change).toEqual({ value: -40, unknown: 1 });
+    expect((day.start ?? 0) + (day.change.value ?? 0)).toBe(day.end);
+    expect(buildMovement([monthly], '2026-12', TODAY).change).toEqual({
+      value: 300,
+      unknown: 0,
     });
   });
 });

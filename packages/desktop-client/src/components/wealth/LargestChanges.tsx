@@ -14,10 +14,17 @@ type LargestChangesProps = {
   accounts: WealthAccount[];
   from: string;
   to: string;
+  /** Said when there are none. */
+  emptyText: string;
 };
 
-/** The month's biggest rows, leaving out moves between accounts. */
-export function LargestChanges({ accounts, from, to }: LargestChangesProps) {
+/** The period's biggest rows, leaving out moves between accounts. */
+export function LargestChanges({
+  accounts,
+  from,
+  to,
+  emptyText,
+}: LargestChangesProps) {
   const { t } = useTranslation();
   const { data, isError, refetch } = useQuery(wealthQueries.changes(from, to));
   const changes = pickRecent(data ?? [], accounts);
@@ -29,9 +36,7 @@ export function LargestChanges({ accounts, from, to }: LargestChangesProps) {
         </WealthAlert>
       )}
       {data && changes.length === 0 && (
-        <span style={{ color: theme.pageTextSubdued }}>
-          <Trans>No transactions this month.</Trans>
-        </span>
+        <span style={{ color: theme.pageTextSubdued }}>{emptyText}</span>
       )}
       <ChangeList changes={changes} accounts={accounts} />
     </WealthPanel>

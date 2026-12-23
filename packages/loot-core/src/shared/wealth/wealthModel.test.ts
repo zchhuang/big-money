@@ -11,6 +11,7 @@ import {
   LIABILITY_CLASSES,
   monthStart,
   percentChange,
+  periodStart,
   rangeStart,
   summarizeClasses,
   summarizeTotal,
@@ -46,6 +47,7 @@ function account(
     disagreement: null,
     maybeSameAs: [],
     lastChangedOn: rows.at(-1)?.date ?? null,
+    wholeMoves: [],
     days: rows,
     ...patch,
   };
@@ -186,15 +188,15 @@ describe('changes', () => {
 
   it('never counts an account being added as a gain', () => {
     expect(since).toBe('2026-11-30');
-    expect(changeSince(brokerage, since)).toBe(80_00);
-    expect(changeSince(checking, '2026-09-30')).toBe(120_00);
+    expect(changeSince(brokerage, since, TODAY)).toBe(80_00);
+    expect(changeSince(checking, '2026-09-30', TODAY)).toBe(120_00);
   });
 
   it('keeps an unknown balance or past unknown, and counts it', () => {
     const unread = account('unread', [], { balance: null });
-    expect(changeSince(loan, since)).toBeNull();
-    expect(changeSince(unread, since)).toBeNull();
-    expect(summarizeTotal([checking, loan, unread], since)).toEqual({
+    expect(changeSince(loan, since, TODAY)).toBeNull();
+    expect(changeSince(unread, since, TODAY)).toBeNull();
+    expect(summarizeTotal([checking, loan, unread], since, TODAY)).toEqual({
       balance: { value: 620_00 - 4_000_00, unknown: 1 },
       change: { value: 120_00, unknown: 2 },
     });
@@ -204,10 +206,10 @@ describe('changes', () => {
 
   it('gives classes that add up to the whole, balance and change', () => {
     const accounts = [checking, brokerage, card, loan];
-    const total = summarizeTotal(accounts, since);
+    const total = summarizeTotal(accounts, since, TODAY);
     const classes = [
-      ...summarizeClasses(accounts, ASSET_CLASSES, since),
-      ...summarizeClasses(accounts, LIABILITY_CLASSES, since),
+      ...summarizeClasses(accounts, ASSET_CLASSES, since, TODAY),
+      ...summarizeClasses(accounts, LIABILITY_CLASSES, since, TODAY),
     ];
     expect(classes.map(entry => entry.class)).toEqual([
       'cash',
@@ -233,10 +235,17 @@ describe('changes', () => {
       ],
       { closed: true },
     );
-    const [cash] = summarizeClasses([checking, closed], ASSET_CLASSES, since);
+    const [cash] = summarizeClasses(
+      [checking, closed],
+      ASSET_CLASSES,
+      since,
+      TODAY,
+    );
     expect(cash.accounts.map(entry => entry.id)).toEqual(['checking']);
     expect(cash.change.value).toBe(50_00);
-    expect(summarizeClasses([closed], LIABILITY_CLASSES, since)).toEqual([]);
+    expect(summarizeClasses([closed], LIABILITY_CLASSES, since, TODAY)).toEqual(
+      [],
+    );
   });
 });
 
@@ -298,12 +307,15 @@ describe('buildSeries', () => {
       date: '2026-12-01',
       value: 500_00,
       isPartial: true,
+      change: null,
     });
     expect(on('2026-12-04')?.isPartial).toBe(true);
     expect(on('2026-12-05')).toEqual({
       date: '2026-12-05',
       value: 9_620_00,
       isPartial: false,
+      // What was only added is no gain.
+      change: 0,
     });
     expect(points.at(-1)?.value).toBe(9_700_00);
     expect(joins).toEqual([{ date: '2026-12-05', names: ['brokerage'] }]);
@@ -358,5 +370,39 @@ describe('coversRange', () => {
     expect(coversRange('1Y', '2026-12-15', '2026-10-01')).toBe(false);
     expect(coversRange('1M', '2026-12-15', '2026-10-01')).toBe(true);
     expect(coversRange('1M', '2026-12-15', null)).toBe(false);
+  });
+});
+
+describe('days and weeks', () => {
+  it('starts a day, seven days and a month before their first day', () => {
+    expect(periodStart('day', '2026-12-01')).toBe('2026-11-30');
+    expect(periodStart('week', '2026-12-05')).toBe('2026-11-28');
+    expect(periodStart('month', TODAY)).toBe('2026-11-30');
+    expect(rangeStart('1W', TODAY, '2020-01-01')).toBe('2026-12-08');
+    expect(rangeStart('1W', TODAY, '2026-12-12')).toBe('2026-12-12');
+  });
+
+  it('gives each point its change, which add up to the change of the range', () => {
+    const since = '2026-12-01';
+    const { points } = buildSeries([checking, brokerage], since, TODAY);
+    expect(points[0].change).toBeNull();
+    expect(points.reduce((sum, { change }) => sum + (change ?? 0), 0)).toBe(
+      summarizeTotal([checking, brokerage], since, TODAY).change.value,
+    );
+  });
+
+  it('does not take a market move of a month for the last day of it', () => {
+    const monthly = {
+      ...checking,
+      wholeMoves: [{ from: '2026-11-30', to: TODAY }],
+    };
+    expect(changeSince(monthly, '2026-12-14', TODAY)).toBeNull();
+    expect(changeSince(monthly, '2026-12-08', TODAY)).toBeNull();
+    expect(changeSince(monthly, '2026-11-30', TODAY)).toBe(
+      changeSince(checking, '2026-11-30', TODAY),
+    );
+    expect(buildSeries([monthly], '2026-12-13', TODAY).points.at(-1)).toEqual(
+      expect.objectContaining({ change: null }),
+    );
   });
 });

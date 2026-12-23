@@ -2458,7 +2458,12 @@ describe('financial API portfolio', () => {
 
     // Every position of this profile, with the same accounts and totals.
     const holdings = await send('/portfolio/holdings').expect(200);
-    expect(holdings.body.data).toMatchObject(overview.body.data);
+    expect(holdings.body.data).toMatchObject({
+      accounts,
+      totals: overview.body.data.totals,
+    });
+    // The days behind the monthly row, for the mapped account only.
+    expect(Object.keys(overview.body.data.dailyValues)).toEqual([taxable()]);
     const positions: Array<{ accountId: string }> =
       holdings.body.data.positions;
     expect(positions).toHaveLength(9);

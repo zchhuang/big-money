@@ -58,7 +58,7 @@ import {
   createPortfolioService,
   validatePortfolioBatch,
 } from './portfolio/service';
-import { trackingRows } from './portfolio/tracking';
+import { dailyValues, trackingRows } from './portfolio/tracking';
 import { largestFirst, valueHistory } from './portfolio/valuation';
 import { buildLedgerProjection, valuationKey } from './projection';
 import type { Tracking } from './projection';
@@ -1356,7 +1356,8 @@ export function createFinancialService(
     /**
      * Every investment account, valued from its latest holdings snapshot and
      * checked against the broker's total, with totals by currency (W5.1).
-     * With a budget, each account carries that budget's mapping.
+     * With a budget, each account carries that budget's mapping, and what a
+     * mapped one was worth day by day.
      */
     portfolioOverview({
       fileId,
@@ -1372,7 +1373,24 @@ export function createFinancialService(
       const accounts = inputs.map(
         input => summarizeAccount(input, securities, now).summary,
       );
-      return { accounts, totals: portfolioTotals(accounts) };
+      return {
+        accounts,
+        totals: portfolioTotals(accounts),
+        dailyValues: Object.fromEntries(
+          inputs
+            .filter(({ account: acct }) => acct.actualAccountId !== null)
+            .map(({ account: acct }) => [
+              acct.id,
+              dailyValues(
+                valueHistory(
+                  portfolioRepository.snapshots(acct.id),
+                  securities,
+                  acct.currency,
+                ),
+              ),
+            ]),
+        ),
+      };
     },
     /**
      * The overview with every position of every account, and what they were

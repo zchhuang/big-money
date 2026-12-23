@@ -154,6 +154,24 @@ test.describe('Wealth', () => {
     expect(await endOf()).toBe(start);
   });
 
+  test('keeps a week in view from tab to tab', async () => {
+    const over = page.getByRole('group', { name: 'Changes over' });
+    await over.getByRole('button', { name: 'Week' }).click();
+    await expect(wealthPage.side('Assets')).toContainText('past 7 days');
+
+    await page.getByRole('link', { name: 'What moved it' }).click();
+    const days = page.getByTestId('days-shown');
+    await expect(days).toHaveText('Dec 26 – Jan 1');
+    const netWorth = page
+      .getByRole('table', { name: 'Changes by account' })
+      .getByRole('row', { name: /^Net worth/ });
+    const start = await netWorth.getByRole('cell').first().innerText();
+    await page.getByRole('button', { name: 'Previous week' }).click();
+    await expect(days).toHaveText('Dec 19 – Dec 25');
+    // One week starts where the one before it ended.
+    expect(await netWorth.getByRole('cell').last().innerText()).toBe(start);
+  });
+
   test('counts a split mortgage payment at what it cost', async () => {
     await page.evaluate(async () => {
       const { $send } = window as unknown as {

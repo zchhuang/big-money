@@ -11,7 +11,7 @@ import {
 } from '@actual-app/core/shared/wealth/composition';
 import {
   holdsLatestOnly,
-  monthStart,
+  periodStart,
   summarizeClasses,
   summarizeTotal,
   WEALTH_CLASSES,
@@ -29,15 +29,17 @@ import { balanceColor } from '#util/moneyColor';
 import { ChangeFigure } from './ChangeFigure';
 import { CLASS_COLORS } from './classColors';
 import { CompositionTable } from './CompositionTable';
+import { PeriodPicker } from './PeriodPicker';
 import { RangePicker } from './RangePicker';
 import { totalNotes } from './totalNotes';
+import { useChangePeriod } from './useChangePeriod';
 import type { WealthState } from './useWealth';
-import { classLabel, withMinus } from './wealthLabels';
+import { classLabel, periodLabel, withMinus } from './wealthLabels';
 import { WealthNotes } from './WealthNotes';
 
-const RANGES = ['3M', '6M', '1Y', 'All'] as const;
+const RANGES = ['1W', '1M', '3M', '6M', '1Y', 'All'] as const;
 
-/** "What it's made of" (W9.1): each class of account, month by month. */
+/** "What it's made of" (W9.1): each class of account, month by month, or closer. */
 export function CompositionContent({
   accounts,
   today,
@@ -51,10 +53,12 @@ export function CompositionContent({
   const isPrivate = usePrivacyMode();
   const [range, setRange] = useState<(typeof RANGES)[number]>('6M');
 
-  const since = monthStart(today);
-  const total = summarizeTotal(accounts, since);
-  const classes = summarizeClasses(accounts, WEALTH_CLASSES, since);
-  const { months, step } = buildComposition(accounts, range, today);
+  const [period, setPeriod] = useChangePeriod();
+
+  const since = periodStart(period, today);
+  const total = summarizeTotal(accounts, since, today);
+  const classes = summarizeClasses(accounts, WEALTH_CLASSES, since, today);
+  const { months, unit, step } = buildComposition(accounts, range, today);
   const shown = STACK_ORDER.filter(
     entry =>
       classes.some(summary => summary.class === entry) ||
@@ -68,7 +72,13 @@ export function CompositionContent({
     ...month,
     tick: monthUtils.format(
       month.date,
-      step === 12 ? 'yyyy' : isLong ? "MMM ''yy" : 'MMM',
+      unit !== 'month'
+        ? 'MMM d'
+        : step === 12
+          ? 'yyyy'
+          : isLong
+            ? "MMM ''yy"
+            : 'MMM',
       locale,
     ),
     title:
@@ -76,13 +86,23 @@ export function CompositionContent({
         ? t('{{date}}, so far', {
             date: monthUtils.format(month.date, 'MMM d, yyyy', locale),
           })
-        : monthUtils.format(month.date, 'MMMM yyyy', locale),
+        : monthUtils.format(
+            month.date,
+            unit === 'month' ? 'MMMM yyyy' : 'MMM d, yyyy',
+            locale,
+          ),
     note:
       month.held.length > 0
         ? t("{{names}}: today's balance, not that month's", {
             names: month.held.map(entry => classLabel(t, entry)).join(', '),
           })
-        : undefined,
+        : month.waiting.length > 0
+          ? t("{{names}}: without the month's market move", {
+              names: month.waiting
+                .map(entry => classLabel(t, entry))
+                .join(', '),
+            })
+          : undefined,
   }));
 
   function balance({ value }: Total) {
@@ -122,7 +142,7 @@ export function CompositionContent({
     ),
   });
 
-  const notes = totalNotes(t, accounts, sources, locale);
+  const notes = totalNotes(t, accounts, sources, today, locale);
   if (months.some(month => month.isPartial)) {
     notes.push(t('Dashed, and marked partial: before every account counted.'));
   }
@@ -139,6 +159,9 @@ export function CompositionContent({
 
   return (
     <>
+      <View style={{ alignItems: isNarrowWidth ? 'stretch' : 'flex-start' }}>
+        <PeriodPicker period={period} onChange={setPeriod} />
+      </View>
       <StatStrip
         label={t('Net worth and what it is made of')}
         isCompact
@@ -146,7 +169,7 @@ export function CompositionContent({
           {
             label: t('Net worth'),
             isNetWorth: true,
-            ...cell(total, t('this month')),
+            ...cell(total, periodLabel(t, period)),
           },
           ...classes.map(entry => ({
             label: classLabel(t, entry.class),
@@ -177,7 +200,11 @@ export function CompositionContent({
             }}
           >
             <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
-              {step === 12 ? (
+              {unit === 'day' ? (
+                <Trans>The balance at the end of each day, today so far.</Trans>
+              ) : unit === 'week' ? (
+                <Trans>The balance every seven days, up to today.</Trans>
+              ) : step === 12 ? (
                 <Trans>Yearly balances, this month so far.</Trans>
               ) : step === 3 ? (
                 <Trans>Quarterly balances, this month so far.</Trans>
@@ -211,9 +238,25 @@ export function CompositionContent({
                 isPrivate ? '…' : withMinus(format(value, 'financial'))
               }
               height={isNarrowWidth ? 220 : isWide ? 460 : 340}
-              label={t('Net worth by type of account, month by month')}
+              label={
+                unit === 'day'
+                  ? t('Net worth by type of account, day by day')
+                  : unit === 'week'
+                    ? t('Net worth by type of account, week by week')
+                    : t('Net worth by type of account, month by month')
+              }
             />
-            <CompositionTable months={columns} classes={shown} />
+            <CompositionTable
+              label={
+                unit === 'day'
+                  ? t('Balances by day')
+                  : unit === 'week'
+                    ? t('Balances by week')
+                    : t('Balances by month')
+              }
+              months={columns}
+              classes={shown}
+            />
           </View>
         </View>
       )}

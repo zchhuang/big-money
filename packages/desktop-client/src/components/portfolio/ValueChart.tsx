@@ -159,7 +159,14 @@ export function ValueChart({
     monthUtils.differenceInCalendarDays(last.date, first.date) > 400
       ? "MMM ''yy"
       : 'MMM d';
-  const ticks = dayTicks(first.date, last.date, isNarrowWidth ? 3 : 7);
+  const isWeek =
+    monthUtils.differenceInCalendarDays(last.date, first.date) <= 7;
+  // A week names each of its days.
+  const ticks = dayTicks(
+    first.date,
+    last.date,
+    isNarrowWidth ? 3 : isWeek ? 8 : 7,
+  );
   // A known day with no known day beside it has no line to be on.
   const isAlone = (index: number) =>
     data[index]?.value !== null &&

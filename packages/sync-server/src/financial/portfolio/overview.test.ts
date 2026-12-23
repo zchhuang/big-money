@@ -681,6 +681,7 @@ describe('portfolio reads and owners', () => {
     expect(other.portfolioOverview({ now: friday })).toEqual({
       accounts: [],
       totals: [],
+      dailyValues: {},
     });
   });
 

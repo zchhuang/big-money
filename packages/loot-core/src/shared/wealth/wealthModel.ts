@@ -1,6 +1,9 @@
 import * as monthUtils from '#shared/months';
 import type { AccountEntity, FinancialAccountEntity } from '#types/models';
 
+import { cutsWholeMove } from './spreadValuations';
+import type { WholeMove } from './spreadValuations';
+
 /** The groups of the balance sheet, assets first. */
 export const ASSET_CLASSES = [
   'cash',
@@ -12,7 +15,7 @@ export const LIABILITY_CLASSES = ['card', 'loan'] as const;
 export const WEALTH_CLASSES = [...ASSET_CLASSES, ...LIABILITY_CLASSES] as const;
 export type WealthClass = (typeof WEALTH_CLASSES)[number];
 
-export const WEALTH_RANGES = ['1M', '3M', '6M', '1Y', 'All'] as const;
+export const WEALTH_RANGES = ['1W', '1M', '3M', '6M', '1Y', 'All'] as const;
 export type WealthRange = (typeof WEALTH_RANGES)[number];
 
 /** One account's rows on one day, added up. */
@@ -84,6 +87,8 @@ export type WealthAccount = {
   maybeSameAs: ReadonlyArray<AccountEntity['id']>;
   /** The last day a row changed it. */
   lastChangedOn: string | null;
+  /** Moves in the market known only by the month, not by the day. */
+  wholeMoves: WholeMove[];
   days: LedgerDay[];
 };
 
@@ -193,14 +198,21 @@ function sum(values: readonly number[]) {
 }
 
 /**
- * How much the account changed after `since`. Its starting balance is not a
- * change. Null when the balance or its past is unknown.
+ * How much the account changed after `since`, up to `today`. Its starting
+ * balance is not a change. Null when the balance or its past is unknown.
  */
 export function changeSince(
   account: WealthAccount,
   since: string,
+  today: string,
 ): number | null {
-  if (account.balance === null || !account.hasHistory) return null;
+  if (
+    account.balance === null ||
+    !account.hasHistory ||
+    cutsWholeMove(account.wholeMoves, since, today)
+  ) {
+    return null;
+  }
   return sum(
     account.days
       .filter(day => day.date > since)
@@ -242,6 +254,7 @@ export function summarizeClasses(
   accounts: readonly WealthAccount[],
   classes: readonly WealthClass[],
   since: string,
+  today: string,
 ): ClassSummary[] {
   return classes.flatMap(entry => {
     const members = accounts.filter(account => account.class === entry);
@@ -250,7 +263,9 @@ export function summarizeClasses(
         account.continuedBy === null &&
         (!account.closed || account.balance !== 0),
     );
-    const change = addUp(members.map(account => changeSince(account, since)));
+    const change = addUp(
+      members.map(account => changeSince(account, since, today)),
+    );
     if (listed.length === 0 && !change.value) return [];
     return [
       {
@@ -266,10 +281,11 @@ export function summarizeClasses(
 export function summarizeTotal(
   accounts: readonly WealthAccount[],
   since: string,
+  today: string,
 ) {
   return {
     balance: addUp(accounts.map(account => account.balance)),
-    change: addUp(accounts.map(account => changeSince(account, since))),
+    change: addUp(accounts.map(account => changeSince(account, since, today))),
   };
 }
 
@@ -278,6 +294,11 @@ export type WealthPoint = {
   value: number;
   /** An account with a starting balance had not been added by this day. */
   isPartial: boolean;
+  /**
+   * What it gained or lost since the point before, without what was only
+   * added. Null on the first point, and when part of it is unknown.
+   */
+  change: number | null;
 };
 export type WealthJoin = { date: string; names: string[] };
 export type WealthSeries = {
@@ -289,18 +310,22 @@ export type WealthSeries = {
 // Past this many days the line takes one point a week, ending today.
 const DAILY_LIMIT = 190;
 
+const MONTHS_IN = { '1M': 1, '3M': 3, '6M': 6, '1Y': 12 } as const;
+
 /** The last day before the range: changes after it are the range's. */
 export function rangeStart(
   range: WealthRange,
   today: string,
   earliest: string | null,
 ): string {
-  const months = { '1M': 1, '3M': 3, '6M': 6, '1Y': 12, All: null }[range];
   const first = earliest ?? today;
-  if (months === null) return first;
-  const start = monthUtils.dayFromDate(
-    monthUtils.parseDate(subtractMonths(today, months)),
-  );
+  if (range === 'All') return first;
+  const start =
+    range === '1W'
+      ? periodStart('week', today)
+      : monthUtils.dayFromDate(
+          monthUtils.parseDate(subtractMonths(today, MONTHS_IN[range])),
+        );
   return start < first ? first : start;
 }
 
@@ -342,11 +367,14 @@ export function buildSeries(
   );
 
   const byDate = new Map<string, number>();
+  const gains = new Map<string, number>();
   for (const { days } of known) {
-    for (const { date, amount } of days) {
+    for (const { date, amount, opening } of days) {
       byDate.set(date, (byDate.get(date) ?? 0) + amount);
+      gains.set(date, (gains.get(date) ?? 0) + amount - opening);
     }
   }
+  const wholeMoves = known.flatMap(account => account.wholeMoves);
   const dates = [...byDate.keys()].sort();
 
   const all = monthUtils.dayRangeInclusive(start, today);
@@ -361,12 +389,22 @@ export function buildSeries(
 
   let value = 0;
   let next = 0;
-  const points = shown.map(date => {
+  const points = shown.map((date, index) => {
+    let gain = 0;
     while (next < dates.length && dates[next] <= date) {
       value += byDate.get(dates[next]) ?? 0;
+      gain += gains.get(dates[next]) ?? 0;
       next++;
     }
-    return { date, value, isPartial: date < lastJoin };
+    return {
+      date,
+      value,
+      isPartial: date < lastJoin,
+      change:
+        index === 0 || cutsWholeMove(wholeMoves, shown[index - 1], date)
+          ? null
+          : gain,
+    };
   });
 
   const joins = new Map<string, string[]>();
@@ -392,6 +430,16 @@ export function earliestDay(accounts: readonly WealthAccount[]): string | null {
   }, null);
 }
 
+/** What a change is measured over: today, the past 7 days, or this month. */
+export const CHANGE_PERIODS = ['day', 'week', 'month'] as const;
+export type ChangePeriod = (typeof CHANGE_PERIODS)[number];
+
+/** The last day before the period that ends on `end`. */
+export function periodStart(period: ChangePeriod, end: string): string {
+  if (period === 'month') return monthStart(end);
+  return monthUtils.subDays(end, period === 'week' ? 7 : 1);
+}
+
 /** The last day of the month before `today`'s. */
 export function monthStart(today: string): string {
   return monthUtils.lastDayOfMonth(
@@ -405,7 +453,7 @@ export function monthStart(today: string): string {
  */
 export function percentChange(
   change: Total,
-  first: WealthPoint | undefined,
+  first: Pick<WealthPoint, 'value' | 'isPartial'> | undefined,
 ): number | null {
   if (
     change.value === null ||

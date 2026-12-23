@@ -1,5 +1,6 @@
 import * as monthUtils from '@actual-app/core/shared/months';
 import { countUnmapped } from '@actual-app/core/shared/wealth/buildAccounts';
+import { cutsWholeMove } from '@actual-app/core/shared/wealth/spreadValuations';
 import { holdsLatestOnly } from '@actual-app/core/shared/wealth/wealthModel';
 import type { WealthAccount } from '@actual-app/core/shared/wealth/wealthModel';
 import type { WealthSources } from '@actual-app/core/shared/wealth/wealthSources';
@@ -12,6 +13,7 @@ export function totalNotes(
   t: TFunction,
   accounts: readonly WealthAccount[],
   sources: WealthSources,
+  today: string,
   locale: ReturnType<typeof useLocale>,
 ): string[] {
   const unread = accounts.filter(
@@ -74,6 +76,19 @@ export function totalNotes(
       t(
         'Changes leave out {{names}}: past balances are unknown, so the chart holds the latest one.',
         { names: nameList(held) },
+      ),
+    );
+  }
+  const monthly = accounts.filter(
+    account =>
+      cutsWholeMove(account.wholeMoves, monthUtils.subDays(today, 1), today) ||
+      cutsWholeMove(account.wholeMoves, monthUtils.subDays(today, 7), today),
+  );
+  if (monthly.length > 0) {
+    notes.push(
+      t(
+        'Daily and weekly changes leave out {{names}}: its market value is known by the month only.',
+        { names: nameList(monthly) },
       ),
     );
   }

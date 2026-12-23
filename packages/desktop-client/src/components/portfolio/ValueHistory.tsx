@@ -18,11 +18,11 @@ import { ValueChart } from './ValueChart';
 import {
   isStale,
   pointsInRange,
-  PORTFOLIO_RANGES,
   splitChange,
+  VALUE_RANGES,
   valuePoints,
 } from './valueSplit';
-import type { PortfolioRange } from './valueSplit';
+import type { ValueRange } from './valueSplit';
 
 type ValueHistoryProps = {
   points: readonly PortfolioHistoryPoint[];
@@ -35,7 +35,7 @@ export function ValueHistory({ points, money }: ValueHistoryProps) {
   const { isNarrowWidth } = useResponsive();
   const locale = useLocale();
   const isPrivate = usePrivacyMode();
-  const [range, setRange] = useState<PortfolioRange>('All');
+  const [range, setRange] = useState<ValueRange>('All');
 
   const first = points.at(0);
   const last = points.at(-1);
@@ -62,7 +62,7 @@ export function ValueHistory({ points, money }: ValueHistoryProps) {
   const split = splitChange(shown);
   const line = valuePoints(shown);
   const picker = (
-    <RangePicker ranges={PORTFOLIO_RANGES} range={range} onChange={setRange} />
+    <RangePicker ranges={VALUE_RANGES} range={range} onChange={setRange} />
   );
   const value = last.value === null ? null : BigInt(last.value.minor);
 

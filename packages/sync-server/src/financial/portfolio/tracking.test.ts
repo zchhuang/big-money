@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
+import { spreadValuations } from '@actual-app/core/shared/wealth/spreadValuations';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -390,6 +391,45 @@ describe('tracking account plan', () => {
     }
   });
 
+  it('sends the days that tell each monthly row apart exactly', () => {
+    const reads: Array<[string, SourcePosition[]]> = [
+      ['2026-12-28T21:00:00.000Z', repriced('12000', '2026-12-28', '600000')],
+      ['2026-12-29T21:00:00.000Z', unpriced()],
+      ['2026-12-30T21:00:00.000Z', repriced('13000', '2026-12-30', '650000')],
+      ['2027-01-04T21:00:00.000Z', repriced('12500', '2027-01-04', '625000')],
+      ['2027-01-05T21:00:00.000Z', repriced('12700', '2027-01-05', '635000')],
+    ];
+    reads.forEach(([at, positions], index) =>
+      readAgain(index + 2, at, positions),
+    );
+    const id = taxable();
+    const rows = (plan().valuations ?? [])
+      .filter(entry => entry.financialAccountId === id)
+      .map(({ transaction }) => ({
+        account: 'actual-brokerage',
+        imported_id: transaction.imported_id,
+        date: transaction.date,
+        amount: transaction.amount,
+      }));
+    const overview = store.portfolioOverview({ fileId: 'budget-a' });
+    // Mapped accounts only, and never a day with a holding unpriced.
+    expect(Object.keys(overview.dailyValues ?? {})).toEqual([id]);
+    expect(overview.dailyValues?.[id].map(({ date }) => date)).not.toContain(
+      '2026-12-29',
+    );
+
+    const { totals, wholeMoves } = spreadValuations(
+      { totals: rows, startingRows: [], sourceRows: rows, today: '2027-01-05' },
+      { portfolio: overview },
+    );
+    expect(wholeMoves.size).toBe(0);
+    expect(
+      totals.filter(({ amount }) => amount !== 0).map(({ date }) => date),
+    ).toEqual(['2026-12-28', '2026-12-30', '2027-01-04', '2027-01-05']);
+    const sum = (list: Array<{ amount: number }>) =>
+      list.reduce((total, { amount }) => total + amount, 0);
+    expect(sum(totals)).toBe(sum(rows));
+  });
   it('has no rows, and an unknown balance, when no read valued every holding', () => {
     const other = createFinancialStore(db, vault, 'profile-b');
     other.ingestBatch(

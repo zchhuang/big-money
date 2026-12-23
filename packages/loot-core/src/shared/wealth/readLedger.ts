@@ -82,7 +82,9 @@ export async function readWealthLedger(
       ),
       rows<WealthLedger['sourceRows'][number]>(
         reader,
-        q('transactions').filter(FROM_BANK).select(['account', 'imported_id']),
+        q('transactions')
+          .filter(FROM_BANK)
+          .select(['account', 'imported_id', 'date', 'amount']),
       ),
       Promise.all(
         accountIds.map(

@@ -1,3 +1,5 @@
+import type { ChangePeriod } from '#shared/wealth/wealthModel';
+
 import type { DiscoverScheduleEntity } from './models';
 
 export type FeatureFlag =
@@ -148,6 +150,7 @@ export type LocalPrefs = Partial<{
   reportsViewSummary: boolean;
   reportsViewLabel: boolean;
   sidebarWidth: number;
+  'wealth.changePeriod': ChangePeriod;
   'mobile.showSpentColumn': boolean;
   'mobile.bankSyncProvidersCollapsed': boolean;
   /**
