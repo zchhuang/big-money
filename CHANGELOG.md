@@ -3,6 +3,21 @@
 Big Money's releases, newest first. `yarn version:bump` writes each entry from
 the notes in `upcoming-release-notes/`; see docs/big-money/RELEASES.md.
 
+## 1.12.0 (2026-12-23)
+
+### Features
+
+- Look up any US stock, ETF or mutual fund from the Portfolio page or app search, held or not, and open its own page with its price, day change, chart and year in figures. Price charts of stocks and ETFs gain 1D and 5D, drawn during the day where your Tiingo plan includes it. ([#234](https://github.com/zchhuang/big-money/pull/234))
+
+### Enhancements
+
+- See what changed today and over the past 7 days on Wealth, step through the changes a day or a week at a time, and show the net worth and portfolio charts over one week with a new 1W range. ([#233](https://github.com/zchhuang/big-money/pull/233))
+
+### Maintenance
+
+- Show the app's main pages in the README, with invented data. ([#232](https://github.com/zchhuang/big-money/pull/232))
+- Give every deploy its own version and a changelog entry: `yarn version:bump` writes CHANGELOG.md, takes `major` for big changes, and the server's `deploy` refuses a version that did not move up. ([#222](https://github.com/zchhuang/big-money/pull/222))
+
 ## 1.11.0 (2026-12-23)
 
 ### Features
