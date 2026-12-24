@@ -111,6 +111,13 @@ Since 2026-12-22, a holding's page (`components/portfolio/`):
   dashed level, hidden in privacy mode. Without a key, for a ticker no
   provider knows, or when market data cannot be reached, it draws the closes
   the broker sent, as before, and says why.
+- **The whole portfolio through a day.** Since 2026-12-24 the value chart of the
+  portfolio page and of each investment account has 1D (`DayValue.tsx`,
+  `intradayValue.ts`, pure): the shares held now times each stock's and ETF's
+  price through the latest session, with the change from the close before.
+  Everything else stays at its last value, and the note counts it. It asks
+  `market-data-intraday` once per ticker, for the 25 largest, with
+  `maxAgeMinutes` at two minutes per ticker.
 - **Value over time** (`marketValue.ts`, pure). When every account that holds
   it, or traded it, has its activity read from a day on, through its last
   holdings read, with nothing refused, the shares held each day are worked
@@ -202,14 +209,14 @@ the tickers stored on the server (`source: 'stored'`), and `history` reads only
 stored bars (`storedOnly: true`). Both still need a saved Tiingo or Alpha
 Vantage key on the profile, as with a login.
 
-| Route                         | Handler                    | Body                                           |
-| ----------------------------- | -------------------------- | ---------------------------------------------- |
-| `GET /market-data/settings`   | `market-data-settings-get` |                                                |
-| `PATCH /market-data/settings` | `market-data-settings-set` | `{tiingoKey?, alphaVantageKey?}`, null removes |
-| `POST /market-data/search`    | `market-data-search`       | `{query}`, 1–64 characters                     |
-| `POST /market-data/quote`     | `market-data-quotes`       | `{symbols}`, 1–50 tickers                      |
-| `POST /market-data/history`   | `market-data-history`      | `MarketHistoryQuery`, below                    |
-| `POST /market-data/intraday`  | `market-data-intraday`     | `{symbol, range}`, range `1d` or `5d`          |
+| Route                         | Handler                    | Body                                            |
+| ----------------------------- | -------------------------- | ----------------------------------------------- |
+| `GET /market-data/settings`   | `market-data-settings-get` |                                                 |
+| `PATCH /market-data/settings` | `market-data-settings-set` | `{tiingoKey?, alphaVantageKey?}`, null removes  |
+| `POST /market-data/search`    | `market-data-search`       | `{query}`, 1–64 characters                      |
+| `POST /market-data/quote`     | `market-data-quotes`       | `{symbols}`, 1–50 tickers                       |
+| `POST /market-data/history`   | `market-data-history`      | `MarketHistoryQuery`, below                     |
+| `POST /market-data/intraday`  | `market-data-intraday`     | `{symbol, range, maxAgeMinutes?}`, `1d` or `5d` |
 
 Types are in `packages/loot-core/src/types/models/market-data.ts`. Refusals:
 `market-data-no-key` (409), `market-data-not-found` (404),
@@ -284,6 +291,11 @@ session, else the last price of the session before it), `isOpen`, `fetchedAt`
 and `stale` (kept bars were sent because the provider could not be asked).
 Outside market hours `1d` is the last session with bars. Bars outside the
 regular session are left out.
+
+`maxAgeMinutes` (5, the default, to 60) lets the caller take older kept bars
+while the market is open, so adding up many tickers stays inside the key's
+hourly limit. It applies only once the kept bars reach today's session; until
+then they are asked for again after five minutes.
 
 **Plan caveat.** Whether Tiingo's free plan answers IEX's historical intraday
 prices is not confirmed: its pages list the free plan's request limits and

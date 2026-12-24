@@ -57,7 +57,9 @@ export function RangePicker<Range extends ChartRange>({
             style={{
               flex: isNarrowWidth ? 1 : undefined,
               minHeight: isNarrowWidth ? 40 : undefined,
-              padding: '4px 8px',
+              // Nine ranges fit a 375px phone.
+              minWidth: isNarrowWidth ? 0 : undefined,
+              padding: isNarrowWidth ? '4px 0' : '4px 8px',
               borderRadius: 0,
               color: isSelected ? theme.pageText : theme.pageTextSubdued,
               fontWeight: isSelected ? 600 : 400,

@@ -1032,4 +1032,138 @@ describe('PortfolioPage', () => {
     ).toBeTruthy();
     expect(screen.queryByText(/From the market/)).toBeNull();
   });
+
+  describe('the latest session (1D)', () => {
+    const point = (date: string, value: string) => ({
+      date,
+      value: usd(value),
+      unknownValues: 0,
+      added: usd('0'),
+      addedSince: '2026-12-01',
+      started: usd('0'),
+    });
+    const history = [
+      {
+        currency: usdEach,
+        points: [point('2026-12-01', '300000'), point('2026-12-10', '327577')],
+      },
+    ];
+    const bar = (time: string, units: string) => ({
+      time,
+      open: null,
+      high: null,
+      low: null,
+      close: { ...usdEach, units },
+    });
+
+    /** Answers prices during the day by ticker, or why there are none. */
+    function answerIntraday(reply: (symbol: string) => unknown) {
+      const answered = vi.mocked(send).getMockImplementation();
+      vi.mocked(send).mockImplementation((async (
+        name: string,
+        args: { symbol: string },
+      ) =>
+        name === 'market-data-intraday'
+          ? reply(args.symbol)
+          : answered?.(name as never)) as unknown as typeof send);
+    }
+
+    it('adds up the holdings through the day, and says what stays still', async () => {
+      replies = [
+        {
+          data: {
+            accounts: [account('Taxable')],
+            totals: [totals()],
+            positions: [
+              position('FIXA', 'Taxable'),
+              position('FUND', 'Taxable', { type: 'mutual fund' }),
+            ],
+            history,
+          },
+        },
+      ];
+      answerIntraday(symbol => ({
+        data: {
+          instrument: {
+            symbol,
+            name: null,
+            assetType: 'stock',
+            exchange: null,
+            isActive: true,
+          },
+          range: '1d',
+          intervalMinutes: 5,
+          bars: [
+            bar('2026-12-10T14:30:00.000Z', '10050'),
+            bar('2026-12-10T14:35:00.000Z', '9900'),
+          ],
+          sessions: [
+            {
+              day: '2026-12-10',
+              opensAt: '2026-12-10T14:30:00.000Z',
+              closesAt: '2026-12-10T21:00:00.000Z',
+            },
+          ],
+          previousClose: { ...usdEach, units: '10000' },
+          isOpen: false,
+          fetchedAt: '2026-12-10T22:00:00.000Z',
+          stale: false,
+        },
+      }));
+      renderPage();
+      await userEvent.click(await screen.findByRole('button', { name: '1D' }));
+      // Ten shares a dollar lower, of 2,000.00 held.
+      expect(
+        (await screen.findByRole('group', { name: 'Change over the day' }))
+          .textContent,
+      ).toMatch(/[−-]10\.00 −0\.50% since the close before Thu, Dec 10/);
+      expect(
+        screen.getByText(
+          /1 holding with no prices during the day stays at its last value/,
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole('group', {
+          name: /Value during the session of Thu, Dec 10, now 1,990\.00/,
+        }),
+      ).toBeTruthy();
+    });
+
+    it('says why there are none, and goes back to the longer ranges', async () => {
+      replies = [
+        {
+          data: {
+            accounts: [account('Taxable')],
+            totals: [totals()],
+            positions: [position('FIXA', 'Taxable')],
+            history,
+          },
+        },
+      ];
+      answerIntraday(() => ({ error: 'market-data-plan-refused' }));
+      renderPage();
+      await userEvent.click(await screen.findByRole('button', { name: '1D' }));
+      expect(
+        await screen.findByText(/need a Tiingo plan that includes IEX/),
+      ).toBeTruthy();
+      await userEvent.click(screen.getByRole('button', { name: 'All' }));
+      expect(await screen.findByText(/From the market/)).toBeTruthy();
+    });
+
+    it('is not offered when nothing held has prices during the day', async () => {
+      replies = [
+        {
+          data: {
+            accounts: [account('Taxable')],
+            totals: [totals()],
+            positions: [position('FUND', 'Taxable', { type: 'mutual fund' })],
+            history,
+          },
+        },
+      ];
+      renderPage();
+      expect(await screen.findByRole('button', { name: '1W' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: '1D' })).toBeNull();
+    });
+  });
 });

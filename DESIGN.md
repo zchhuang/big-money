@@ -896,6 +896,9 @@ with its full detail, under a short summary. `components/portfolio/`.
 - **The star** on a security's page: "Watch" on a 1px Line button with an
   outline star, or the list's name with a filled Chalk star when it is on
   one. It opens the lists to tick, and a new one.
+- **The value chart's 1D:** the latest session as one solid line, with no "what
+  you put in" line, its change and percent since the close before above it. The
+  note under it counts the holdings that stay at their last value.
 - **Names that open a page** are underlined, in the color of the text around them.
 - **Not known:** "unknown", dim; "not yet" for a price that is a day behind.
   Never 0.00. A sum that leaves something out carries `*` and a note under the

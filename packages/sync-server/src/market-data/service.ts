@@ -67,16 +67,27 @@ export function createIntradayMemory(): IntradayMemory {
 
 /** Tickers whose intraday bars are kept at once; the oldest goes first. */
 const INTRADAY_KEPT = 200;
-/** A new bar every five minutes while trading. */
-const INTRADAY_FRESH_MS = 5 * 60_000;
 
 /**
  * Bars fetched while trading are old once it closes, since the session's
- * last bars came after; fetched after the close, they last an hour.
+ * last bars came after; fetched after the close, they last an hour. While
+ * trading they last `maxAgeMinutes`, but only once they reach today's
+ * session: until then they are asked for as often as there is a new bar.
  */
-function isIntradayFresh(fetchedAt: number, time: number) {
-  if (isMarketOpen(time)) return time - fetchedAt < INTRADAY_FRESH_MS;
-  return !isMarketOpen(fetchedAt) && time - fetchedAt < 60 * 60_000;
+function isIntradayFresh(
+  { bars, fetchedAt }: { bars: MarketIntradayBar[]; fetchedAt: number },
+  time: number,
+  maxAgeMinutes: number,
+) {
+  if (!isMarketOpen(time)) {
+    return !isMarketOpen(fetchedAt) && time - fetchedAt < 60 * 60_000;
+  }
+  const last = bars.at(-1);
+  const hasToday =
+    last !== undefined &&
+    newYorkDay(Date.parse(last.time)) === newYorkDay(time);
+  const minutes = hasToday ? maxAgeMinutes : FETCH_MINUTES;
+  return time - fetchedAt < minutes * 60_000;
 }
 
 export type MarketDataServiceOptions = {
@@ -462,7 +473,7 @@ export function createMarketDataService({
    * kept, those are sent, marked stale. Nothing is stored.
    */
   async function intraday(
-    { symbol, range }: MarketIntradayQuery,
+    { symbol, range, maxAgeMinutes = FETCH_MINUTES }: MarketIntradayQuery,
     signal?: AbortSignal,
   ): Promise<MarketIntraday> {
     const provider = requireTiingo();
@@ -471,7 +482,7 @@ export function createMarketDataService({
     }
     let kept = intradayMemory.bars.get(symbol);
     let stale = false;
-    if (!kept || !isIntradayFresh(kept.fetchedAt, now())) {
+    if (!kept || !isIntradayFresh(kept, now(), maxAgeMinutes)) {
       try {
         kept = await once(`intraday:${profileId}:${symbol}`, () =>
           fetchIntraday(provider, symbol, signal),
