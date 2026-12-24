@@ -54,6 +54,10 @@ import { plaidConnectionCheck } from './plaid/store';
 import { readEncryptionKey } from './plaid/user-ownership-migration';
 import { createVault } from './plaid/vault';
 import { sealWaitingSecrets } from './profiles/secrets';
+import {
+  createTradeOrders,
+  createTradeOrdersRouter,
+} from './trade-orders/index';
 import { errorMiddleware } from './util/middlewares';
 import { isRateLimited } from './util/rate-limit';
 import { createWatchlists, createWatchlistsRouter } from './watchlists/index';
@@ -258,6 +262,19 @@ app.use(
     const vaultKey = alertsVaultKey();
     return vaultKey
       ? createWatchlists(getAccountDb().db, createVault(vaultKey), profileId)
+      : null;
+  }),
+);
+
+// The trade log (W5): orders a person placed at their broker, logged by
+// hand, sealed with the server's vault key and owned by the profile. Big
+// Money never places an order.
+app.use(
+  '/trade-orders',
+  createTradeOrdersRouter(profileId => {
+    const vaultKey = alertsVaultKey();
+    return vaultKey
+      ? createTradeOrders(getAccountDb().db, createVault(vaultKey), profileId)
       : null;
   }),
 );

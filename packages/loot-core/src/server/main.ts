@@ -48,6 +48,7 @@ import { fullSync, setSyncingMode } from './sync';
 import { app as syncApp } from './sync/app';
 import { app as tagsApp } from './tags/app';
 import { app as toolsApp } from './tools/app';
+import { app as tradeOrdersApp } from './trade-orders/app';
 import { app as transactionsApp } from './transactions/app';
 import * as rules from './transactions/transaction-rules';
 import { redo, undo } from './undo';
@@ -159,6 +160,7 @@ app.combine(
   serverBackupsApp,
   inferenceApp,
   marketDataApp,
+  tradeOrdersApp,
   watchlistsApp,
   categorizationApp,
   moneyOwedApp,

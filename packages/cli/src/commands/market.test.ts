@@ -238,6 +238,46 @@ describe('actual market watchlist', () => {
   });
 });
 
+describe('actual market orders', () => {
+  it('gives one row an order, as logged', async () => {
+    answers['trade-orders-get'] = {
+      data: [
+        {
+          id: 'o1',
+          accountId: 'fixture-account',
+          symbol: 'FIXA',
+          assetType: 'etf',
+          side: 'buy',
+          size: { kind: 'shares', quantity: { units: '25', scale: 1 } },
+          pricing: {
+            type: 'limit',
+            limit: { code: 'USD', scale: 2, minor: '4150' },
+          },
+          timeInForce: { kind: 'day' },
+          status: 'placed',
+          placedAt: '2026-12-21T15:10:00.000Z',
+          brokerOrderId: 'C12ABCD',
+          rationale: 'A fixture reason',
+          notes: null,
+          watchlistItemId: null,
+          fillActivityIds: [],
+          createdAt: '2026-12-21T15:00:00.000Z',
+          updatedAt: '2026-12-21T15:10:00.000Z',
+          isLikelyExpired: true,
+        },
+      ],
+    };
+    await run(['--format', 'csv', 'market', 'orders']);
+    expect(sent).toEqual([['trade-orders-get', undefined]]);
+    expect(stdout).toBe(
+      'logged,placed,account,ticker,side,shares,amount,type,limit,stop,trail,time_in_force,good_till,status,likely_expired,broker_order,rationale,notes\n' +
+        '2026-12-21T15:00:00.000Z,2026-12-21T15:10:00.000Z,fixture-account,FIXA,buy,2.5,,limit,41.50,,,day,,placed,true,C12ABCD,A fixture reason,\n',
+    );
+    await run(['market', 'orders', 'other']);
+    expect(stderr).toContain('No order for OTHER is logged.');
+  });
+});
+
 describe('prices as decimals', () => {
   it('keeps every digit', () => {
     expect(decimalOf(usd('5', 4))).toBe('0.0005');
