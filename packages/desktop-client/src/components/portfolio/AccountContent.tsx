@@ -105,6 +105,8 @@ export function AccountContent({
                   ...point,
                   started: { ...currency, minor: '0' },
                 }))}
+                positions={positions}
+                currency={currency}
                 money={money}
               />
             </>

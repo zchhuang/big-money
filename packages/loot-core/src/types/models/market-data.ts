@@ -165,6 +165,12 @@ export type MarketSession = {
 export type MarketIntradayQuery = {
   symbol: string;
   range: MarketIntradayRange;
+  /**
+   * How old kept bars of today's session may be, 5 (the default) to 60
+   * minutes. Adding up a whole portfolio asks for one ticker each, so it
+   * takes older bars to stay inside the key's hourly limit.
+   */
+  maxAgeMinutes?: number;
 };
 
 export type MarketIntraday = {

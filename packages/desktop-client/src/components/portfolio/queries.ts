@@ -177,7 +177,7 @@ export const marketQueries = {
         return { kind: 'ready', intraday: result.data };
       },
       // A bar every five minutes; the server keeps them as long.
-      staleTime: 5 * 60_000,
+      staleTime: (query.maxAgeMinutes ?? 5) * 60_000,
       retry: false,
     }),
   search: (query: string) =>
