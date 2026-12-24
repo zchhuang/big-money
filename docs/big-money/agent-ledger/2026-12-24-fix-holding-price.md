@@ -2,7 +2,7 @@
 
 - Workstream: W5.1 (holdings read model) and W5.8 (price chart) fixes, seen
   live on 1.12.0. Branch `claude/fix-holding-price`, from main `00bfbcb`.
-- **Price (L070).** A holding page showed a price dated a day whose kept close
+- **Price (L072).** A holding page showed a price dated a day whose kept close
   on the same page was another figure, and worked its value and day change out
   from it. The broker had sent an older price under the newer date
   (`priceAsOf`); the header shows `pricedOn`, which came from that date, and

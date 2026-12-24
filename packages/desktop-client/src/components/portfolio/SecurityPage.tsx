@@ -14,6 +14,7 @@ import { PriceChart } from './PriceChart';
 import { marketQueries, portfolioQueries } from './queries';
 import { SecurityFigures } from './SecurityFigures';
 import { SecuritySummary } from './SecuritySummary';
+import { WatchlistStar } from './WatchlistStar';
 
 /** A ticker as the server takes it (market-data `parseSymbol`), or null. */
 function tickerOf(value: string): string | null {
@@ -95,6 +96,7 @@ export function SecurityPage() {
           instrument={instrument}
           quote={quote.data?.kind === 'ready' ? quote.data.quote : null}
           holdingId={holdingOf(positions, symbol, instrument.assetType)}
+          actions={<WatchlistStar instrument={instrument} />}
         />
         <View role="region" aria-label={t('Price')} style={{ gap: 10 }}>
           <PriceChart

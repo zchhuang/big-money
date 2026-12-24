@@ -13,9 +13,13 @@ import { usePrivacyMode } from '#hooks/usePrivacyMode';
 
 import { Amount } from './Amount';
 import { ChartKey } from './ChartKey';
-import type { MoneyFormat } from './usePortfolioMoney';
+import { DayValue } from './DayValue';
+import type { PortfolioPosition } from './holdingRows';
+import { dayTickers } from './intradayValue';
+import type { MoneyFormat, PortfolioCurrency } from './usePortfolioMoney';
 import { ValueChart } from './ValueChart';
 import {
+  DAY_AND_VALUE_RANGES,
   isStale,
   pointsInRange,
   splitChange,
@@ -26,16 +30,24 @@ import type { ValueRange } from './valueSplit';
 
 type ValueHistoryProps = {
   points: readonly PortfolioHistoryPoint[];
+  /** What is held now, in `currency`: its prices during the day are 1D. */
+  positions: readonly PortfolioPosition[];
+  currency: PortfolioCurrency;
   money: MoneyFormat;
 };
 
 /** The value over time, with how much of its change was put in. */
-export function ValueHistory({ points, money }: ValueHistoryProps) {
+export function ValueHistory({
+  points,
+  positions,
+  currency,
+  money,
+}: ValueHistoryProps) {
   const { t } = useTranslation();
   const { isNarrowWidth } = useResponsive();
   const locale = useLocale();
   const isPrivate = usePrivacyMode();
-  const [range, setRange] = useState<ValueRange>('All');
+  const [range, setRange] = useState<ValueRange | '1D'>('All');
 
   const first = points.at(0);
   const last = points.at(-1);
@@ -57,13 +69,30 @@ export function ValueHistory({ points, money }: ValueHistoryProps) {
     );
   }
 
+  const tickers = dayTickers(positions, currency.code);
+  const picker = (
+    <RangePicker
+      ranges={tickers.length > 0 ? DAY_AND_VALUE_RANGES : VALUE_RANGES}
+      range={range}
+      onChange={setRange}
+    />
+  );
+  if (range === '1D' && tickers.length > 0) {
+    return (
+      <DayValue
+        tickers={tickers}
+        positions={positions}
+        currency={currency}
+        money={money}
+        picker={picker}
+      />
+    );
+  }
+
   const today = monthUtils.currentDay();
-  const shown = pointsInRange(points, range, today);
+  const shown = pointsInRange(points, range === '1D' ? 'All' : range, today);
   const split = splitChange(shown);
   const line = valuePoints(shown);
-  const picker = (
-    <RangePicker ranges={VALUE_RANGES} range={range} onChange={setRange} />
-  );
   const value = last.value === null ? null : BigInt(last.value.minor);
 
   return (

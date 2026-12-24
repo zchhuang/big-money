@@ -171,6 +171,7 @@ export const EVENTS = {
       'refresh',
       'backup',
       'market-data',
+      'watchlists',
     ),
     fatal: flag,
     ...error,

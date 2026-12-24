@@ -50,6 +50,19 @@ test.describe('Portfolio', () => {
     await expect(page).toMatchThemeScreenshots();
   });
 
+  test('draws the latest session of everything held', async () => {
+    const range = page.getByRole('group', { name: 'Chart range' });
+    await range.getByRole('button', { name: '1D' }).click();
+    await expect(
+      page.getByRole('group', { name: 'Change over the day' }),
+    ).toContainText('since the close before Thu, Dec 10');
+    await expect(
+      page.getByText('This is the session of Thu, Dec 10.'),
+    ).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(page).toMatchThemeScreenshots();
+  });
+
   test('filters the holdings to one account, and groups them', async () => {
     const { holdings } = portfolioPage;
     await holdings.getByRole('button', { name: 'All accounts' }).click();

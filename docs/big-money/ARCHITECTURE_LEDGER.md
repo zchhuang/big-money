@@ -2232,6 +2232,9 @@ Contract: [MARKET_DATA.md](MARKET_DATA.md#intraday), `MarketIntraday` in
 - **A security's page reads only market data and the holdings read model.**
   "You hold this" matches a holding by ticker and kind (L034) on the client;
   the financial module still does not read market storage (L068).
+- **The portfolio's day is added up on the client** (2026-12-24), from one
+  intraday answer per ticker and the holdings read model, for the same reason:
+  no server module reads both. `maxAgeMinutes` keeps it inside the hourly limit.
 
 Rejected:
 
@@ -2242,7 +2245,55 @@ Rejected:
 - A 1W calendar range: a holiday week would draw four sessions under a name
   that says a week.
 
-### L070 — A position takes a newer close kept for it; the broker's figures are checked at its own price
+### L070 — Watchlists are the profile's, sealed; prices and "held" are read, never stored
+
+**Status:** implemented on `claude/watchlists` (2026-12-24, W5). Migration
+`1798800000000-watchlists`. Contract:
+[FINANCIAL_DATA.md](FINANCIAL_DATA.md#watchlists), `Watchlist` in
+`loot-core/src/types/models/watchlist.ts`.
+
+- **Decision (owner, approved plan):** several named lists at
+  `/portfolio/watchlists`, each a sortable table of ticker, price, day
+  change, distance to a target, whether it is held and a note or thesis; a
+  star on the security page; a phone layout. No alerts and no trade log yet.
+- **A module of its own, `src/watchlists/`,** mounted at `/watchlists`, in
+  the usual layers (models, schema and migration, repository, service,
+  router). It reads neither `financial/` nor `market-data/` storage: market
+  data stays public and profile-free (L065), and the financial module still
+  does not read market storage (L068).
+- **Owned by the profile and sealed.** Every row is keyed by `profile_id`
+  and every query names it. A list's name and each item, its ticker
+  included, are sealed with the vault key (`PLAID_ENCRYPTION_KEY`, as alerts
+  are, so no bank is needed), bound to the profile, the kind of record and
+  its ID. A ticker in the clear would be a record of what a person watches,
+  which L065 keeps out of the market tables. IDs and times stay clear.
+- **Prices, day change, the distance to a target and "held" are worked out
+  on each read, on the client,** from market data's quotes and the
+  portfolio's holdings read model, by ticker and kind (L034), as the security
+  page does (L069). The holdings read model needs the open budget, which the
+  server's watchlist routes do not have. Nothing derived is stored, so
+  nothing goes stale.
+- **A target is exact money:** `below` or `above`, minor units of US dollars
+  through `financial/money.ts`, at least cents and at most four places.
+  Stored now so price alerts (W10) can read it later.
+- **A ticker is once a list,** and adding it again returns the item
+  unchanged; removing what is gone succeeds, so a retried click converges.
+- **Read-only keys list watchlists** (`POST /watchlists/list` in
+  `READ_KEY_ROUTES`; it changes nothing). `actual market watchlist` reads
+  it. Claude's questions (MCP) do not: a note is personal text, and the
+  question layer's privacy choices would need a new class for it.
+
+Rejected:
+
+- Storing quotes or a "held" flag with an item: stale the next minute, and it
+  would join profile data to market storage.
+- Matching by FIGI: market instruments carry none; ticker and kind is the
+  rule the backfill and the security page already use.
+- Sealing only the note: the ticker list itself says what a person follows.
+- Working out "held" on the server: the portfolio read model is built for a
+  budget, and the watchlist routes take none.
+
+### L072 — A position takes a newer close kept for it; the broker's figures are checked at its own price
 
 **Status:** implemented on `claude/fix-holding-price` (2026-12-24, W5.1 fix).
 Contract: [FINANCIAL_DATA.md](FINANCIAL_DATA.md#day-change).

@@ -2519,6 +2519,47 @@ Routes (`POST`, session and profile, no budget): `/equity/overview`,
 `/documents/add`, `/documents/get`, `/documents/remove`. Read-only keys open
 none of them.
 
+## Watchlists
+
+Named lists of tickers a person follows, at `/portfolio/watchlists` (W5,
+[L070](ARCHITECTURE_LEDGER.md)). `packages/sync-server/src/watchlists/` holds
+them; neither `financial/` nor `market-data/` knows of them.
+
+- **Owned by the profile,** like every investment record. Tables
+  `watchlists` and `watchlist_items` (migration `1798800000000-watchlists`)
+  are keyed by `profile_id` and go when the profile does. Every query names
+  the profile.
+- **Sealed.** A list's name and each item (ticker, kind, note, target) are
+  sealed with the vault key (`PLAID_ENCRYPTION_KEY`, as alerts are), bound to
+  the profile, the record's kind and its ID. What a person watches is theirs;
+  the public prices in `market_*` still say nothing of who asked (L065). IDs
+  and times are not sealed. Without the key the routes answer
+  `503 watchlists-not-configured`.
+- **Item:** a ticker once a list (adding it again finds it, unchanged), the
+  kind market data gave (`stock`, `etf`, `mutual-fund` or unknown), a note of
+  up to 2,000 characters, and an optional target: `below` or `above` a price,
+  kept as exact minor units of US dollars (`financial/money.ts`
+  `decimalToMoney`), at least cents and at most four places. The target is
+  stored for price alerts later; nothing alerts on it yet.
+- **Limits:** 20 lists, 200 tickers a list, a name of 60 characters.
+- **Never stored with a list:** the price, the day change, the distance to the
+  target and whether it is held. The app reads them on each visit: prices from
+  market data's quotes (`POST /market-data/quote`, fifty a request), holdings
+  from the portfolio read model, matched by ticker and kind (L034, as the
+  security page does, L069). Market securities carry no FIGI, so a list
+  cannot match by one.
+
+Routes (`POST`, session and profile, no budget): `/watchlists/list`, `/save`
+(a new list without `id`, or a new name), `/remove`, `/items/add`
+(`watchlistId`, `symbol`, `assetType`), `/items/change` (`id`, `change`:
+`note` and `target` `{direction, price}` as decimal text), `/items/remove`.
+Removing what is already gone succeeds. A read-only key opens `/list` only
+([ASSISTANT_ACCESS.md](ASSISTANT_ACCESS.md#what-a-key-opens)); `actual market
+watchlist` reads it. Handlers: `watchlists-get`, `watchlist-save`,
+`watchlist-remove`, `watchlist-item-add`, `watchlist-item-change`,
+`watchlist-item-remove` (`loot-core/src/server/watchlists/app.ts`); types in
+`loot-core/src/types/models/watchlist.ts`.
+
 ## Budget setup
 
 `budget/setup` (`packages/loot-core/src/server/budget/setup.ts`, W9.3, L064)

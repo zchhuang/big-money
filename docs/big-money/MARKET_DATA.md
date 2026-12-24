@@ -3,9 +3,10 @@
 Big Money can look up any US stock, ETF or mutual fund by ticker or name, get
 its latest price, and keep its daily price history on the server (W5.8,
 architecture ledger L065). It lives in `packages/sync-server/src/market-data/`.
-Watchlists are later work; this is the server, its loot-core handlers, the key
-setting, the search on the portfolio page, the security page and the price
-charts.
+This is the server, its loot-core handlers, the key setting, the search on
+the portfolio page, the security page and the price charts. Watchlists read
+their prices from here but are kept apart, owned by the profile
+([FINANCIAL_DATA.md](FINANCIAL_DATA.md#watchlists)).
 
 ## What it does
 
@@ -80,7 +81,15 @@ own: they never replace the closes a broker reports through Plaid.
   limits. A ticker whose kind is not known yet (opened by its address) is
   searched once, which says and stores it. Without a key it says so, with a
   link to Settings, General; at a limit it says to try later. A holding keeps
-  its own page as the main one.
+  its own page as the main one. Its star (`WatchlistStar.tsx`, "Watch")
+  puts the ticker on one of the person's watchlists, or a new one, and names
+  the lists it is on.
+- **Watchlists** (`WatchlistsPage.tsx`, `/portfolio/watchlists`, linked from
+  the portfolio page): each list's tickers with their price and day change
+  from `market-data-quotes` (fifty a request), the distance to the person's
+  target and whether they hold it, worked out on each visit. Prices are
+  never stored with a list ([FINANCIAL_DATA.md](FINANCIAL_DATA.md#watchlists)).
+  Without a key the prices read "unknown" and a note says why.
 
 Since 2026-12-22, a holding's page (`components/portfolio/`):
 
@@ -103,6 +112,13 @@ Since 2026-12-22, a holding's page (`components/portfolio/`):
   a day's moves beside it would draw a flat line. Without a key, for a ticker no
   provider knows, or when market data cannot be reached, it draws the closes
   the broker sent, as before, and says why.
+- **The whole portfolio through a day.** Since 2026-12-24 the value chart of the
+  portfolio page and of each investment account has 1D (`DayValue.tsx`,
+  `intradayValue.ts`, pure): the shares held now times each stock's and ETF's
+  price through the latest session, with the change from the close before.
+  Everything else stays at its last value, and the note counts it. It asks
+  `market-data-intraday` once per ticker, for the 25 largest, with
+  `maxAgeMinutes` at two minutes per ticker.
 - **Value over time** (`marketValue.ts`, pure). When every account that holds
   it, or traded it, has its activity read from a day on, through its last
   holdings read, with nothing refused, the shares held each day are worked
@@ -194,14 +210,14 @@ the tickers stored on the server (`source: 'stored'`), and `history` reads only
 stored bars (`storedOnly: true`). Both still need a saved Tiingo or Alpha
 Vantage key on the profile, as with a login.
 
-| Route                         | Handler                    | Body                                           |
-| ----------------------------- | -------------------------- | ---------------------------------------------- |
-| `GET /market-data/settings`   | `market-data-settings-get` |                                                |
-| `PATCH /market-data/settings` | `market-data-settings-set` | `{tiingoKey?, alphaVantageKey?}`, null removes |
-| `POST /market-data/search`    | `market-data-search`       | `{query}`, 1–64 characters                     |
-| `POST /market-data/quote`     | `market-data-quotes`       | `{symbols}`, 1–50 tickers                      |
-| `POST /market-data/history`   | `market-data-history`      | `MarketHistoryQuery`, below                    |
-| `POST /market-data/intraday`  | `market-data-intraday`     | `{symbol, range}`, range `1d` or `5d`          |
+| Route                         | Handler                    | Body                                            |
+| ----------------------------- | -------------------------- | ----------------------------------------------- |
+| `GET /market-data/settings`   | `market-data-settings-get` |                                                 |
+| `PATCH /market-data/settings` | `market-data-settings-set` | `{tiingoKey?, alphaVantageKey?}`, null removes  |
+| `POST /market-data/search`    | `market-data-search`       | `{query}`, 1–64 characters                      |
+| `POST /market-data/quote`     | `market-data-quotes`       | `{symbols}`, 1–50 tickers                       |
+| `POST /market-data/history`   | `market-data-history`      | `MarketHistoryQuery`, below                     |
+| `POST /market-data/intraday`  | `market-data-intraday`     | `{symbol, range, maxAgeMinutes?}`, `1d` or `5d` |
 
 Types are in `packages/loot-core/src/types/models/market-data.ts`. Refusals:
 `market-data-no-key` (409), `market-data-not-found` (404),
@@ -276,6 +292,11 @@ session, else the last price of the session before it), `isOpen`, `fetchedAt`
 and `stale` (kept bars were sent because the provider could not be asked).
 Outside market hours `1d` is the last session with bars. Bars outside the
 regular session are left out.
+
+`maxAgeMinutes` (5, the default, to 60) lets the caller take older kept bars
+while the market is open, so adding up many tickers stays inside the key's
+hourly limit. It applies only once the kept bars reach today's session; until
+then they are asked for again after five minutes.
 
 **Plan caveat.** Whether Tiingo's free plan answers IEX's historical intraday
 prices is not confirmed: its pages list the free plan's request limits and
