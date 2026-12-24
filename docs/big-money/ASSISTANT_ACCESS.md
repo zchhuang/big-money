@@ -142,6 +142,7 @@ The server decides, in `READ_KEY_ROUTES`
 | See private-company equity's vested value, as an investment     | Open the Equity routes: grants, edits, documents                      |
 | Read stored market prices and search stored tickers             | Fetch a price, spend the profile's provider allowance or see its keys |
 | List its person's watchlists, with their notes and targets      | Make, change or remove a list or an item                              |
+| List its person's logged orders, with their rationale and notes | Log, change or remove an order; Big Money never places one            |
 |                                                                 | Make, list or remove keys, or end anyone's session                    |
 
 ## Rules

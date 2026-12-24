@@ -13,6 +13,7 @@ import type {
 import { css } from '@emotion/css';
 
 import { OptionTabs } from './OptionTabs';
+import { PlanOrderButton } from './PlanOrderButton';
 import { decimalOfMoney } from './watchlistText';
 
 const noteClass = css({
@@ -125,6 +126,12 @@ export function WatchlistItemEditor({
         <Button onPress={onCancel}>
           <Trans>Cancel</Trans>
         </Button>
+        <PlanOrderButton
+          symbol={item.symbol}
+          assetType={item.assetType}
+          watchlistItemId={item.id}
+          isBare
+        />
         <View style={{ flex: 1 }} />
         <Button variant="bare" onPress={onRemove}>
           <Trans>Remove from this list</Trans>

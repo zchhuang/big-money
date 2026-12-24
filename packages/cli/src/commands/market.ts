@@ -8,6 +8,8 @@ import type {
   MarketInterval,
   PortfolioMoney,
   PortfolioPrice,
+  PortfolioQuantity,
+  TradeOrder,
   Watchlist,
 } from '@actual-app/core/types/models';
 import { Option } from 'commander';
@@ -78,6 +80,59 @@ export function watchlistRowsOf(lists: Watchlist[], name?: string) {
     );
 }
 
+function decimalOfQuantity(quantity: PortfolioQuantity): string | null {
+  return decimalOf({ code: '', scale: quantity.scale, units: quantity.units });
+}
+
+/** One row an order, as logged; nothing is fetched. */
+export function orderRowsOf(orders: TradeOrder[], ticker?: string) {
+  return orders
+    .filter(order => !ticker || order.symbol === ticker.toUpperCase())
+    .map(order => {
+      const { pricing } = order;
+      return {
+        logged: order.createdAt,
+        placed: order.placedAt,
+        account: order.accountId,
+        ticker: order.symbol,
+        side: order.side,
+        shares:
+          order.size.kind === 'shares'
+            ? decimalOfQuantity(order.size.quantity)
+            : null,
+        amount:
+          order.size.kind === 'amount'
+            ? decimalOfMoney(order.size.amount)
+            : null,
+        type: pricing.type,
+        limit:
+          pricing.type === 'limit' || pricing.type === 'stop-limit'
+            ? decimalOfMoney(pricing.limit)
+            : null,
+        stop:
+          pricing.type === 'stop' || pricing.type === 'stop-limit'
+            ? decimalOfMoney(pricing.stop)
+            : null,
+        trail:
+          pricing.type !== 'trailing-stop'
+            ? null
+            : pricing.trail.kind === 'amount'
+              ? decimalOfMoney(pricing.trail.amount)
+              : `${pricing.trail.percent}%`,
+        time_in_force: order.timeInForce.kind,
+        good_till:
+          order.timeInForce.kind === 'good-till'
+            ? order.timeInForce.date
+            : null,
+        status: order.status,
+        likely_expired: order.isLikelyExpired,
+        broker_order: order.brokerOrderId,
+        rationale: order.rationale,
+        notes: order.notes,
+      };
+    });
+}
+
 function parseDay(value: string, flag: string) {
   if (!DAY.test(value)) throw new Error(`Invalid ${flag}: use YYYY-MM-DD.`);
   return value;
@@ -109,6 +164,8 @@ function explainRefusal(symbol: string, reason: string): string {
       return `${symbol} is not a ticker, or the days are wrong.`;
     case 'watchlists-not-configured':
       return 'This server keeps no watchlists: it has no encryption key set up.';
+    case 'trade-orders-not-configured':
+      return 'This server keeps no trade log: it has no encryption key set up.';
     case 'read-only-key':
       return 'This server is older than market history for read-only keys. Update Big Money.';
     default:
@@ -350,6 +407,34 @@ export function registerMarketCommand(program: Command) {
               )
                 ? `${name} has no tickers.`
                 : `No list is named ${name}. The lists: ${names || 'none'}.`,
+            );
+          }
+          printOutput(rows, opts.format);
+        },
+        { mutates: false, skipBudget: true },
+      );
+    });
+
+  market
+    .command('orders [ticker]')
+    .description(
+      "The person's trade log: orders they placed at their broker, logged by hand in Big Money, the one logged last first. Name a ticker to read only its orders. Works with a read-only key. Big Money never places an order.",
+    )
+    .action(async (ticker: string | undefined) => {
+      const opts = program.opts();
+      await withConnection(
+        opts,
+        async (_config, engine) => {
+          const result = await engine.send('trade-orders-get');
+          if ('error' in result) {
+            throw new Error(explainRefusal('trade orders', result.error));
+          }
+          const rows = orderRowsOf(result.data, ticker);
+          if (rows.length === 0) {
+            note(
+              ticker
+                ? `No order for ${ticker.toUpperCase()} is logged.`
+                : 'No order is logged.',
             );
           }
           printOutput(rows, opts.format);

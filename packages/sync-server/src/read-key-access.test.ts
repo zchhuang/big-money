@@ -120,6 +120,8 @@ const MOUNTS: [string, unknown?][] = [
   ['/equity'],
   // Only /list: the rest change a list.
   ['/watchlists'],
+  // Only /list: the rest change the log.
+  ['/trade-orders'],
 ];
 
 function stackOf(mounted: unknown) {
@@ -181,6 +183,7 @@ const OPENED = new Set([
   'POST /market-data/search',
   'POST /market-data/history',
   'POST /watchlists/list',
+  'POST /trade-orders/list',
 ]);
 
 beforeEach(() => {
@@ -350,6 +353,7 @@ describe('what a read key opens', () => {
       'POST /equity/documents/get',
       'POST /equity/companies/save',
       'POST /watchlists/items/add',
+      'POST /trade-orders/save',
     ]) {
       expect(routes).toContain(known);
     }
