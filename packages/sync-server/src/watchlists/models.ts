@@ -64,11 +64,16 @@ function parseTarget(value: unknown): WatchlistTarget | null {
   if (direction !== 'below' && direction !== 'above') {
     throw new Error('invalid-watchlist-target');
   }
-  if (typeof price !== 'string') throw new Error('invalid-watchlist-target');
+  if (typeof price !== 'string' || price.length > 40) {
+    throw new Error('invalid-watchlist-target');
+  }
   const decimal = price.trim().replace(/^\$/, '').replace(/,/g, '');
-  const match = /^\d{1,12}(?:\.(\d+))?$/.exec(decimal);
+  const match = /^\d{1,12}(?:\.(\d{1,12}))?$/.exec(decimal);
   if (!match) throw new Error('invalid-watchlist-target');
-  const places = (match[1] ?? '').replace(/0+$/, '').length;
+  // Places that count: trailing zeros do not.
+  const fraction = match[1] ?? '';
+  let places = fraction.length;
+  while (places > 0 && fraction[places - 1] === '0') places--;
   if (places > MAX_PRICE_SCALE) throw new Error('invalid-watchlist-target');
   const money = decimalToMoney(decimal, {
     code: 'USD',
