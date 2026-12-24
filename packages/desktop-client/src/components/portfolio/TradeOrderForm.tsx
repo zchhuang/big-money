@@ -16,8 +16,8 @@ import { css } from '@emotion/css';
 
 import { OptionTabs } from './OptionTabs';
 import { TradeOrderField } from './TradeOrderField';
-import { pricesFor } from './tradeOrderForm';
-import type { TradeOrderFields } from './tradeOrderForm';
+import { pricesFor } from './tradeOrderFields';
+import type { TradeOrderFields } from './tradeOrderFields';
 import {
   sideLabel,
   statusLabel,

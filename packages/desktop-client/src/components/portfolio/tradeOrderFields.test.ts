@@ -6,7 +6,7 @@ import {
   isoTimeOf,
   localTimeOf,
   newOrderFields,
-} from './tradeOrderForm';
+} from './tradeOrderFields';
 
 const order: TradeOrder = {
   id: 'o1',

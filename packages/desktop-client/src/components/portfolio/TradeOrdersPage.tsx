@@ -15,13 +15,13 @@ import { PortfolioLoading } from './PortfolioLoading';
 import { PortfolioNote } from './PortfolioNote';
 import { PortfolioSubpage } from './PortfolioSubpage';
 import { portfolioQueries, tradeOrderQueries } from './queries';
-import { TradeOrderForm } from './TradeOrderForm';
 import {
   draftOfFields,
   fieldsOfOrder,
   isOpenOrder,
   newOrderFields,
-} from './tradeOrderForm';
+} from './tradeOrderFields';
+import { TradeOrderForm } from './TradeOrderForm';
 import { TradeOrdersList } from './TradeOrdersList';
 import { TradeOrdersTable } from './TradeOrdersTable';
 import { tradeOrderErrorText } from './tradeOrderText';
