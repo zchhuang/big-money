@@ -3,9 +3,10 @@
 Big Money can look up any US stock, ETF or mutual fund by ticker or name, get
 its latest price, and keep its daily price history on the server (W5.8,
 architecture ledger L065). It lives in `packages/sync-server/src/market-data/`.
-Watchlists are later work; this is the server, its loot-core handlers, the key
-setting, the search on the portfolio page, the security page and the price
-charts.
+This is the server, its loot-core handlers, the key setting, the search on
+the portfolio page, the security page and the price charts. Watchlists read
+their prices from here but are kept apart, owned by the profile
+([FINANCIAL_DATA.md](FINANCIAL_DATA.md#watchlists)).
 
 ## What it does
 
@@ -80,7 +81,15 @@ own: they never replace the closes a broker reports through Plaid.
   limits. A ticker whose kind is not known yet (opened by its address) is
   searched once, which says and stores it. Without a key it says so, with a
   link to Settings, General; at a limit it says to try later. A holding keeps
-  its own page as the main one.
+  its own page as the main one. Its star (`WatchlistStar.tsx`, "Watch")
+  puts the ticker on one of the person's watchlists, or a new one, and names
+  the lists it is on.
+- **Watchlists** (`WatchlistsPage.tsx`, `/portfolio/watchlists`, linked from
+  the portfolio page): each list's tickers with their price and day change
+  from `market-data-quotes` (fifty a request), the distance to the person's
+  target and whether they hold it, worked out on each visit. Prices are
+  never stored with a list ([FINANCIAL_DATA.md](FINANCIAL_DATA.md#watchlists)).
+  Without a key the prices read "unknown" and a note says why.
 
 Since 2026-12-22, a holding's page (`components/portfolio/`):
 

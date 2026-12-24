@@ -25,6 +25,9 @@ export function securityPath(symbol: string) {
   return `/portfolio/securities/${encodeURIComponent(symbol)}`;
 }
 
+/** The user's watchlists. */
+export const WATCHLISTS_PATH = '/portfolio/watchlists';
+
 /** A name that opens its own page, in the color of the text around it. */
 export function PortfolioLink({
   to,

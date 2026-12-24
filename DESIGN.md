@@ -885,6 +885,17 @@ with its full detail, under a short summary. `components/portfolio/`.
   end to end, a 1px Line where one ends; hours are the viewer's own, with the
   New York session hours said under the chart. A fund has neither, and says
   why.
+- **Watchlists** (`/portfolio/watchlists`, a link beside the look-up field):
+  the lists as tabs, then the look-up field to add a ticker, then a table:
+  ticker (with its kind in Chalk Dim), price, day change, the target ("Falls
+  to 40.00"), the distance to it ("−8.4% to go", or "Reached" in 600, never
+  Bullion), "Held" as an underlined link to the holding, and the note cut to
+  one line. Headings sort, as the holdings table's do. "Edit" opens the note
+  and the target under the row. On a phone, two lines a ticker (price and day
+  change; target, held and note) and a sort list.
+- **The star** on a security's page: "Watch" on a 1px Line button with an
+  outline star, or the list's name with a filled Chalk star when it is on
+  one. It opens the lists to tick, and a new one.
 - **Names that open a page** are underlined, in the color of the text around them.
 - **Not known:** "unknown", dim; "not yet" for a price that is a day behind.
   Never 0.00. A sum that leaves something out carries `*` and a note under the

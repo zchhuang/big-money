@@ -941,7 +941,13 @@ two, L three or more.
   and ETFs have 1D and 5D from Tiingo's IEX feed, kept in memory, with a clear
   note when the key's plan has no intraday prices
   (`claude/stock-search-intraday`, L069). Whether the free plan answers
-  intraday is not verified; watchlists come next.** _Depends on:_ W6.1 for keys per
+  intraday is not verified; watchlists come next.** **Status (2026-12-24):
+  watchlists at `/portfolio/watchlists`: named lists, each a sortable table
+  of ticker, price, day change, distance to a target price, whether it is
+  held and a note, sealed and owned by the profile, with a star on a
+  security's page and a phone layout (`claude/watchlists`, L070,
+  [FINANCIAL_DATA.md](FINANCIAL_DATA.md#watchlists)). Targets are stored for
+  price alerts, which are not built.** _Depends on:_ W6.1 for keys per
   profile; W8.1 jobs.
 
 **Done when:** a supplied brokerage snapshot reconciles to the application;
