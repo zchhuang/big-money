@@ -14,6 +14,7 @@ import type {
   DailyClose,
   HoldingSnapshot,
   Position,
+  Price,
   Security,
 } from './models';
 import { isSplitRecord, isSplitSizedPrice } from './split-size';
@@ -98,6 +99,48 @@ function priceDate(
   return opened > closed && previousTradingDay(opened, price.code) === closed
     ? opened
     : null;
+}
+
+/**
+ * The position at the newest price known for it. A broker can send an old
+ * price again under a new date, while the source's close for that day has
+ * moved on. A close kept from the trading day of the position's price, or a
+ * later one, is at least as new: a price dated a day is from no later than
+ * that day's close. The position then takes that close and its date, and
+ * keeps the broker's own as `brokerPrice`, which its figures are checked
+ * against. A price whose day is not known keeps it (`priceDate`), as do
+ * crypto, which has no close, and a price in another currency.
+ */
+export function atNewestPrice<P extends Position>(
+  position: P,
+  security: Security | undefined,
+  closes: DayChangeInputs['closes'],
+  observedAt?: string,
+): P & { brokerPrice?: Price } {
+  const { price } = position;
+  const latest = closes.get(position.securityId)?.at(-1);
+  if (
+    !price ||
+    !latest ||
+    isAlwaysOpen(security) ||
+    latest.price.code !== price.code ||
+    (latest.price.units === price.units && latest.price.scale === price.scale)
+  ) {
+    return position;
+  }
+  const dated = priceDate(position, latest, security, observedAt);
+  if (
+    !dated ||
+    tradingDayOf(latest.day, price.code) < tradingDayOf(dated, price.code)
+  ) {
+    return position;
+  }
+  return {
+    ...position,
+    price: latest.price,
+    priceAsOf: latest.day,
+    brokerPrice: price,
+  };
 }
 
 /**

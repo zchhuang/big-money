@@ -2345,3 +2345,32 @@ Rejected:
 - Checking the account against `financial_accounts`: a second module's
   storage read for a check the form already makes.
 - Placing or sending orders: out of scope by the owner's decision.
+
+### L072 — A position takes a newer close kept for it; the broker's figures are checked at its own price
+
+**Status:** implemented on `claude/fix-holding-price` (2026-12-24, W5.1 fix).
+Contract: [FINANCIAL_DATA.md](FINANCIAL_DATA.md#day-change).
+
+- **Why (seen live on 1.12.0):** a holding's page showed a price dated a day
+  whose kept close, on the same page, was another figure: the broker sent an
+  older price under the newer date. Its value and day change were worked out
+  from that price.
+- **On read, in the financial module.** `atNewestPrice` (pure, in
+  `portfolio/day-change.ts`) runs on each latest snapshot's positions in
+  `portfolioInputs`. A kept close from the price's trading day or later
+  replaces the price and its date; every read model that values a position
+  (overview, holdings, account and holding pages, lots) gets it. Nothing is
+  stored; the snapshot keeps what the broker sent.
+- **The broker's figures are checked as sent.** The position keeps
+  `brokerPrice`; a value break and the account total compared with the
+  broker's use it (`SnapshotValuation.brokerTotal`), so a newer close does not
+  read as a broker that does not add up.
+
+Rejected:
+
+- Market data (Tiingo) for the price: the financial module does not read
+  market storage (L065, L068), and the kept closes are the ones the page
+  already lists.
+- Dating an undated price by the session open: an undated price that differs
+  from the close keeps an unknown day, as the day-change rules already say;
+  the change here is only for a price with a known day.

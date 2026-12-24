@@ -526,6 +526,46 @@ describe('portfolio overview', () => {
     });
   });
 
+  it("values a holding at a newer close, and checks the broker's own figures against its total", () => {
+    // The broker prices FXGRO at 39.90 on 12-10, and its total and value
+    // add up at that price; the source's close for 12-10 is 40.01.
+    const positions = FIXTURE_TAXABLE.map(position =>
+      position.securityExternalId === 'fx-growth'
+        ? {
+            ...position,
+            price: { code: 'USD', units: '3990', scale: 2 },
+            value: dollars('1995'),
+          }
+        : position,
+    );
+    const [taxable, ira] = fixtureBrokerageBatch().accounts;
+    store.ingestBatch(
+      fixtureBrokerageBatch({
+        accounts: [
+          {
+            ...taxable,
+            balance: { current: dollars('327571'), asOf: FIXTURE_OBSERVED_AT },
+          },
+          ira,
+        ],
+        holdings: [{ sourceAccountId: 'fx-taxable', positions }],
+      }),
+    );
+    const detail = store.portfolioAccount(accountId('fx-taxable'), {
+      now: friday,
+    });
+    expect(detail.account.total).toEqual(FIXTURE_TAXABLE_TOTAL);
+    expect(detail.account.reconciliation).toMatchObject({
+      status: 'reconciled',
+      holdingBreaks: 0,
+    });
+    expect(detail.holdings.find(h => h.ticker === 'FXGRO')).toMatchObject({
+      price: { code: 'USD', units: '4001', scale: 2 },
+      value: dollars('2001'),
+      valueBreak: null,
+    });
+  });
+
   it('is stale when prices are older than the last weekday, or the refresh left the account out', () => {
     store.ingestBatch(fixtureBrokerageBatch());
     // Tuesday: the last close is Monday's, and the prices are Thursday's.

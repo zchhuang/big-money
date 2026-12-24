@@ -1016,6 +1016,34 @@ describe('HoldingPage with market data', () => {
     ]);
   });
 
+  it('leaves the average cost out of 1D and 5D, so the scale is the prices', async () => {
+    market = query => ({ data: marketHistory(query) });
+    intraday = query => ({ data: intradayFixture(query) });
+    answer = { data: detailOf() };
+    renderPage();
+    const region = await screen.findByRole('region', { name: 'Price history' });
+    await within(region).findByRole('group', { name: 'Change over the range' });
+    expect(within(region).getByText('Your average cost')).toBeTruthy();
+    // The prices on the axis, as numbers.
+    const axis = (chart: HTMLElement) =>
+      [
+        ...chart.querySelectorAll(
+          '.recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value',
+        ),
+      ].map(tick => Number(tick.textContent?.replace(/[^0-9.]/g, '')));
+    for (const [name, chart] of [
+      ['1D', 'HTMX price during the session of Thu, Dec 10'],
+      ['5D', 'HTMX price over 2 sessions, to Thu, Dec 10'],
+    ] as const) {
+      await userEvent.click(within(region).getByRole('button', { name }));
+      const drawn = await within(region).findByRole('group', { name: chart });
+      expect(within(region).queryByText('Your average cost')).toBeNull();
+      // The average cost of 80.00 is under every price drawn (98.00 to
+      // 100.00): the axis reaches no lower than near the lowest.
+      expect(Math.min(...axis(drawn))).toBeGreaterThan(90);
+    }
+  });
+
   it("says when the key's plan has no prices during the day, and keeps the daily ranges", async () => {
     market = query => ({ data: marketHistory(query) });
     answer = { data: detailOf() };

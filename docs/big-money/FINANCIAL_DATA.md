@@ -697,6 +697,16 @@ how many trading days apart they are as `sessions`, the amount, and the
 earlier value for a percentage). Both values are rounded to cents
 first, so it is the difference between two figures a person could check.
 
+- A position is valued at the newest price known for it
+  (`atNewestPrice`). A broker can send an old price again under a new date
+  while the source's close for that day has moved on, so a kept close from
+  the trading day of the position's price, or later, stands in for it, with
+  its own date: price, value, gain, day change and `pricedOn` all use it. The
+  broker's own price still checks the broker's figures (a holding's value
+  break, the account's total against the broker's). Crypto, an undated price
+  whose day is not known, and a price in another currency keep theirs. The
+  value history keeps the prices of each read. Until 2026-12-24 the broker's
+  price was used, dated as the broker said.
 - The later day is the price's own date. A price the broker sends without one
   takes the date of the latest close when the two prices are equal. A US
   dollar price that differs from that close is newer than it: when the read

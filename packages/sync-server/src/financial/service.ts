@@ -35,6 +35,7 @@ import type {
 import { validateCurrency, validateMoney } from './money';
 import { activityList } from './portfolio/activity';
 import {
+  atNewestPrice,
   closesBySecurity,
   dayChangeOf,
   isSplitSuspected,
@@ -684,7 +685,7 @@ export function createFinancialService(
   function portfolioInputs(accounts: FinancialAccount[]): AccountInputs[] {
     const balances = repository.balances();
     const collections = repository.accountCollections();
-    const { securities, holdingIds } = holdingMatches();
+    const { securities, closes, holdingIds } = holdingMatches();
     const coverage = portfolioRepository.activityCoverage();
     return accounts.map(acct => {
       const latest = portfolio.reads.latestHoldings(acct.id);
@@ -696,7 +697,14 @@ export function createFinancialService(
           securities,
           holdingIds,
           currency: acct.currency,
-        }),
+        }).map(position =>
+          atNewestPrice(
+            position,
+            securities.get(position.securityId),
+            closes,
+            latest.observedAt,
+          ),
+        ),
       };
       return {
         account: acct,
