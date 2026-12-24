@@ -99,7 +99,8 @@ Since 2026-12-22, a holding's page (`components/portfolio/`):
   toggle between the close and the adjusted close ("Total return"); the change
   and percent over the range from the history's `summary`; the hover shows the
   day and price; buys and sales are triangles (up, down) and the average cost a
-  dashed level, hidden in privacy mode. Without a key, for a ticker no
+  dashed level, hidden in privacy mode. 1D and 5D leave the average cost out:
+  a day's moves beside it would draw a flat line. Without a key, for a ticker no
   provider knows, or when market data cannot be reached, it draws the closes
   the broker sent, as before, and says why.
 - **Value over time** (`marketValue.ts`, pure). When every account that holds

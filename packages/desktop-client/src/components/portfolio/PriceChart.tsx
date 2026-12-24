@@ -58,7 +58,7 @@ type PriceChartProps = {
    * yet (a ticker opened by its address) draws whatever is stored for it.
    */
   listing: { symbol: string; assetType: MarketAssetType | null } | null;
-  /** The average cost of the shares held, drawn as a level. */
+  /** The average cost of the shares held, drawn as a level over 1M and up. */
   averageCost: PortfolioPrice | null;
   /** Its buys and sales, marked on the line. */
   activity: readonly PortfolioActivity[];
@@ -68,8 +68,8 @@ type PriceChartProps = {
  * The price from market data (W5.8) over a range: its latest session or
  * five (stocks and ETFs, from IEX), or the close, or the close with
  * dividends put back, over months and years; its change over the range,
- * its buys and sales, and the average cost. Without market data, the closes
- * kept.
+ * its buys and sales, and, over months and years, the average cost. Without
+ * market data, the closes kept.
  */
 export function PriceChart({
   closes,
@@ -106,7 +106,9 @@ export function PriceChart({
         listing={listing}
         range={range}
         currencyCode={currencyCode}
-        averageCost={averageCost}
+        // A day's moves are small beside what the shares cost: a level for
+        // the cost would stretch the scale until the line is flat.
+        averageCost={null}
         picker={picker}
       />
     );
