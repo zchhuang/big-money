@@ -10,6 +10,7 @@ import type {
   PortfolioAccountDetail,
   PortfolioHoldingDetail,
   PortfolioHoldings,
+  TradeOrder,
   Watchlist,
 } from '@actual-app/core/types/models';
 import { queryOptions } from '@tanstack/react-query';
@@ -275,6 +276,38 @@ export const watchlistQueries = {
         }
         return { kind: 'ready', watchlists: result.data };
       },
+      refetchOnWindowFocus: true,
+    }),
+};
+
+/**
+ * Why there is no trade log to show: no server or no session
+ * (`unavailable`), or a server without the key that seals it
+ * (`not-configured`). Any other failure is a problem to show.
+ */
+export type TradeOrdersState =
+  | { kind: 'unavailable' }
+  | { kind: 'not-configured' }
+  | { kind: 'ready'; orders: TradeOrder[] };
+
+export const tradeOrderQueries = {
+  all: () => ['trade-orders'],
+  list: () =>
+    queryOptions<TradeOrdersState>({
+      queryKey: [...tradeOrderQueries.all(), 'list'],
+      queryFn: async () => {
+        const result = await send('trade-orders-get');
+        if ('error' in result) {
+          if (result.error === 'trade-orders-not-configured') {
+            return { kind: 'not-configured' };
+          }
+          if (NOT_SERVED.has(result.error)) return { kind: 'unavailable' };
+          throw new PortfolioError(result.error);
+        }
+        return { kind: 'ready', orders: result.data };
+      },
+      // "Likely expired" is worked out when the log is read: coming back
+      // to the app reads it again.
       refetchOnWindowFocus: true,
     }),
 };

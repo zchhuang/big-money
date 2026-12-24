@@ -9,6 +9,7 @@ import { css } from '@emotion/css';
 
 import { toneOf } from './Amount';
 import { assetTypeLabel } from './assetTypeLabel';
+import { PlanOrderButton } from './PlanOrderButton';
 import { formatPercent, formatPrice } from './portfolioFigures';
 import { holdingPath, PortfolioLink, securityPath } from './PortfolioLink';
 import { WatchlistHeading } from './WatchlistHeading';
@@ -170,6 +171,12 @@ export function WatchlistTable({
                     {item.note ?? none}
                   </td>
                   <td>
+                    <PlanOrderButton
+                      symbol={item.symbol}
+                      assetType={item.assetType}
+                      watchlistItemId={item.id}
+                      isBare
+                    />
                     <Button
                       variant="bare"
                       aria-label={t('Edit {{symbol}}', { symbol: item.symbol })}

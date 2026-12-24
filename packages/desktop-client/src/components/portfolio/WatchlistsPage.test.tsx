@@ -176,7 +176,7 @@ describe('WatchlistsPage', () => {
       '−10.0% to go',
       '—',
       'Cheap if margins hold.',
-      'Edit',
+      'Plan orderEdit',
     ]);
     // Held is worked out from the holdings, by ticker and kind.
     const hdvx = within(table).getByRole('row', { name: 'HDVX' });
