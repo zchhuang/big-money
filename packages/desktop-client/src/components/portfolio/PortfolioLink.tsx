@@ -28,6 +28,21 @@ export function securityPath(symbol: string) {
 /** The user's watchlists. */
 export const WATCHLISTS_PATH = '/portfolio/watchlists';
 
+/** The user's trade log. */
+export const ORDERS_PATH = '/portfolio/orders';
+
+/** The trade log with a new order for this ticker open, filled in. */
+export function planOrderPath(plan: {
+  symbol: string;
+  assetType: string | null;
+  watchlistItemId?: string | null;
+}) {
+  const params = new URLSearchParams({ plan: plan.symbol });
+  if (plan.assetType) params.set('kind', plan.assetType);
+  if (plan.watchlistItemId) params.set('from', plan.watchlistItemId);
+  return `${ORDERS_PATH}?${params.toString()}`;
+}
+
 /** A name that opens its own page, in the color of the text around it. */
 export function PortfolioLink({
   to,

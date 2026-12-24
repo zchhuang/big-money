@@ -14,7 +14,7 @@ import { useServerURL } from '#components/ServerContext';
 import { WealthAlert } from '#components/wealth/WealthAlert';
 
 import { CurrencyPortfolio } from './CurrencyPortfolio';
-import { PortfolioLink, WATCHLISTS_PATH } from './PortfolioLink';
+import { ORDERS_PATH, PortfolioLink, WATCHLISTS_PATH } from './PortfolioLink';
 import { PortfolioLoading } from './PortfolioLoading';
 import { PortfolioNote } from './PortfolioNote';
 import { PortfolioUnavailable } from './PortfolioUnavailable';
@@ -131,9 +131,15 @@ export function PortfolioPage() {
             <View style={{ flex: 1, minWidth: 240, maxWidth: 480 }}>
               <SecuritySearch />
             </View>
-            <nav aria-label={t('Portfolio pages')}>
+            <nav
+              aria-label={t('Portfolio pages')}
+              style={{ display: 'flex', gap: 16 }}
+            >
               <PortfolioLink to={WATCHLISTS_PATH}>
                 <Trans>Watchlists</Trans>
+              </PortfolioLink>
+              <PortfolioLink to={ORDERS_PATH}>
+                <Trans>Orders</Trans>
               </PortfolioLink>
             </nav>
           </View>

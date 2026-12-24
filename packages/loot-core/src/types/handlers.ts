@@ -25,6 +25,7 @@ import type { SpreadsheetHandlers } from '#server/spreadsheet/app';
 import type { SyncHandlers } from '#server/sync/app';
 import type { TagsHandlers } from '#server/tags/app';
 import type { ToolsHandlers } from '#server/tools/app';
+import type { TradeOrderHandlers } from '#server/trade-orders/app';
 import type { TransactionHandlers } from '#server/transactions/app';
 import type { WatchlistHandlers } from '#server/watchlists/app';
 
@@ -50,6 +51,7 @@ export type Handlers = {} & ServerHandlers &
   ServerBackupsHandlers &
   InferenceHandlers &
   MarketDataHandlers &
+  TradeOrderHandlers &
   WatchlistHandlers &
   CategorizationHandlers &
   AccountHandlers &

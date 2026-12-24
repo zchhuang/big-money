@@ -2293,6 +2293,59 @@ Rejected:
 - Working out "held" on the server: the portfolio read model is built for a
   budget, and the watchlist routes take none.
 
+### L071 — The trade log is the profile's, sealed whole; fills come later from activity
+
+**Status:** implemented on `claude/trade-log` (2026-12-24, W5, plan step 7).
+Migration `1798900000000-trade-orders`. Contract:
+[FINANCIAL_DATA.md](FINANCIAL_DATA.md#trade-log), `TradeOrder` in
+`loot-core/src/types/models/trade-order.ts`.
+
+- **Decision (owner, approved plan):** "Log orders by hand in Big Money, and
+  let it mark them filled when the matching buy or sell arrives from Plaid.
+  Big Money never places orders." This step is the log; matching is the
+  next. No options.
+- **A module of its own, `src/trade-orders/`,** mounted at `/trade-orders`,
+  in the usual layers (models, schema and migration, repository, service,
+  router). Like watchlists (L070) it reads neither `financial/` nor
+  `market-data/` storage.
+- **One sealed payload an order.** The whole order, ticker and account
+  included, is sealed with the vault key, bound to the profile, the kind and
+  the ID: what a person trades, where and why is theirs, and a ticker in the
+  clear would say what they hold. Only the ID and the time it was logged are
+  clear. At personal scale every read unseals the profile's orders and
+  filters in memory, so no column is needed to query by.
+- **The account is kept as given,** a portfolio account's `accountId`,
+  without a check against financial storage: that would join this module to
+  `financial/`, and the matching step will join them on purpose. A form only
+  offers the portfolio's accounts; one unlinked later shows as such.
+- **The order type is a union with exactly its prices** (`TradeOrderPricing`),
+  and a size is shares or dollars (`TradeOrderSize`), so a limit order with
+  no limit, or a market order with one, cannot be stored. The form's flat
+  `TradeOrderDraft` is parsed into these at the router. Money is exact minor
+  units through `financial/money.ts`; shares are `{units, scale}`.
+- **Status by hand is four of seven.** `planned`, `placed`, `cancelled` and
+  `rejected` are the person's; `partially-filled` and `filled` are a fill's,
+  and an order in one keeps it on a hand edit. `expired` is for the matching
+  step to set when the broker's records say so. `fillActivityIds` is stored,
+  empty, so matching only fills it in.
+- **"Likely expired" is derived on read** in the service (pure
+  `isLikelyExpired`, New York's session close and trading days from
+  `financial/portfolio/trading-days.ts`), so it is right whenever the log is
+  read and nothing has to flip it.
+- **Read-only keys list orders** (`POST /trade-orders/list`; it changes
+  nothing); `actual market orders` reads it. Claude's questions (MCP) do not,
+  as for watchlists: rationale and notes are personal text.
+
+Rejected:
+
+- Sealing only the rationale, notes and order number: the ticker, side and
+  size are as personal, and the matching step can unseal what it compares.
+- Storing "expired" when a day passes: a job to flip it, and a guess stored
+  as a fact; the broker's own record is what should set it.
+- Checking the account against `financial_accounts`: a second module's
+  storage read for a check the form already makes.
+- Placing or sending orders: out of scope by the owner's decision.
+
 ### L072 — A position takes a newer close kept for it; the broker's figures are checked at its own price
 
 **Status:** implemented on `claude/fix-holding-price` (2026-12-24, W5.1 fix).

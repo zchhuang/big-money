@@ -47,6 +47,8 @@ const READ_KEY_ROUTES: ReadonlySet<string> = new Set([
   'POST /market-data/history',
   // The person's watchlists, with their notes and targets: a read only.
   'POST /watchlists/list',
+  // The person's logged orders, with their rationale and notes: a read only.
+  'POST /trade-orders/list',
 ]);
 
 export function readKeyOpens(method: string, path: string): boolean {

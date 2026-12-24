@@ -2560,6 +2560,61 @@ watchlist` reads it. Handlers: `watchlists-get`, `watchlist-save`,
 `watchlist-item-remove` (`loot-core/src/server/watchlists/app.ts`); types in
 `loot-core/src/types/models/watchlist.ts`.
 
+## Trade log
+
+Orders a person places at their broker (Fidelity), logged by hand, at
+`/portfolio/orders` (W5, [L071](ARCHITECTURE_LEDGER.md)). Big Money never
+places an order. `packages/sync-server/src/trade-orders/` holds them;
+`financial/` and `market-data/` do not know of them.
+
+- **Owned by the profile,** like every investment record. Table
+  `trade_orders` (migration `1798900000000-trade-orders`) is keyed by
+  `profile_id` and goes when the profile does. Every query names the profile.
+- **Sealed.** Everything the person entered (account, ticker, side, size,
+  prices, time in force, status, when it was placed, the broker's order
+  number, rationale, notes, the watchlist item) is one payload sealed with the
+  vault key (`PLAID_ENCRYPTION_KEY`, as watchlists are), bound to the
+  profile, the kind of record and its ID. The order's ID and the time it was
+  logged are not sealed. Without the key the routes answer
+  `503 trade-orders-not-configured`.
+- **An order:** an investment account (a portfolio account's `accountId`,
+  kept as given: the log does not read financial storage, and an account
+  later unlinked shows as "No longer linked"); a ticker and its kind; a side
+  (`buy`, `sell`, `sell-short`, `buy-to-cover`; no options); a size of
+  shares (to six places) or a dollar amount (to the cent); an order type with
+  exactly the prices it needs (`market`; `limit` and `stop` prices;
+  `stop-limit` both; `trailing-stop` a trail in dollars or a percent under
+  100), each exact minor units of US dollars through `financial/money.ts`, at
+  least cents and at most four places; a time in force (`day`, `gtc`,
+  `good-till` a date); a status; when it was placed; the broker's order
+  number (letters, digits and dashes, at most 40); rationale and notes of up
+  to 2,000 characters; and the watchlist item it was planned from.
+- **Statuses:** `planned`, `placed`, `partially-filled`, `filled`,
+  `cancelled`, `expired`, `rejected`. A person sets `planned`, `placed`,
+  `cancelled` and `rejected`; the rest are for fills. A plan has no placed
+  time; one marked placed without a time was placed then, and keeps that
+  time on later saves. An order a fill reached keeps the status the fill
+  gave it whatever a hand edit says.
+- **Fills are not matched yet.** Each order keeps `fillActivityIds`, the
+  investment activity that filled it, always empty until matching with
+  Plaid's buys and sells is built (the next step).
+- **"Likely expired" is worked out on each read, never stored**
+  (`isLikelyExpired`): an order still `placed` or `partially-filled` past
+  16:00 New York time on its last trading day. A day order placed before the
+  close of a trading day is for that day, otherwise for the next trading
+  day; a good-till order's last day is the date's trading day. Good till
+  cancelled is never likely expired here. Early closes are not known.
+- **Limit:** 5,000 orders a profile.
+
+Routes (`POST`, session and profile, no budget): `/trade-orders/list` (the
+one logged last first), `/save` (`order`, a `TradeOrderDraft` with prices as
+decimal text; with `id` it changes one), `/remove`. Removing what is gone
+succeeds. A read-only key opens `/list` only
+([ASSISTANT_ACCESS.md](ASSISTANT_ACCESS.md#what-a-key-opens)); `actual market
+orders [ticker]` reads it. Handlers: `trade-orders-get`, `trade-order-save`,
+`trade-order-remove` (`loot-core/src/server/trade-orders/app.ts`); types in
+`loot-core/src/types/models/trade-order.ts`.
+
 ## Budget setup
 
 `budget/setup` (`packages/loot-core/src/server/budget/setup.ts`, W9.3, L064)
