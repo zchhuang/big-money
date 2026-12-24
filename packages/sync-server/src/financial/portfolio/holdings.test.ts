@@ -463,6 +463,41 @@ describe('day change', () => {
     });
   });
 
+  it("prices it at its day's close when the broker sends an older price under that day", () => {
+    read({ day: '2026-12-09', price: '9900' });
+    read({ day: '2026-12-10', price: '10100' });
+    // The broker sends 12-09's price again, dated 12-11; the source's close
+    // for 12-11 is 100.50.
+    read({ day: '2026-12-11', price: '9900', close: '10050' });
+    expect(store.portfolioHoldings().positions[0]).toMatchObject({
+      price: { code: 'USD', units: '1005', scale: 1 },
+      priceAsOf: '2026-12-11',
+      pricedOn: '2026-12-11',
+      value: dollars('100500'),
+      dayChange: {
+        on: '2026-12-11',
+        since: '2026-12-10',
+        sessions: 1,
+        amount: dollars('-500'),
+        previousValue: dollars('101000'),
+      },
+    });
+  });
+
+  it("keeps the broker's price when it is newer than the last close", () => {
+    read({ day: '2026-12-10', price: '10000' });
+    read({
+      day: '2026-12-11',
+      price: '10100',
+      closed: '2026-12-10',
+      close: '10000',
+    });
+    expect(store.portfolioHoldings().positions[0]).toMatchObject({
+      price: { code: 'USD', units: '101', scale: 0 },
+      pricedOn: '2026-12-11',
+    });
+  });
+
   it('compares the day after a market holiday with the day before it', () => {
     // Thanksgiving is 2026-11-26, a Thursday.
     read({ day: '2026-11-25', price: '10000' });

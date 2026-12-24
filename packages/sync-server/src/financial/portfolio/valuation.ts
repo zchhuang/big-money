@@ -141,6 +141,13 @@ function weightOf(value: bigint, total: bigint) {
   return Number(divideHalfAwayFromZero(value * 10000n, total)) / 100;
 }
 
+/**
+ * A position to value. `brokerPrice` is the broker's own price when a newer
+ * close stands in for it (`atNewestPrice`): the broker's figures are checked
+ * at its own price.
+ */
+export type ValuedPosition = BasedPosition & { brokerPrice?: Price };
+
 /** A holding's own figures, before it is compared with anything else. */
 export type ValuedHolding = Omit<
   PortfolioHolding,
@@ -154,6 +161,11 @@ export type SnapshotValuation = {
    * no holding's value is known: unknown, never zero.
    */
   total: Money | null;
+  /**
+   * The same at the broker's own prices, to check against its account
+   * total. Null with `total`.
+   */
+  brokerTotal: Money | null;
   /** Null with `total`. */
   cash: Money | null;
   /** Null when no holding's gain is known; partial when `unknownBasis` > 0. */
@@ -182,11 +194,12 @@ export function largestFirst(a: Money | null, b: Money | null) {
 
 /** Values every position of a snapshot in the account's currency. */
 export function valueSnapshot(
-  positions: readonly BasedPosition[],
+  positions: readonly ValuedPosition[],
   securities: ReadonlyMap<string, Security>,
   currency: Currency,
 ): SnapshotValuation {
   let total = 0n;
+  let brokerTotal = 0n;
   let cash = 0n;
   let gain = 0n;
   let unknownValues = 0;
@@ -201,9 +214,16 @@ export function valueSnapshot(
     const isCash = isCashSecurity(security);
     const reported = brokerValue(position, currency);
     const { value, valueFrom } = positionValue(position, currency);
+    const asSent = position.brokerPrice
+      ? positionValue({ ...position, price: position.brokerPrice }, currency)
+      : { value, valueFrom };
     let valueBreak: bigint | null = null;
-    if (valueFrom === 'price' && value !== null && reported !== null) {
-      const difference = value - reported;
+    if (
+      asSent.valueFrom === 'price' &&
+      asSent.value !== null &&
+      reported !== null
+    ) {
+      const difference = asSent.value - reported;
       if (difference > 1n || difference < -1n) {
         valueBreak = difference;
         holdingBreaks++;
@@ -215,6 +235,7 @@ export function valueSnapshot(
       total += value;
       if (isCash) cash += value;
     }
+    if (asSent.value !== null) brokerTotal += asSent.value;
     // Unknown basis is unknown gain, never zero. A short's basis sign is
     // not settled until lots (W5.3), so its gain is unknown too.
     let unrealizedGain: bigint | null = null;
@@ -279,6 +300,7 @@ export function valueSnapshot(
   return {
     holdings,
     total: isUnknown ? null : money(currency, total),
+    brokerTotal: isUnknown ? null : money(currency, brokerTotal),
     cash: isUnknown ? null : money(currency, cash),
     // No known gain is an unknown gain, never zero.
     unrealizedGain: knownBasis === 0 ? null : money(currency, gain),

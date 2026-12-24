@@ -7,21 +7,23 @@ import type {
 
 import type { FinancialAccount } from '#financial/models';
 
-import type { BasedPosition } from './derived-basis';
 import type { HoldingSnapshot, Security } from './models';
 import { reconcileValue } from './reconciliation';
 import type { BrokerTotal } from './reconciliation';
 import { previousTradingDay } from './trading-days';
 import { valueSnapshot } from './valuation';
-import type { SnapshotValuation } from './valuation';
+import type { SnapshotValuation, ValuedPosition } from './valuation';
 
 // The portfolio read models (W5.1), built from what the store holds. Pure:
 // the caller reads the rows and passes the time.
 
 export type AccountInputs = {
   account: FinancialAccount;
-  /** Its positions with their cost from trades (`withDerivedBasis`). */
-  snapshot: (HoldingSnapshot & { positions: BasedPosition[] }) | null;
+  /**
+   * Its positions with their cost from trades (`withDerivedBasis`), each at
+   * the newest price known for it (`atNewestPrice`).
+   */
+  snapshot: (HoldingSnapshot & { positions: ValuedPosition[] }) | null;
   broker: BrokerTotal | undefined;
   collections: readonly AccountCollection[];
 };
@@ -140,7 +142,7 @@ export function summarizeAccount(
       ),
       reconciliation: reconcileValue(
         {
-          total: valued.total,
+          total: valued.brokerTotal,
           holdings: snapshot.positions.length,
           unknownValues: valued.unknownValues,
           holdingBreaks: valued.holdingBreaks,
