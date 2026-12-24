@@ -57,7 +57,12 @@ type ReconstructionInput = {
   currency: { code: string; scale: number };
 };
 
-function roundHalfAwayFromZero(value: bigint, scale: number, target: number) {
+/** `value` × 10^-`scale` at `target` digits, half away from zero. */
+export function roundHalfAwayFromZero(
+  value: bigint,
+  scale: number,
+  target: number,
+) {
   if (scale <= target) return value * 10n ** BigInt(target - scale);
   const divisor = 10n ** BigInt(scale - target);
   const magnitude = value < 0n ? -value : value;

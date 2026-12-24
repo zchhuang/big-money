@@ -481,6 +481,35 @@ describe('market-data intraday', () => {
     expect(again.bars).toHaveLength(3);
   });
 
+  it('lets a portfolio take older bars of today, but not of a session before', async () => {
+    const service = setUp();
+    const asked = () =>
+      tiingo.calls.filter(({ call }) => call === 'intraday').length;
+    const read = (maxAgeMinutes?: number) =>
+      service.intraday({ symbol: 'FIXA', range: '1d', maxAgeMinutes });
+    time = THURSDAY_MIDDAY;
+    // Only Wednesday's bars so far: the next may be today's first.
+    tiingo.setIntraday('FIXA', bars);
+    await read(40);
+    time += 6 * 60_000;
+    tiingo.setIntraday('FIXA', [
+      ...bars,
+      { ...bars[0], time: '2026-12-17T14:30:00.000Z' },
+    ]);
+    expect((await read(40)).sessions).toMatchObject([{ day: '2026-12-17' }]);
+    expect(asked()).toBe(2);
+
+    time += 30 * 60_000;
+    await read(40);
+    expect(asked()).toBe(2);
+    // One ticker's own chart still asks for the newest.
+    await read();
+    expect(asked()).toBe(3);
+    time += 41 * 60_000;
+    await read(40);
+    expect(asked()).toBe(4);
+  });
+
   it('asks nothing for a mutual fund, which has no intraday prices', async () => {
     const service = setUp();
     tiingo.addInstrument({

@@ -42,6 +42,24 @@ test.describe('Mobile Portfolio', () => {
     await expect(portfolioPage.holdings).toMatchThemeScreenshots();
   });
 
+  test('draws the latest session of everything held', async () => {
+    await page
+      .getByRole('group', { name: 'Chart range' })
+      .getByRole('button', { name: '1D' })
+      .click();
+    await expect(
+      page.getByRole('group', { name: 'Change over the day' }),
+    ).toContainText('since the close before Thu, Dec 10');
+    // The last of nine ranges is not cut off.
+    await expect(
+      page
+        .getByRole('group', { name: 'Chart range' })
+        .getByRole('button', { name: 'All' }),
+    ).toBeInViewport({ ratio: 1 });
+    await page.mouse.move(0, 0);
+    await expect(page).toMatchThemeScreenshots();
+  });
+
   test('opens an account and goes back', async () => {
     await portfolioPage.accounts
       .getByRole('link', { name: 'Brokerage' })

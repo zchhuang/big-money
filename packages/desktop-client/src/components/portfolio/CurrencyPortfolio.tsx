@@ -129,7 +129,12 @@ export function CurrencyPortfolio({
                 {attention}
               </span>
             )}
-            <ValueHistory points={points} money={money} />
+            <ValueHistory
+              points={points}
+              positions={positions}
+              currency={currency}
+              money={money}
+            />
           </View>
         )}
         {!isNarrowWidth && (

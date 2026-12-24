@@ -178,6 +178,13 @@ describe('the market-data routes', () => {
           .send({ symbol: 'FIXA', range: '1w' }),
         'market-data-invalid',
       ],
+      [
+        await request(app)
+          .post('/intraday')
+          .set('x-actual-token', OWNER)
+          .send({ symbol: 'FIXA', range: '1d', maxAgeMinutes: 1440 }),
+        'market-data-invalid',
+      ],
     ] as const) {
       expect(res.status).toBe(400);
       expect(res.body.reason).toBe(reason);
