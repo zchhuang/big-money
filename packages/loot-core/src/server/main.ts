@@ -51,6 +51,7 @@ import { app as toolsApp } from './tools/app';
 import { app as transactionsApp } from './transactions/app';
 import * as rules from './transactions/transaction-rules';
 import { redo, undo } from './undo';
+import { app as watchlistsApp } from './watchlists/app';
 
 // handlers
 
@@ -158,6 +159,7 @@ app.combine(
   serverBackupsApp,
   inferenceApp,
   marketDataApp,
+  watchlistsApp,
   categorizationApp,
   moneyOwedApp,
 );

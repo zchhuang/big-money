@@ -56,6 +56,7 @@ import { createVault } from './plaid/vault';
 import { sealWaitingSecrets } from './profiles/secrets';
 import { errorMiddleware } from './util/middlewares';
 import { isRateLimited } from './util/rate-limit';
+import { createWatchlists, createWatchlistsRouter } from './watchlists/index';
 
 const app = express();
 
@@ -245,6 +246,19 @@ app.use(
   createMarketDataRouter({
     runtime: getMarketDataRuntime,
     onTiingoKeyChanged: marketDataKeyChanged,
+  }),
+);
+
+// Watchlists (W5): tickers a person follows, with their notes and targets,
+// sealed with the server's vault key and owned by the profile. No bank is
+// needed; prices come from market data, and holdings from the portfolio.
+app.use(
+  '/watchlists',
+  createWatchlistsRouter(profileId => {
+    const vaultKey = alertsVaultKey();
+    return vaultKey
+      ? createWatchlists(getAccountDb().db, createVault(vaultKey), profileId)
+      : null;
   }),
 );
 

@@ -14,9 +14,9 @@ vi.mock('#connection', () => ({
     fn(
       {},
       {
-        send: async (name: string, args: { symbol?: string }) => {
+        send: async (name: string, args?: { symbol?: string }) => {
           sent.push([name, args]);
-          return answers[`${name}:${args.symbol ?? ''}`] ?? answers[name];
+          return answers[`${name}:${args?.symbol ?? ''}`] ?? answers[name];
         },
       },
     ),
@@ -198,6 +198,43 @@ describe('actual market search', () => {
       'ticker,name,type,exchange,active\nFIXA,Fixture A Fund,etf,NYSE,true\n',
     );
     expect(stderr).toContain('Only tickers already stored');
+  });
+});
+
+describe('actual market watchlist', () => {
+  it('gives one row a ticker, with its list, target and note', async () => {
+    answers['watchlists-get'] = {
+      data: [
+        {
+          id: 'w1',
+          name: 'Ideas',
+          createdAt: '2026-12-20T12:00:00.000Z',
+          items: [
+            {
+              id: 'i1',
+              symbol: 'FIXA',
+              assetType: 'etf',
+              note: 'A fixture note',
+              target: {
+                direction: 'below',
+                price: { code: 'USD', scale: 2, minor: '4150' },
+              },
+              addedAt: '2026-12-20T12:00:01.000Z',
+            },
+          ],
+        },
+        { id: 'w2', name: 'Income', createdAt: '', items: [] },
+      ],
+    };
+    await run(['--format', 'csv', 'market', 'watchlist']);
+    expect(sent).toEqual([['watchlists-get', undefined]]);
+    expect(stdout).toBe(
+      'list,ticker,type,target,target_price,note,added\nIdeas,FIXA,etf,below,41.50,A fixture note,2026-12-20T12:00:01.000Z\n',
+    );
+    await run(['market', 'watchlist', 'Later']);
+    expect(stderr).toContain(
+      'No list is named Later. The lists: Ideas, Income.',
+    );
   });
 });
 

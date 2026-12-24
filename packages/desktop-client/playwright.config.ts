@@ -30,7 +30,7 @@ const accountsBaseURL = process.env.E2E_START_URL
 const portfolioBaseURL = process.env.E2E_START_URL
   ? process.env.E2E_PORTFOLIO_START_URL
   : `http://127.0.0.1:${portfolioServerPort}`;
-const PORTFOLIO_TESTS = /portfolio(\.mobile)?\.test\.ts$/;
+const PORTFOLIO_TESTS = /(portfolio(\.mobile)?|watchlists)\.test\.ts$/;
 
 function syncServer(
   port: number,
