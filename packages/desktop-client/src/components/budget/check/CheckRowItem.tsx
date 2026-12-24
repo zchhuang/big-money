@@ -5,7 +5,10 @@ import { useResponsive } from '@actual-app/components/hooks/useResponsive';
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
-import type { CheckRow } from '@actual-app/core/shared/budget-check';
+import type {
+  CheckRow,
+  SuggestionBasis,
+} from '@actual-app/core/shared/budget-check';
 import type { GridFlag } from '@actual-app/core/shared/budget-year-grid';
 
 import { GridFigure } from '#components/budget/yearGrid/GridFigure';
@@ -58,14 +61,20 @@ export function CheckRowItem({
         <Trans>Review one-offs</Trans>
       </Link>
     ) : null;
+  const isNeverSpent = row.suggested === 0;
+  const basisText: Record<SuggestionBasis, string> = {
+    usual: t('A usual month, plus 10%'),
+    lastThree: t('The last 3 months, plus 10%'),
+    average: t('The average month, plus 10%'),
+  };
   const reason =
     row.suggested === null
       ? kind === 'lumpy'
         ? t('Keep the large months outside the month')
         : ''
-      : kind === 'rising'
-        ? t('The last 3 months, plus 10%')
-        : t('A usual month, plus 10%');
+      : isNeverSpent
+        ? t('Nothing spent. Keep it if you are saving up.')
+        : basisText[row.basis];
   const overText = t('{{count}} of {{total}}', {
     count: stats.overCount,
     total: stats.counted,
@@ -115,6 +124,11 @@ export function CheckRowItem({
             })}
           </span>
         </View>
+        {isNeverSpent && (
+          <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
+            {reason}
+          </span>
+        )}
       </View>
     );
   }

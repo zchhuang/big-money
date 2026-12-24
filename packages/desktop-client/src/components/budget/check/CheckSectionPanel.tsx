@@ -35,7 +35,7 @@ export function CheckSectionPanel({
     ],
     unused: [
       t('Mostly unused'),
-      t('A usual month spends less than 60% of its budget.'),
+      t('Usual and average months spend less than 60% of the budget.'),
     ],
     lumpy: [
       t('Lumpy'),

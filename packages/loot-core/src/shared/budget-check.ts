@@ -9,8 +9,12 @@ const HEADROOM = 1.1;
 /** Suggested budgets are rounded up to this many cents. */
 const ROUND_TO = 1000;
 
+/** The month a suggested budget is worked out from. */
+export type SuggestionBasis = 'usual' | 'lastThree' | 'average';
+
 export type CheckRow = GridCategory & {
   groupName: string;
+  basis: SuggestionBasis;
   /** The budget to set; null for a lumpy one, which a budget does not fix. */
   suggested: number | null;
 };
@@ -33,10 +37,23 @@ function roundUp(amount: number) {
   return Math.ceil(amount / ROUND_TO) * ROUND_TO;
 }
 
-function suggest(kind: GridFlag, { stats, budget }: GridCategory) {
-  const basis = kind === 'rising' ? stats.lastThree : stats.usual;
-  if (kind === 'lumpy' || basis === null) return null;
-  const suggested = roundUp(Math.max(0, basis) * HEADROOM);
+function basisOf(kind: GridFlag, { stats }: GridCategory): SuggestionBasis {
+  if (kind === 'rising') return 'lastThree';
+  // A few months can hold what an unused budget does spend: its usual month
+  // alone would leave nothing for them.
+  return kind === 'unused' && (stats.average ?? 0) > (stats.usual ?? 0)
+    ? 'average'
+    : 'usual';
+}
+
+function suggest(
+  kind: GridFlag,
+  basis: SuggestionBasis,
+  { stats, budget }: GridCategory,
+) {
+  const spent = stats[basis];
+  if (kind === 'lumpy' || spent === null) return null;
+  const suggested = roundUp(Math.max(0, spent) * HEADROOM);
   return suggested === budget ? null : suggested;
 }
 
@@ -53,7 +70,10 @@ export function buildBudgetCheck(grid: YearGrid): BudgetCheck {
     kind,
     rows: judged
       .filter(row => ORDER.find(flag => row.flags.includes(flag)) === kind)
-      .map(row => ({ ...row, suggested: suggest(kind, row) }))
+      .map(row => {
+        const basis = basisOf(kind, row);
+        return { ...row, basis, suggested: suggest(kind, basis, row) };
+      })
       // A budget that is what would be suggested already fits.
       .filter(row => kind === 'lumpy' || row.suggested !== null),
   })).filter(section => section.rows.length > 0);
@@ -64,11 +84,14 @@ export function buildBudgetCheck(grid: YearGrid): BudgetCheck {
   };
 }
 
-/** Every budget the check would set, by category. */
+/**
+ * Every budget the check would set in one step, by category. A budget that is
+ * never spent may be money being saved up, so emptying it is left to its row.
+ */
 export function getSuggestions(check: BudgetCheck) {
   return check.sections.flatMap(section =>
     section.rows.flatMap(row =>
-      row.suggested === null
+      row.suggested === null || row.suggested === 0
         ? []
         : [{ category: row.id, amount: row.suggested }],
     ),

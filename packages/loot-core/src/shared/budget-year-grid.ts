@@ -11,7 +11,7 @@ export const USUAL_MONTHS = 12;
 const MONTHS_TO_JUDGE = 3;
 /** The last three months against the three before: this much up is rising. */
 const RISING_SHARE = 0.15;
-/** A usual month under this share of the budget leaves it mostly unused. */
+/** A usual and an average month under this share of the budget: mostly unused. */
 const UNUSED_SHARE = 0.6;
 /** A month this many times a usual one is a large one. */
 const LARGE_MONTH = 2;
@@ -26,7 +26,9 @@ export type GridMonth = { month: string; spent: number; budgeted: number };
 /**
  * - `over`: over its budget in at least half of the finished months.
  * - `rising`: the last three months are up on the three before.
- * - `unused`: a usual month spends well under the budget it has now.
+ * - `unused`: a usual month spends well under the budget it has now, and so
+ *   does the average one. A bill every third month leaves a usual month at
+ *   nothing, but the year spends its budget.
  * - `lumpy`: most months are small and a few large ones hold most of it; a
  *   monthly budget suits it less than keeping those outside the month.
  */
@@ -43,6 +45,8 @@ export type GridStats = {
   trend: number | null;
   /** What the last three finished months spent, on average. */
   lastThree: number | null;
+  /** What the finished months spent, on average. */
+  average: number | null;
 };
 
 export type GridCategory = {
@@ -103,7 +107,14 @@ function average(values: readonly number[]) {
 function statsOf(finished: readonly GridMonth[]): GridStats {
   const counted = finished.length;
   if (counted < MONTHS_TO_JUDGE) {
-    return { usual: null, overCount: 0, counted, trend: null, lastThree: null };
+    return {
+      usual: null,
+      overCount: 0,
+      counted,
+      trend: null,
+      lastThree: null,
+      average: null,
+    };
   }
   const spent = finished.map(entry => entry.spent);
   const before = average(spent.slice(-6, -3));
@@ -118,6 +129,7 @@ function statsOf(finished: readonly GridMonth[]): GridStats {
         ? Math.round(((average(spent.slice(-3)) - before) / before) * 100)
         : null,
     lastThree: Math.round(average(spent.slice(-3))),
+    average: Math.round(average(spent)),
   };
 }
 
@@ -126,9 +138,13 @@ function isLumpy(finished: readonly GridMonth[], usual: number) {
   const isLarge = (entry: GridMonth) =>
     entry.spent > 0 && entry.spent > usual * LARGE_MONTH;
   const large = finished.filter(isLarge);
+  // Large months up to the last are a change, not a lump, unless the last is
+  // one more of the large months the year had before.
+  const isChange =
+    isLarge(finished[finished.length - 1]) &&
+    (large.length === 1 || isLarge(finished[finished.length - 2]));
   return (
-    // Large months up to the last are a change, not a lump.
-    !isLarge(finished[finished.length - 1]) &&
+    !isChange &&
     large.length > 0 &&
     large.length <= MOST_LARGE_MONTHS &&
     finished.length >= 6 &&
@@ -151,7 +167,8 @@ function flagsOf(
   if (!isOver && stats.trend !== null && stats.trend >= RISING_SHARE * 100) {
     flags.push('rising');
   }
-  if (budget > 0 && stats.usual < budget * UNUSED_SHARE) flags.push('unused');
+  const mostSpent = Math.max(stats.usual, stats.average ?? 0);
+  if (budget > 0 && mostSpent < budget * UNUSED_SHARE) flags.push('unused');
   return flags;
 }
 
