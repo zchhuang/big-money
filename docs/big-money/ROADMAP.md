@@ -947,7 +947,15 @@ two, L three or more.
   held and a note, sealed and owned by the profile, with a star on a
   security's page and a phone layout (`claude/watchlists`, L070,
   [FINANCIAL_DATA.md](FINANCIAL_DATA.md#watchlists)). Targets are stored for
-  price alerts, which are not built.** _Depends on:_ W6.1 for keys per
+  price alerts, which are not built.** **Status (2026-12-24): a trade log at
+  `/portfolio/orders`: orders placed at Fidelity, logged by hand (account,
+  ticker, side, shares or dollars, order type and prices, time in force, the
+  broker's order number, rationale and notes), sealed and owned by the
+  profile, with "Plan order" on watchlist rows and a security's page, that
+  page's own orders, "likely expired" worked out on read and a phone layout
+  (`claude/trade-log`, L071,
+  [FINANCIAL_DATA.md](FINANCIAL_DATA.md#trade-log)). Big Money never places
+  an order. Marking orders filled from Plaid's buys and sells is next.** _Depends on:_ W6.1 for keys per
   profile; W8.1 jobs.
 
 **Done when:** a supplied brokerage snapshot reconciles to the application;

@@ -896,6 +896,20 @@ with its full detail, under a short summary. `components/portfolio/`.
 - **The star** on a security's page: "Watch" on a 1px Line button with an
   outline star, or the list's name with a filled Chalk star when it is on
   one. It opens the lists to tick, and a new one.
+- **Orders** (`/portfolio/orders`, a link beside Watchlists): the trade log.
+  Open, Done and All as tabs, "Plan an order" on a 1px Line button, then a
+  table: when it was placed, ticker, side, how much, the order ("Limit
+  41.50", "Stop 240.00 · limit 238.50"), what it is good for, account,
+  status, the broker's order number and the rationale cut to one line.
+  "likely expired" follows the status in Chalk Dim at 600, never a warning
+  color. On a phone, two lines an order. The form is one panel with a 1px
+  Line border above the table: account and ticker, then each choice as
+  option tabs, the prices the order type needs, and Bullion only on "Log the
+  order". It says Big Money never places an order.
+- **Plan order** on a security's page, beside the star, on a 1px Line
+  button; as a small dim action on a watchlist row and in its editor. A
+  security's page lists its own orders under the chart, without the ticker
+  or the order number.
 - **Names that open a page** are underlined, in the color of the text around them.
 - **Not known:** "unknown", dim; "not yet" for a price that is a day behind.
   Never 0.00. A sum that leaves something out carries `*` and a note under the
