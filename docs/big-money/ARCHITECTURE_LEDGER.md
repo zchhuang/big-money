@@ -2232,6 +2232,9 @@ Contract: [MARKET_DATA.md](MARKET_DATA.md#intraday), `MarketIntraday` in
 - **A security's page reads only market data and the holdings read model.**
   "You hold this" matches a holding by ticker and kind (L034) on the client;
   the financial module still does not read market storage (L068).
+- **The portfolio's day is added up on the client** (2026-12-24), from one
+  intraday answer per ticker and the holdings read model, for the same reason:
+  no server module reads both. `maxAgeMinutes` keeps it inside the hourly limit.
 
 Rejected:
 

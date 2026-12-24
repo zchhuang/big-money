@@ -66,6 +66,9 @@ const isRange = (value: unknown): value is MarketHistoryRange | undefined =>
   value === undefined || HISTORY_RANGES.some(known => known === value);
 const isIntradayRange = (value: unknown): value is MarketIntradayRange =>
   INTRADAY_RANGES.some(known => known === value);
+const isMaxAge = (value: unknown): value is number | undefined =>
+  value === undefined ||
+  (Number.isInteger(value) && Number(value) >= 5 && Number(value) <= 60);
 const isInterval = (value: unknown): value is MarketInterval | undefined =>
   value === undefined || INTERVALS.some(known => known === value);
 
@@ -264,13 +267,16 @@ export function createMarketDataRouter({
   router.post('/intraday', async (req, res) => {
     const symbol = parseSymbol(req.body?.symbol);
     const range: unknown = req.body?.range;
-    if (!symbol || !isIntradayRange(range)) return invalid(res);
+    const maxAgeMinutes: unknown = req.body?.maxAgeMinutes;
+    if (!symbol || !isIntradayRange(range) || !isMaxAge(maxAgeMinutes)) {
+      return invalid(res);
+    }
     const service = serviceFor(res);
     if (!service) return;
     try {
       res.send({
         status: 'ok',
-        data: await service.intraday({ symbol, range }),
+        data: await service.intraday({ symbol, range, maxAgeMinutes }),
       });
     } catch (error) {
       refuse(res, error);

@@ -19,6 +19,8 @@ export type PortfolioRange = (typeof PORTFOLIO_RANGES)[number];
 /** The ranges of the value chart, which has a point for each day read. */
 export const VALUE_RANGES = ['1W', ...PORTFOLIO_RANGES] as const;
 export type ValueRange = (typeof VALUE_RANGES)[number];
+/** With the latest session, for holdings that have prices during the day. */
+export const DAY_AND_VALUE_RANGES = ['1D', ...VALUE_RANGES] as const;
 
 /**
  * The first day of a range that ends on `today`, but not before `earliest`
