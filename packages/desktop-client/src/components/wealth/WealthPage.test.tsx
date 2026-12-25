@@ -189,6 +189,31 @@ describe('WealthPage', () => {
     expect(await row('Liabilities', /^Loans/)).toHaveTextContent(/unknown/);
   });
 
+  it('says which accounts a change does not count from its start', async () => {
+    // Added on December 20, before the past 7 days and within the month before.
+    starting.push({ account: 'broker', date: '2016-12-20', amount: 50_000 });
+    totals.push(
+      { account: 'broker', date: '2016-12-20', amount: 50_000 },
+      { account: 'broker', date: '2016-12-28', amount: 1_000 },
+    );
+    renderPage();
+    expect(await screen.findByTestId('change-range')).toHaveTextContent(
+      '+35.00*',
+    );
+    expect(screen.getByTestId('change-week')).not.toHaveTextContent('*');
+    expect(screen.getByRole('note')).toHaveTextContent(
+      '* Counts these only from the day they were added: Fixture Brokerage (Dec 20, 2016).',
+    );
+  });
+
+  it('puts no mark on changes that count every account throughout', async () => {
+    renderPage();
+    expect(await screen.findByTestId('change-range')).not.toHaveTextContent(
+      '*',
+    );
+    expect(screen.getByRole('note')).not.toHaveTextContent('the day they were');
+  });
+
   it('reads the budget with no network, as it is all on this device', async () => {
     onlineManager.setOnline(false);
     try {

@@ -8,6 +8,7 @@ import {
   changeSince,
   classifyAccount,
   coversRange,
+  joinsSince,
   LIABILITY_CLASSES,
   monthStart,
   percentChange,
@@ -337,6 +338,24 @@ describe('buildSeries', () => {
     );
     expect(points.at(-1)).toMatchObject({ value: 620_00, isPartial: false });
     expect(joins).toEqual([]);
+  });
+});
+
+describe('joinsSince', () => {
+  it('names the accounts added after the start, by the day', () => {
+    const roth = account('roth', [['2026-12-05', 40_00, 40_00]]);
+    expect(
+      joinsSince([checking, brokerage, card, roth], '2026-11-30', TODAY),
+    ).toEqual([{ date: '2026-12-05', names: ['brokerage', 'roth'] }]);
+    // Added on the first day of the range: it counts for all of it.
+    expect(joinsSince([checking, card], '2026-10-01', TODAY)).toEqual([]);
+    expect(joinsSince([brokerage], '2026-12-05', TODAY)).toEqual([]);
+  });
+
+  it('leaves out one whose balance is unknown: no change counts it', () => {
+    expect(
+      joinsSince([{ ...brokerage, balance: null }], '2026-11-30', TODAY),
+    ).toEqual([]);
   });
 });
 

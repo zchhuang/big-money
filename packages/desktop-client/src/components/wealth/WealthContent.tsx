@@ -12,6 +12,7 @@ import {
   CHANGE_PERIODS,
   coversRange,
   earliestDay,
+  joinsSince,
   LIABILITY_CLASSES,
   percentChange,
   periodStart,
@@ -67,6 +68,7 @@ export function WealthContent({
     change: summarizeTotal(accounts, periodStart(entry, today), today).change,
     suffix: undefined,
     label: periodLabel(t, entry),
+    from: periodStart(entry, today),
   }));
   const total = summarizeTotal(accounts, start, today);
   const inRange = total.change;
@@ -80,6 +82,24 @@ export function WealthContent({
       : withMinus(format(total.balance.value, 'financial'));
 
   const notes = totalNotes(t, accounts, sources, today, locale);
+  // An account linked lately did not start with the range or the month: the
+  // figures say so, rather than pass for a whole year of all of them.
+  const firstStart = [start, ...changes.map(({ from }) => from)].reduce(
+    (first, from) => (from < first ? from : first),
+  );
+  const joins = joinsSince(accounts, firstStart, today);
+  if (joins.length > 0) {
+    notes.push(
+      t('* Counts these only from the day they were added: {{accounts}}.', {
+        accounts: joins
+          .map(
+            ({ date, names }) =>
+              `${names.join(', ')} (${monthUtils.format(date, 'MMM d, yyyy', locale)})`,
+          )
+          .join('; '),
+      }),
+    );
+  }
   if (series.points.some(point => point.isPartial)) {
     notes.push(t('Dashed: before every account counted.'));
   }
@@ -123,6 +143,7 @@ export function WealthContent({
         {
           key: 'range',
           change: inRange,
+          from: start,
           suffix:
             percent === null
               ? undefined
@@ -137,7 +158,7 @@ export function WealthContent({
       ]
         // The chart's week is already there; only its percentage is new.
         .filter(({ key }) => !(key === 'week' && range === '1W'))
-        .map(({ key, change, suffix, label }) => (
+        .map(({ key, change, suffix, label, from }) => (
           <View
             key={key}
             data-testid={`change-${key}`}
@@ -148,7 +169,14 @@ export function WealthContent({
                 {t('unknown')}
               </span>
             ) : (
-              <ChangeFigure amount={change.value} suffix={suffix} />
+              <ChangeFigure
+                amount={change.value}
+                suffix={
+                  joins.some(({ date }) => date > from)
+                    ? `${suffix ?? ''}*`
+                    : suffix
+                }
+              />
             )}
             <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
               {label}
