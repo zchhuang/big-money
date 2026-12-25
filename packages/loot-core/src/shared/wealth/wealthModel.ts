@@ -407,18 +407,32 @@ export function buildSeries(
     };
   });
 
+  return { points, joins: joinsSince(accounts, start, today) };
+}
+
+/**
+ * The accounts added after `since`, by the day. A change since then counts
+ * them only from that day: what they gained before it is not known here.
+ */
+export function joinsSince(
+  accounts: readonly WealthAccount[],
+  since: string,
+  today: string,
+): WealthJoin[] {
   const joins = new Map<string, string[]>();
-  for (const { openedOn, name } of opened) {
-    if (openedOn !== null && openedOn > start && openedOn <= today) {
+  for (const { balance, openedOn, name } of accounts) {
+    if (
+      balance !== null &&
+      openedOn !== null &&
+      openedOn > since &&
+      openedOn <= today
+    ) {
       joins.set(openedOn, [...(joins.get(openedOn) ?? []), name]);
     }
   }
-  return {
-    points,
-    joins: [...joins]
-      .map(([date, names]) => ({ date, names }))
-      .sort((a, b) => a.date.localeCompare(b.date)),
-  };
+  return [...joins]
+    .map(([date, names]) => ({ date, names }))
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /** The first day any account has a row. */

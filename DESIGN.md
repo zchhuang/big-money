@@ -447,6 +447,8 @@ home.
 
 - **Header:** net worth in Display, in Chalk, with the change today,
   in the past 7 days, this month and over the chosen range beside it. No card around it.
+  A change has "*" when an account was added after its first day, and a note says
+  which and when: it counts them only from then.
 - **Chart:** one Chalk line, no fill. Dashed and Chalk Dim while an account was
   still to be added, with a dotted rule on the day each one was. The arrow keys
   step through its days, each with its change since the one before. A week (1W)
