@@ -7,13 +7,16 @@ import { useQuery } from '@tanstack/react-query';
 
 import { MarketGapNote } from './MarketGapNote';
 import { holdingOf } from './marketPrices';
+import { PlanOrderButton } from './PlanOrderButton';
 import { PortfolioLoading } from './PortfolioLoading';
 import { PortfolioNote } from './PortfolioNote';
 import { PortfolioSubpage } from './PortfolioSubpage';
 import { PriceChart } from './PriceChart';
 import { marketQueries, portfolioQueries } from './queries';
 import { SecurityFigures } from './SecurityFigures';
+import { SecurityOrders } from './SecurityOrders';
 import { SecuritySummary } from './SecuritySummary';
+import { WatchlistStar } from './WatchlistStar';
 
 /** A ticker as the server takes it (market-data `parseSymbol`), or null. */
 function tickerOf(value: string): string | null {
@@ -95,6 +98,15 @@ export function SecurityPage() {
           instrument={instrument}
           quote={quote.data?.kind === 'ready' ? quote.data.quote : null}
           holdingId={holdingOf(positions, symbol, instrument.assetType)}
+          actions={
+            <>
+              <WatchlistStar instrument={instrument} />
+              <PlanOrderButton
+                symbol={symbol}
+                assetType={instrument.assetType}
+              />
+            </>
+          }
         />
         <View role="region" aria-label={t('Price')} style={{ gap: 10 }}>
           <PriceChart
@@ -105,6 +117,7 @@ export function SecurityPage() {
             activity={[]}
           />
         </View>
+        <SecurityOrders symbol={symbol} />
         {history.summary && (
           <SecurityFigures
             summary={history.summary}

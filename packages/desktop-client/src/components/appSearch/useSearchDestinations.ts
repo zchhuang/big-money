@@ -119,6 +119,28 @@ export function useSearchDestinations(): SearchDestinations {
       Icon: details.accounts.Icon,
     },
     {
+      id: 'watchlists',
+      name: t('Watchlists'),
+      keywords: words(
+        t(
+          'watchlist, watch, follow, track a stock, target price, ideas, thesis, tickers',
+        ),
+      ),
+      path: '/portfolio/watchlists',
+      Icon: details.portfolio.Icon,
+    },
+    {
+      id: 'trade-orders',
+      name: t('Orders'),
+      keywords: words(
+        t(
+          'orders, trade log, trades, buy, sell, limit order, stop, fidelity, rationale',
+        ),
+      ),
+      path: '/portfolio/orders',
+      Icon: details.portfolio.Icon,
+    },
+    {
       id: 'budget-table',
       name: t('Budget table'),
       keywords: words(

@@ -697,6 +697,16 @@ how many trading days apart they are as `sessions`, the amount, and the
 earlier value for a percentage). Both values are rounded to cents
 first, so it is the difference between two figures a person could check.
 
+- A position is valued at the newest price known for it
+  (`atNewestPrice`). A broker can send an old price again under a new date
+  while the source's close for that day has moved on, so a kept close from
+  the trading day of the position's price, or later, stands in for it, with
+  its own date: price, value, gain, day change and `pricedOn` all use it. The
+  broker's own price still checks the broker's figures (a holding's value
+  break, the account's total against the broker's). Crypto, an undated price
+  whose day is not known, and a price in another currency keep theirs. The
+  value history keeps the prices of each read. Until 2026-12-24 the broker's
+  price was used, dated as the broker said.
 - The later day is the price's own date. A price the broker sends without one
   takes the date of the latest close when the two prices are equal. A US
   dollar price that differs from that close is newer than it: when the read
@@ -2508,6 +2518,102 @@ Routes (`POST`, session and profile, no budget): `/equity/overview`,
 `/companies/save`, `/companies/remove`, `/grants/save`, `/grants/remove`,
 `/documents/add`, `/documents/get`, `/documents/remove`. Read-only keys open
 none of them.
+
+## Watchlists
+
+Named lists of tickers a person follows, at `/portfolio/watchlists` (W5,
+[L070](ARCHITECTURE_LEDGER.md)). `packages/sync-server/src/watchlists/` holds
+them; neither `financial/` nor `market-data/` knows of them.
+
+- **Owned by the profile,** like every investment record. Tables
+  `watchlists` and `watchlist_items` (migration `1798800000000-watchlists`)
+  are keyed by `profile_id` and go when the profile does. Every query names
+  the profile.
+- **Sealed.** A list's name and each item (ticker, kind, note, target) are
+  sealed with the vault key (`PLAID_ENCRYPTION_KEY`, as alerts are), bound to
+  the profile, the record's kind and its ID. What a person watches is theirs;
+  the public prices in `market_*` still say nothing of who asked (L065). IDs
+  and times are not sealed. Without the key the routes answer
+  `503 watchlists-not-configured`.
+- **Item:** a ticker once a list (adding it again finds it, unchanged), the
+  kind market data gave (`stock`, `etf`, `mutual-fund` or unknown), a note of
+  up to 2,000 characters, and an optional target: `below` or `above` a price,
+  kept as exact minor units of US dollars (`financial/money.ts`
+  `decimalToMoney`), at least cents and at most four places. The target is
+  stored for price alerts later; nothing alerts on it yet.
+- **Limits:** 20 lists, 200 tickers a list, a name of 60 characters.
+- **Never stored with a list:** the price, the day change, the distance to the
+  target and whether it is held. The app reads them on each visit: prices from
+  market data's quotes (`POST /market-data/quote`, fifty a request), holdings
+  from the portfolio read model, matched by ticker and kind (L034, as the
+  security page does, L069). Market securities carry no FIGI, so a list
+  cannot match by one.
+
+Routes (`POST`, session and profile, no budget): `/watchlists/list`, `/save`
+(a new list without `id`, or a new name), `/remove`, `/items/add`
+(`watchlistId`, `symbol`, `assetType`), `/items/change` (`id`, `change`:
+`note` and `target` `{direction, price}` as decimal text), `/items/remove`.
+Removing what is already gone succeeds. A read-only key opens `/list` only
+([ASSISTANT_ACCESS.md](ASSISTANT_ACCESS.md#what-a-key-opens)); `actual market
+watchlist` reads it. Handlers: `watchlists-get`, `watchlist-save`,
+`watchlist-remove`, `watchlist-item-add`, `watchlist-item-change`,
+`watchlist-item-remove` (`loot-core/src/server/watchlists/app.ts`); types in
+`loot-core/src/types/models/watchlist.ts`.
+
+## Trade log
+
+Orders a person places at their broker (Fidelity), logged by hand, at
+`/portfolio/orders` (W5, [L071](ARCHITECTURE_LEDGER.md)). Big Money never
+places an order. `packages/sync-server/src/trade-orders/` holds them;
+`financial/` and `market-data/` do not know of them.
+
+- **Owned by the profile,** like every investment record. Table
+  `trade_orders` (migration `1798900000000-trade-orders`) is keyed by
+  `profile_id` and goes when the profile does. Every query names the profile.
+- **Sealed.** Everything the person entered (account, ticker, side, size,
+  prices, time in force, status, when it was placed, the broker's order
+  number, rationale, notes, the watchlist item) is one payload sealed with the
+  vault key (`PLAID_ENCRYPTION_KEY`, as watchlists are), bound to the
+  profile, the kind of record and its ID. The order's ID and the time it was
+  logged are not sealed. Without the key the routes answer
+  `503 trade-orders-not-configured`.
+- **An order:** an investment account (a portfolio account's `accountId`,
+  kept as given: the log does not read financial storage, and an account
+  later unlinked shows as "No longer linked"); a ticker and its kind; a side
+  (`buy`, `sell`, `sell-short`, `buy-to-cover`; no options); a size of
+  shares (to six places) or a dollar amount (to the cent); an order type with
+  exactly the prices it needs (`market`; `limit` and `stop` prices;
+  `stop-limit` both; `trailing-stop` a trail in dollars or a percent under
+  100), each exact minor units of US dollars through `financial/money.ts`, at
+  least cents and at most four places; a time in force (`day`, `gtc`,
+  `good-till` a date); a status; when it was placed; the broker's order
+  number (letters, digits and dashes, at most 40); rationale and notes of up
+  to 2,000 characters; and the watchlist item it was planned from.
+- **Statuses:** `planned`, `placed`, `partially-filled`, `filled`,
+  `cancelled`, `expired`, `rejected`. A person sets `planned`, `placed`,
+  `cancelled` and `rejected`; the rest are for fills. A plan has no placed
+  time; one marked placed without a time was placed then, and keeps that
+  time on later saves. An order a fill reached keeps the status the fill
+  gave it whatever a hand edit says.
+- **Fills are not matched yet.** Each order keeps `fillActivityIds`, the
+  investment activity that filled it, always empty until matching with
+  Plaid's buys and sells is built (the next step).
+- **"Likely expired" is worked out on each read, never stored**
+  (`isLikelyExpired`): an order still `placed` or `partially-filled` past
+  16:00 New York time on its last trading day. A day order placed before the
+  close of a trading day is for that day, otherwise for the next trading
+  day; a good-till order's last day is the date's trading day. Good till
+  cancelled is never likely expired here. Early closes are not known.
+- **Limit:** 5,000 orders a profile.
+
+Routes (`POST`, session and profile, no budget): `/trade-orders/list` (the
+one logged last first), `/save` (`order`, a `TradeOrderDraft` with prices as
+decimal text; with `id` it changes one), `/remove`. Removing what is gone
+succeeds. A read-only key opens `/list` only
+([ASSISTANT_ACCESS.md](ASSISTANT_ACCESS.md#what-a-key-opens)); `actual market
+orders [ticker]` reads it. Handlers: `trade-orders-get`, `trade-order-save`,
+`trade-order-remove` (`loot-core/src/server/trade-orders/app.ts`); types in
+`loot-core/src/types/models/trade-order.ts`.
 
 ## Budget setup
 

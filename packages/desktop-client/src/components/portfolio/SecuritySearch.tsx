@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 
+import { Button } from '@actual-app/components/button';
 import { Input } from '@actual-app/components/input';
 import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
+import type { MarketInstrument } from '@actual-app/core/types/models';
 import { css } from '@emotion/css';
 import { useQuery } from '@tanstack/react-query';
 
@@ -33,15 +36,32 @@ const rowClass = css({
   },
 });
 
+type SecuritySearchProps = {
+  /**
+   * Picks a result instead of opening its page (a watchlist's "Add"); the
+   * field is then emptied, and `?q=` is not read.
+   */
+  onPick?: (instrument: MarketInstrument) => void;
+  /** Said on a picked result, such as "In this list". */
+  pickedLabel?: (instrument: MarketInstrument) => string | null;
+  label?: string;
+  placeholder?: string;
+};
+
 /**
  * Look up any US stock, ETF or mutual fund by ticker or name (W5.8), held or
  * not. Each result opens its own page and says whether it is held, by
  * ticker and kind (L034). `?q=` fills it in, as app search does.
  */
-export function SecuritySearch() {
+export function SecuritySearch({
+  onPick,
+  pickedLabel,
+  label,
+  placeholder,
+}: SecuritySearchProps = {}) {
   const { t } = useTranslation();
   const [params] = useSearchParams();
-  const asked = params.get('q') ?? '';
+  const asked = onPick ? '' : (params.get('q') ?? '');
   const [text, setText] = useState(asked);
   const [query, setQuery] = useState(asked.trim());
   // App search can fill it in again while the page is open.
@@ -66,11 +86,17 @@ export function SecuritySearch() {
       : [];
 
   return (
-    <View role="search" aria-label={t('Look up a security')} style={{ gap: 6 }}>
+    <View
+      role="search"
+      aria-label={label ?? t('Look up a security')}
+      style={{ gap: 6 }}
+    >
       <Input
         type="search"
-        aria-label={t('Look up a stock, ETF or fund')}
-        placeholder={t('Look up any stock, ETF or fund by ticker or name')}
+        aria-label={label ?? t('Look up a stock, ETF or fund')}
+        placeholder={
+          placeholder ?? t('Look up any stock, ETF or fund by ticker or name')
+        }
         value={text}
         onChangeValue={setText}
         style={{ maxWidth: 480 }}
@@ -112,56 +138,93 @@ export function SecuritySearch() {
                 ]
                   .filter(Boolean)
                   .join(' · ');
-                return (
-                  <li key={instrument.symbol}>
-                    <Link
-                      to={securityPath(instrument.symbol)}
-                      className={rowClass}
+                const picked = pickedLabel?.(instrument) ?? null;
+                const content: ReactNode = (
+                  <>
+                    <span
+                      style={{
+                        ...styles.tnum,
+                        fontWeight: 600,
+                        minWidth: 56,
+                      }}
                     >
+                      {instrument.symbol}
+                    </span>
+                    <View style={{ flex: 1, minWidth: 0 }}>
                       <span
                         style={{
-                          ...styles.tnum,
-                          fontWeight: 600,
-                          minWidth: 56,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
                         }}
                       >
-                        {instrument.symbol}
+                        {instrument.name ?? instrument.symbol}
                       </span>
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        <span
-                          style={{
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {instrument.name ?? instrument.symbol}
-                        </span>
-                        {detail && (
-                          <span
-                            style={{
-                              fontSize: 12,
-                              color: theme.pageTextSubdued,
-                            }}
-                          >
-                            {detail}
-                          </span>
-                        )}
-                      </View>
-                      {isHeld && (
+                      {detail && (
                         <span
                           style={{
                             fontSize: 12,
-                            padding: '1px 6px',
-                            borderRadius: 4,
-                            border: `1px solid ${theme.tableBorder}`,
                             color: theme.pageTextSubdued,
                           }}
                         >
-                          <Trans>Held</Trans>
+                          {detail}
                         </span>
                       )}
-                    </Link>
+                    </View>
+                    {isHeld && (
+                      <span
+                        style={{
+                          fontSize: 12,
+                          padding: '1px 6px',
+                          borderRadius: 4,
+                          border: `1px solid ${theme.tableBorder}`,
+                          color: theme.pageTextSubdued,
+                        }}
+                      >
+                        <Trans>Held</Trans>
+                      </span>
+                    )}
+                    {picked && (
+                      <span
+                        style={{ fontSize: 12, color: theme.pageTextSubdued }}
+                      >
+                        {picked}
+                      </span>
+                    )}
+                  </>
+                );
+                return (
+                  <li key={instrument.symbol}>
+                    {onPick ? (
+                      <Button
+                        variant="bare"
+                        className={rowClass}
+                        aria-label={t('Add {{symbol}}', {
+                          symbol: instrument.symbol,
+                        })}
+                        isDisabled={picked !== null}
+                        onPress={() => {
+                          onPick(instrument);
+                          setText('');
+                          setQuery('');
+                        }}
+                        style={{
+                          width: '100%',
+                          justifyContent: 'flex-start',
+                          borderRadius: 0,
+                          textAlign: 'left',
+                        }}
+                      >
+                        {content}
+                      </Button>
+                    ) : (
+                      <Link
+                        to={securityPath(instrument.symbol)}
+                        className={rowClass}
+                      >
+                        {content}
+                      </Link>
+                    )}
                   </li>
                 );
               })}

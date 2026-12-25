@@ -6,6 +6,7 @@ import type {
   MarketHistoryQuery,
   MarketQuotes,
   PortfolioHoldings,
+  TradeOrder,
 } from '@actual-app/core/types/models';
 import { render, screen, within } from '@testing-library/react';
 import { vi } from 'vitest';
@@ -97,9 +98,34 @@ let history: (
 ) => { data: MarketHistory } | { error: string };
 let held: PortfolioHoldings['positions'];
 let historyAsked: MarketHistoryQuery[];
+let orders: TradeOrder[];
+
+function order(id: string, symbol: string): TradeOrder {
+  return {
+    id,
+    accountId: 'acct-1',
+    symbol,
+    assetType: 'stock',
+    side: 'buy',
+    size: { kind: 'shares', quantity: { units: '3', scale: 0 } },
+    pricing: { type: 'market' },
+    timeInForce: { kind: 'gtc' },
+    status: 'planned',
+    placedAt: null,
+    brokerOrderId: null,
+    rationale: 'A fixture reason',
+    notes: null,
+    watchlistItemId: null,
+    fillActivityIds: [],
+    createdAt: '2026-12-21T15:00:00.000Z',
+    updatedAt: '2026-12-21T15:00:00.000Z',
+    isLikelyExpired: false,
+  };
+}
 
 beforeEach(() => {
   historyAsked = [];
+  orders = [];
   held = [];
   history = query => ({ data: historyOf(query, 'stock') });
   vi.mocked(send).mockImplementation((async (name: string, args: unknown) => {
@@ -125,7 +151,14 @@ beforeEach(() => {
           },
         };
       case 'portfolio-holdings-get':
-        return { data: { positions: held } as unknown as PortfolioHoldings };
+        return {
+          data: {
+            accounts: [{ accountId: 'acct-1', name: 'Fixture Brokerage' }],
+            positions: held,
+          } as unknown as PortfolioHoldings,
+        };
+      case 'trade-orders-get':
+        return { data: orders };
       default:
         throw new Error(`unexpected ${name}`);
     }
@@ -176,6 +209,24 @@ describe('SecurityPage', () => {
       await within(price).findByRole('group', {
         name: 'Change over the range',
       }),
+    ).toBeTruthy();
+  });
+
+  it("lists the ticker's logged orders, and plans one", async () => {
+    orders = [order('o1', 'FIXA'), order('o2', 'OTHR')];
+    renderPage('/portfolio/securities/FIXA');
+    const region = await screen.findByRole('region', {
+      name: 'Your FIXA orders',
+    });
+    const table = within(region).getByRole('table', {
+      name: 'Your FIXA orders',
+    });
+    expect(within(table).getAllByRole('row')).toHaveLength(2);
+    expect(
+      within(table).getByRole('row', { name: 'Buy FIXA' }),
+    ).toHaveTextContent('3 sharesMarketGTCFixture BrokeragePlanned');
+    expect(
+      screen.getByRole('button', { name: 'Plan an order for FIXA' }),
     ).toBeTruthy();
   });
 

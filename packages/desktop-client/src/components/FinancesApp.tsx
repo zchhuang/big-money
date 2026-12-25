@@ -60,6 +60,8 @@ import { AccountPage } from './portfolio/AccountPage';
 import { HoldingPage } from './portfolio/HoldingPage';
 import { PortfolioPage } from './portfolio/PortfolioPage';
 import { SecurityPage } from './portfolio/SecurityPage';
+import { TradeOrdersPage } from './portfolio/TradeOrdersPage';
+import { WatchlistsPage } from './portfolio/WatchlistsPage';
 import { Reports } from './reports';
 import { NarrowAlternate } from './responsive';
 import { ReviewRedirect } from './review/ReviewRedirect';
@@ -572,6 +574,14 @@ export function FinancesApp() {
                         <Route
                           path="/portfolio/securities/:ticker"
                           element={<SecurityPage />}
+                        />
+                        <Route
+                          path="/portfolio/watchlists"
+                          element={<WatchlistsPage />}
+                        />
+                        <Route
+                          path="/portfolio/orders"
+                          element={<TradeOrdersPage />}
                         />
                         <Route path="/settings" element={<Settings />}>
                           <Route index element={<SettingsIndex />} />

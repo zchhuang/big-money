@@ -31,3 +31,5 @@ export type * from './user';
 export type * from './user-access';
 export type * from './tags';
 export type * from './money-owed';
+export type * from './trade-order';
+export type * from './watchlist';

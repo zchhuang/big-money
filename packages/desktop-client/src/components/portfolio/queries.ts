@@ -5,10 +5,13 @@ import type {
   MarketIntraday,
   MarketIntradayQuery,
   MarketQuote,
+  MarketQuotes,
   MarketSearchResult,
   PortfolioAccountDetail,
   PortfolioHoldingDetail,
   PortfolioHoldings,
+  TradeOrder,
+  Watchlist,
 } from '@actual-app/core/types/models';
 import { queryOptions } from '@tanstack/react-query';
 
@@ -150,6 +153,13 @@ export type QuoteState =
   | { kind: 'ready'; quote: MarketQuote }
   | { kind: 'none'; reason: MarketGap };
 
+export type QuotesState =
+  | { kind: 'ready'; quotes: ReadonlyMap<string, MarketQuote> }
+  | { kind: 'none'; reason: MarketGap };
+
+/** The server prices at most 50 tickers a request. */
+const QUOTES_PER_REQUEST = 50;
+
 export const marketQueries = {
   all: () => ['market-data'],
   history: (query: MarketHistoryQuery) =>
@@ -210,5 +220,94 @@ export const marketQueries = {
       // The server keeps a quote two minutes while trading.
       staleTime: 2 * 60_000,
       retry: false,
+    }),
+  /** Several tickers' prices, fifty a request; a ticker not priced is left out. */
+  quotes: (symbols: readonly string[]) =>
+    queryOptions<QuotesState>({
+      queryKey: [...marketQueries.all(), 'quotes', [...symbols].sort()],
+      queryFn: async () => {
+        const found = new Map<string, MarketQuote>();
+        const unique = [...new Set(symbols)];
+        for (let at = 0; at < unique.length; at += QUOTES_PER_REQUEST) {
+          const result: { data: MarketQuotes } | { error: string } = await send(
+            'market-data-quotes',
+            {
+              symbols: unique.slice(at, at + QUOTES_PER_REQUEST),
+            },
+          );
+          if ('error' in result) {
+            if (found.size > 0) break;
+            return { kind: 'none', reason: gapOf(result.error) };
+          }
+          for (const quote of result.data.quotes) {
+            found.set(quote.symbol, quote);
+          }
+        }
+        return { kind: 'ready', quotes: found };
+      },
+      staleTime: 2 * 60_000,
+      retry: false,
+    }),
+};
+
+/**
+ * Why there are no watchlists to show: no server or no session
+ * (`unavailable`), or a server without the key that seals them
+ * (`not-configured`). Any other failure is a problem to show.
+ */
+export type WatchlistsState =
+  | { kind: 'unavailable' }
+  | { kind: 'not-configured' }
+  | { kind: 'ready'; watchlists: Watchlist[] };
+
+export const watchlistQueries = {
+  all: () => ['watchlists'],
+  list: () =>
+    queryOptions<WatchlistsState>({
+      queryKey: [...watchlistQueries.all(), 'list'],
+      queryFn: async () => {
+        const result = await send('watchlists-get');
+        if ('error' in result) {
+          if (result.error === 'watchlists-not-configured') {
+            return { kind: 'not-configured' };
+          }
+          if (NOT_SERVED.has(result.error)) return { kind: 'unavailable' };
+          throw new PortfolioError(result.error);
+        }
+        return { kind: 'ready', watchlists: result.data };
+      },
+      refetchOnWindowFocus: true,
+    }),
+};
+
+/**
+ * Why there is no trade log to show: no server or no session
+ * (`unavailable`), or a server without the key that seals it
+ * (`not-configured`). Any other failure is a problem to show.
+ */
+export type TradeOrdersState =
+  | { kind: 'unavailable' }
+  | { kind: 'not-configured' }
+  | { kind: 'ready'; orders: TradeOrder[] };
+
+export const tradeOrderQueries = {
+  all: () => ['trade-orders'],
+  list: () =>
+    queryOptions<TradeOrdersState>({
+      queryKey: [...tradeOrderQueries.all(), 'list'],
+      queryFn: async () => {
+        const result = await send('trade-orders-get');
+        if ('error' in result) {
+          if (result.error === 'trade-orders-not-configured') {
+            return { kind: 'not-configured' };
+          }
+          if (NOT_SERVED.has(result.error)) return { kind: 'unavailable' };
+          throw new PortfolioError(result.error);
+        }
+        return { kind: 'ready', orders: result.data };
+      },
+      // "Likely expired" is worked out when the log is read: coming back
+      // to the app reads it again.
+      refetchOnWindowFocus: true,
     }),
 };

@@ -14,9 +14,9 @@ vi.mock('#connection', () => ({
     fn(
       {},
       {
-        send: async (name: string, args: { symbol?: string }) => {
+        send: async (name: string, args?: { symbol?: string }) => {
           sent.push([name, args]);
-          return answers[`${name}:${args.symbol ?? ''}`] ?? answers[name];
+          return answers[`${name}:${args?.symbol ?? ''}`] ?? answers[name];
         },
       },
     ),
@@ -198,6 +198,83 @@ describe('actual market search', () => {
       'ticker,name,type,exchange,active\nFIXA,Fixture A Fund,etf,NYSE,true\n',
     );
     expect(stderr).toContain('Only tickers already stored');
+  });
+});
+
+describe('actual market watchlist', () => {
+  it('gives one row a ticker, with its list, target and note', async () => {
+    answers['watchlists-get'] = {
+      data: [
+        {
+          id: 'w1',
+          name: 'Ideas',
+          createdAt: '2026-12-20T12:00:00.000Z',
+          items: [
+            {
+              id: 'i1',
+              symbol: 'FIXA',
+              assetType: 'etf',
+              note: 'A fixture note',
+              target: {
+                direction: 'below',
+                price: { code: 'USD', scale: 2, minor: '4150' },
+              },
+              addedAt: '2026-12-20T12:00:01.000Z',
+            },
+          ],
+        },
+        { id: 'w2', name: 'Income', createdAt: '', items: [] },
+      ],
+    };
+    await run(['--format', 'csv', 'market', 'watchlist']);
+    expect(sent).toEqual([['watchlists-get', undefined]]);
+    expect(stdout).toBe(
+      'list,ticker,type,target,target_price,note,added\nIdeas,FIXA,etf,below,41.50,A fixture note,2026-12-20T12:00:01.000Z\n',
+    );
+    await run(['market', 'watchlist', 'Later']);
+    expect(stderr).toContain(
+      'No list is named Later. The lists: Ideas, Income.',
+    );
+  });
+});
+
+describe('actual market orders', () => {
+  it('gives one row an order, as logged', async () => {
+    answers['trade-orders-get'] = {
+      data: [
+        {
+          id: 'o1',
+          accountId: 'fixture-account',
+          symbol: 'FIXA',
+          assetType: 'etf',
+          side: 'buy',
+          size: { kind: 'shares', quantity: { units: '25', scale: 1 } },
+          pricing: {
+            type: 'limit',
+            limit: { code: 'USD', scale: 2, minor: '4150' },
+          },
+          timeInForce: { kind: 'day' },
+          status: 'placed',
+          placedAt: '2026-12-21T15:10:00.000Z',
+          brokerOrderId: 'C12ABCD',
+          rationale: 'A fixture reason',
+          notes: null,
+          watchlistItemId: null,
+          fillActivityIds: [],
+          createdAt: '2026-12-21T15:00:00.000Z',
+          updatedAt: '2026-12-21T15:10:00.000Z',
+          isLikelyExpired: true,
+        },
+      ],
+    };
+    await run(['--format', 'csv', 'market', 'orders']);
+    expect(sent).toEqual([['trade-orders-get', undefined]]);
+    expect(stdout).toBe(
+      'logged,placed,account,ticker,side,shares,amount,type,limit,stop,trail,time_in_force,good_till,status,likely_expired,broker_order,rationale,notes\n' +
+        '2026-12-21T15:00:00.000Z,2026-12-21T15:10:00.000Z,fixture-account,FIXA,buy,2.5,,limit,41.50,,,day,,placed,true,C12ABCD,A fixture reason,\n',
+    );
+    await run(['market', 'orders', 'other']);
+    expect(stderr).toContain('No order for OTHER is logged.');
   });
 });
 

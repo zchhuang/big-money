@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { styles } from '@actual-app/components/styles';
@@ -22,6 +23,8 @@ type SecuritySummaryProps = {
   quote: MarketQuote | null;
   /** The user's holding of it, by ticker and kind, or null. */
   holdingId: string | null;
+  /** Beside what it is, such as its watchlist star. */
+  actions?: ReactNode;
 };
 
 /**
@@ -32,6 +35,7 @@ export function SecuritySummary({
   instrument,
   quote,
   holdingId,
+  actions,
 }: SecuritySummaryProps) {
   const { t } = useTranslation();
   const locale = useLocale();
@@ -60,7 +64,17 @@ export function SecuritySummary({
         });
   return (
     <View style={{ gap: 10 }}>
-      <span style={dim}>{what}</span>
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 12,
+        }}
+      >
+        <span style={dim}>{what}</span>
+        {actions}
+      </View>
       {quote ? (
         <View
           role="group"

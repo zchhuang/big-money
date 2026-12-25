@@ -39,9 +39,13 @@ scheduled payment that is due.
 ## Big Money: market prices
 
 `src/commands/market.ts` is `actual market history` and `actual market search`
-([MARKET_DATA.md](../../docs/big-money/MARKET_DATA.md#querying)). They open no
-budget (`skipBudget`) and call loot-core's `market-data-*` handlers; the server
-works out the figures. Prices print as exact decimals; notes about missing days
+([MARKET_DATA.md](../../docs/big-money/MARKET_DATA.md#querying)), and `actual
+market watchlist`, the person's watchlists through `watchlists-get`
+([FINANCIAL_DATA.md](../../docs/big-money/FINANCIAL_DATA.md#watchlists)), and
+`actual market orders`, their trade log through `trade-orders-get`
+([FINANCIAL_DATA.md](../../docs/big-money/FINANCIAL_DATA.md#trade-log)). They
+open no budget (`skipBudget`) and call loot-core's handlers; the server works
+out the figures. Prices print as exact decimals; notes about missing days
 go to standard error.
 
 ## Big Money: questions for an assistant

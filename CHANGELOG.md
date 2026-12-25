@@ -3,6 +3,21 @@
 Big Money's releases, newest first. `yarn version:bump` writes each entry from
 the notes in `upcoming-release-notes/`; see docs/big-money/RELEASES.md.
 
+## 1.13.0 (2026-12-24)
+
+### Features
+
+- Add a trade log: note the orders you place at Fidelity, with the price, how long each is good for, and why you placed it, then plan new ones from a watchlist or a stock's page ([#238](https://github.com/zchhuang/big-money/pull/238))
+- Add watchlists: keep tickers you follow in named lists with their price, day change, distance to your target price, whether you hold them, and your note ([#236](https://github.com/zchhuang/big-money/pull/236))
+
+### Enhancements
+
+- See how your whole portfolio, or one investment account, moved during the day with a 1D view on its value chart. ([#235](https://github.com/zchhuang/big-money/pull/235))
+
+### Bugfixes
+
+- Show a holding's latest closing price, value and day change when the broker sends an older price, and zoom the 1D and 5D price charts to the day's moves ([#237](https://github.com/zchhuang/big-money/pull/237))
+
 ## 1.12.0 (2026-12-23)
 
 ### Features

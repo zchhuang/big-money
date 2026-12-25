@@ -158,6 +158,12 @@ actual market history FXAIX --from 2020-01-01 --interval monthly --format csv
 
 # Compare two tickers over five years: returns, largest fall, extremes
 actual market history VTI FXAIX --range 5y --summary --format table
+
+# Your watchlists: one row a ticker, with its list, target and note
+actual market watchlist --format table
+
+# Your trade log: one row an order, as you logged it (or one ticker's)
+actual market orders VTI --format table
 ```
 
 `market` works with a read-only key, which reads only the prices the server
