@@ -3,6 +3,16 @@
 Big Money's releases, newest first. `yarn version:bump` writes each entry from
 the notes in `upcoming-release-notes/`; see docs/big-money/RELEASES.md.
 
+## 1.14.0 (2026-12-25)
+
+### Enhancements
+
+- See on Wealth when a change, such as the past year's, counts newer accounts only from the day you added them. ([#241](https://github.com/zchhuang/big-money/pull/241))
+
+### Bugfixes
+
+- Stop Budget Check from suggesting 0 for trips, quarterly bills and money you are saving up. ([#239](https://github.com/zchhuang/big-money/pull/239))
+
 ## 1.13.0 (2026-12-24)
 
 ### Features

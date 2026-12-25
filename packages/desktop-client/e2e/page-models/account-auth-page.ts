@@ -72,15 +72,19 @@ export class AccountAuthPage {
   /** From an open budget: closes it and shows the budget list. */
   async switchFile() {
     const budgetList = this.page.getByText('Files', { exact: true });
+    const budgetName = this.page.getByTestId('budget-name');
     // Right after a budget opens, a re-render can close the menu before the
-    // click lands; open it again until the list shows.
+    // click lands; open it again until the list shows. Once the budget has
+    // closed there is no menu to open, only the list to wait for.
     await expect(async () => {
       if (await budgetList.isVisible()) return;
-      await this.page.getByTestId('budget-name').click({ button: 'right' });
-      await this.page
-        .getByRole('menu')
-        .getByRole('button', { name: 'Switch file' })
-        .click({ timeout: 2_000 });
+      if (await budgetName.isVisible()) {
+        await budgetName.click({ button: 'right', timeout: 2_000 });
+        await this.page
+          .getByRole('menu')
+          .getByRole('button', { name: 'Switch file' })
+          .click({ timeout: 2_000 });
+      }
       await budgetList.waitFor({ timeout: 5_000 });
     }).toPass({ timeout: 30_000 });
   }
