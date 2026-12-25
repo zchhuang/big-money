@@ -772,9 +772,11 @@ the months before the one chosen.
 - **What is kept outside the month** (L064) is left out of the months, as on
   Over time; a group kept outside it gets no flags.
 - **Filters:** All, Over most months (at least half), Rising (15% or more),
-  Mostly unused (a usual month under 60% of this month's budget) and Lumpy (at
-  most 3 months over twice a usual one hold half the spending, and then no
-  other flag), each with its count.
+  Mostly unused (a usual month and an average one both under 60% of this
+  month's budget, so a quarterly bill is not) and Lumpy (at most 3 months over
+  twice a usual one hold half the spending, and then no other flag; one or more
+  large months up to the last, with none before them, are a change instead),
+  each with its count.
 - **On a phone:** a row a category with what is left, a strip of 12 squares
   under it (brighter the more of the budget was spent, Outflow when over),
   and its usual month, budget and months over.
@@ -795,8 +797,10 @@ match how the money is spent, with what would.
 - **A row:** name and group, a bar a month for 12 months against the budget
   (dashed; Outflow when over), budget, usual, last 3, months over, why, and
   the action.
-- **What to set:** a usual month plus 10% (the last 3 months for rising),
-  rounded up to 10, as budget setup's rule. "Set" changes the month chosen;
+- **What to set:** a usual month plus 10% (the last 3 months for rising; the
+  average month for a mostly unused one that spends more on average), rounded
+  up to 10, as budget setup's rule. A budget that is never spent may be savings:
+  its row says so and can set 0, but "Set N suggested budgets" leaves it. "Set" changes the month chosen;
   "Set N suggested budgets" changes them all in one step, which one undo takes
   back. A normal button: the check has no gold action. A lumpy budget gets
   "Review one-offs" instead.

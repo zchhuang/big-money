@@ -6,7 +6,17 @@ import type { GridCategory, GridFlag, YearGrid } from './budget-year-grid';
 function category(
   id: string,
   flags: GridFlag[],
-  { budget = 10000, usual = 10000, lastThree = 10000 } = {},
+  {
+    budget = 10000,
+    usual = 10000,
+    lastThree = 10000,
+    average = usual,
+  }: Partial<{
+    budget: number;
+    usual: number;
+    lastThree: number;
+    average: number;
+  }> = {},
 ): GridCategory {
   return {
     id,
@@ -14,7 +24,14 @@ function category(
     months: [],
     budget,
     flags,
-    stats: { usual, lastThree, overCount: 0, counted: 12, trend: 0 },
+    stats: {
+      usual,
+      lastThree,
+      average,
+      overCount: 0,
+      counted: 12,
+      trend: 0,
+    },
   };
 }
 
@@ -89,5 +106,33 @@ describe('buildBudgetCheck', () => {
     expect(getSuggestions(check)).toEqual([
       { category: 'shop', amount: 22000 },
     ]);
+  });
+
+  it('lowers an unused budget no further than what the year spends', () => {
+    const check = buildBudgetCheck(
+      grid(
+        category('gifts', ['unused'], {
+          budget: 23000,
+          usual: 0,
+          average: 8300,
+        }),
+      ),
+    );
+    expect(check.sections[0].rows[0]).toMatchObject({
+      suggested: 10000,
+      basis: 'average',
+    });
+  });
+
+  it('does not empty a budget that is never spent along with the others', () => {
+    const check = buildBudgetCheck(
+      grid(
+        category('savings', ['unused'], { budget: 45000, usual: 0 }),
+        category('bus', ['unused'], { budget: 9000, usual: 4500 }),
+      ),
+    );
+    // It may be money being saved up: it can only be set by itself.
+    expect(check.sections[0].rows.map(row => row.suggested)).toEqual([0, 5000]);
+    expect(getSuggestions(check)).toEqual([{ category: 'bus', amount: 5000 }]);
   });
 });

@@ -151,6 +151,7 @@ describe('buildYearGrid', () => {
       counted: 2,
       trend: null,
       lastThree: null,
+      average: null,
     });
     expect(eat.flags).toEqual([]);
   });
@@ -186,6 +187,23 @@ describe('buildYearGrid', () => {
     const [eat] = grid(year(index => (index > 9 ? 900 : 20))).groups[0]
       .categories;
     expect(eat.flags).not.toContain('lumpy');
+  });
+
+  it('still calls it lumpy when the latest of its large months is the last', () => {
+    // Trips in March, July and November.
+    const [eat] = grid(year(index => ([3, 7, 11].includes(index) ? 400 : 0)))
+      .groups[0].categories;
+    expect(eat.stats.usual).toBe(0);
+    expect(eat.flags).toEqual(['lumpy']);
+  });
+
+  it('does not call a budget unused when the year spends it', () => {
+    // A bill of 300 every third month, budgeted 100 a month.
+    const [eat] = grid(year(index => (index % 3 === 2 ? 300 : 0))).groups[0]
+      .categories;
+    expect(eat.stats.usual).toBe(0);
+    expect(eat.stats.average).toBe(100);
+    expect(eat.flags).not.toContain('unused');
   });
 
   it('judges a category from its first budget or spending', () => {
