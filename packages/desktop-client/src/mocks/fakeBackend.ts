@@ -11,7 +11,7 @@ type Handler = (args: unknown) => unknown;
  * IPC client) or the browser one (a worker); both are answered.
  *
  * Returns a function that replaces the handlers. A request with no handler is
- * answered with `undefined`.
+ * answered with `undefined`; a handler's rejected promise fails the request.
  */
 export function installFakeBackend() {
   let handlers: Record<string, Handler> = {};
@@ -19,8 +19,9 @@ export function installFakeBackend() {
 
   function answer({ id, name, args }: Request) {
     if (!id) return;
-    void Promise.resolve(handlers[name]?.(args)).then(result =>
-      replyTo({ type: 'reply', id, result, mutated: true }),
+    void Promise.resolve(handlers[name]?.(args)).then(
+      result => replyTo({ type: 'reply', id, result, mutated: true }),
+      error => replyTo({ type: 'error', id, error }),
     );
   }
 
