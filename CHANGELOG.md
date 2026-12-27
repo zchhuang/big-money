@@ -3,6 +3,12 @@
 Big Money's releases, newest first. `yarn version:bump` writes each entry from
 the notes in `upcoming-release-notes/`; see docs/big-money/RELEASES.md.
 
+## 1.14.2 (2026-12-26)
+
+### Bugfixes
+
+- Stop Budget Check from suggesting more for rising spending that its budget still covers. ([#244](https://github.com/zchhuang/big-money/pull/244))
+
 ## 1.14.1 (2026-12-25)
 
 ### Bugfixes
