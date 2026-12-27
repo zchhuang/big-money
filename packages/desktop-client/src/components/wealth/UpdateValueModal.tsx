@@ -30,7 +30,9 @@ import { useFormat } from '#hooks/useFormat';
 import { useLocale } from '#hooks/useLocale';
 import { useSyncedPref } from '#hooks/useSyncedPref';
 import type { Modal as ModalType } from '#modals/modalsSlice';
+import { saveSyncedPrefs } from '#prefs/prefsSlice';
 import { aqlQuery } from '#queries/aqlQuery';
+import { useDispatch } from '#redux';
 
 import { ChangeFigure } from './ChangeFigure';
 import {
@@ -70,6 +72,7 @@ export function UpdateValueModal({
   const format = useFormat();
   const locale = useLocale();
   const queryClient = useQueryClient();
+  const dispatch = useDispatch();
   const { isNarrowWidth } = useResponsive();
   const today = monthUtils.currentDay();
   // What it holds today: rows dated later, as a schedule makes, are not
@@ -79,17 +82,14 @@ export function UpdateValueModal({
     queryFn: () => balanceOn(accountId, today),
     gcTime: 0,
   });
-  const [purchasePref, setPurchasePref] = useSyncedPref(
-    `property-purchase-${accountId}`,
-  );
+  const purchaseKey = `property-purchase-${accountId}` as const;
+  const [purchasePref] = useSyncedPref(purchaseKey);
   const purchase = readPurchase(purchasePref);
 
   const [value, setValue] = useState<string | null>(null);
   const [date, setDate] = useState(today);
-  const [price, setPrice] = useState(
-    purchase ? format.forEdit(purchase.price) : '',
-  );
-  const [boughtOn, setBoughtOn] = useState(purchase?.date ?? '');
+  const [typedPrice, setPrice] = useState<string | null>(null);
+  const [typedBoughtOn, setBoughtOn] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const ids = {
@@ -104,6 +104,10 @@ export function UpdateValueModal({
   // The figure in the field until the owner types: what it is worth now.
   const shownValue = value ?? (balance == null ? '' : format.forEdit(balance));
   const cents = format.fromEdit(shownValue);
+  // The same for the purchase: one that is saved or synced while this is open
+  // shows, and Save does not clear it.
+  const price = typedPrice ?? (purchase ? format.forEdit(purchase.price) : '');
+  const boughtOn = typedBoughtOn ?? purchase?.date ?? '';
   const priceCents = price.trim() ? format.fromEdit(price) : null;
   const gain =
     isProperty && cents !== null && priceCents !== null && priceCents >= 0
@@ -147,11 +151,20 @@ export function UpdateValueModal({
         });
       }
       if (isProperty) {
-        setPurchasePref(
-          priceCents === null
-            ? ''
-            : writePurchase({ price: priceCents, date: boughtOn || null }),
-        );
+        // Waited for, so a failure is shown and the dialog opens again with it.
+        await dispatch(
+          saveSyncedPrefs({
+            prefs: {
+              [purchaseKey]:
+                priceCents === null
+                  ? ''
+                  : writePurchase({
+                      price: priceCents,
+                      date: boughtOn || null,
+                    }),
+            },
+          }),
+        ).unwrap();
       }
       void queryClient.invalidateQueries({ queryKey: wealthQueries.all() });
       close();

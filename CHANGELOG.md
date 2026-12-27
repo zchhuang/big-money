@@ -3,6 +3,12 @@
 Big Money's releases, newest first. `yarn version:bump` writes each entry from
 the notes in `upcoming-release-notes/`; see docs/big-money/RELEASES.md.
 
+## 1.14.1 (2026-12-25)
+
+### Bugfixes
+
+- Keep what you paid for a house when you open Update value again right after saving it. ([#243](https://github.com/zchhuang/big-money/pull/243))
+
 ## 1.14.0 (2026-12-25)
 
 ### Enhancements
