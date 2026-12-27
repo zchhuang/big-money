@@ -37,13 +37,29 @@ function roundUp(amount: number) {
   return Math.ceil(amount / ROUND_TO) * ROUND_TO;
 }
 
-function basisOf(kind: GridFlag, { stats }: GridCategory): SuggestionBasis {
+/** What a category is listed under, or undefined when its budget fits. */
+function kindOf({ flags, stats, budget }: GridCategory) {
+  return ORDER.find(
+    flag =>
+      flags.includes(flag) &&
+      // Rising spending that its budget still covers asks for no more.
+      (flag !== 'rising' || (stats.lastThree ?? 0) > budget),
+  );
+}
+
+function basisOf(
+  kind: GridFlag,
+  { flags, stats }: GridCategory,
+): SuggestionBasis {
   if (kind === 'rising') return 'lastThree';
-  // A few months can hold what an unused budget does spend: its usual month
-  // alone would leave nothing for them.
-  return kind === 'unused' && (stats.average ?? 0) > (stats.usual ?? 0)
-    ? 'average'
-    : 'usual';
+  if (kind !== 'unused') return 'usual';
+  // A few months can hold what an unused budget does spend, or the last ones
+  // can be on their way up: its usual month alone would leave too little.
+  const bases: SuggestionBasis[] = ['usual', 'average'];
+  if (flags.includes('rising')) bases.push('lastThree');
+  return bases.reduce((most, basis) =>
+    (stats[basis] ?? 0) > (stats[most] ?? 0) ? basis : most,
+  );
 }
 
 function suggest(
@@ -54,7 +70,9 @@ function suggest(
   const spent = stats[basis];
   if (kind === 'lumpy' || spent === null) return null;
   const suggested = roundUp(Math.max(0, spent) * HEADROOM);
-  return suggested === budget ? null : suggested;
+  const isFitting =
+    kind === 'unused' ? suggested >= budget : suggested === budget;
+  return isFitting ? null : suggested;
 }
 
 /**
@@ -69,12 +87,12 @@ export function buildBudgetCheck(grid: YearGrid): BudgetCheck {
   const sections = ORDER.map(kind => ({
     kind,
     rows: judged
-      .filter(row => ORDER.find(flag => row.flags.includes(flag)) === kind)
+      .filter(row => kindOf(row) === kind)
       .map(row => {
         const basis = basisOf(kind, row);
         return { ...row, basis, suggested: suggest(kind, basis, row) };
       })
-      // A budget that is what would be suggested already fits.
+      // A budget with nothing better to suggest already fits.
       .filter(row => kind === 'lumpy' || row.suggested !== null),
   })).filter(section => section.rows.length > 0);
   return {

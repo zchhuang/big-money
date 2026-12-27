@@ -795,13 +795,15 @@ match how the money is spent, with what would.
   are fine. Categories with fewer than 3 finished months are not judged.
 - **A panel a kind,** in this order, a category under the first that fits:
   over budget most months, rising, mostly unused, lumpy (the year grid's
-  flags). Two panels side by side from 1800px.
+  flags). Rising spending its budget still covers is fine. Two panels side by
+  side from 1800px.
 - **A row:** name and group, a bar a month for 12 months against the budget
   (dashed; Outflow when over), budget, usual, last 3, months over, why, and
   the action.
 - **What to set:** a usual month plus 10% (the last 3 months for rising; the
-  average month for a mostly unused one that spends more on average), rounded
-  up to 10, as budget setup's rule. A budget that is never spent may be savings:
+  largest of the usual month, the average month and, when rising, the last 3 for
+  a mostly unused one, which is never raised), rounded up to 10, as budget
+  setup's rule. A budget that is never spent may be savings:
   its row says so and can set 0, but "Set N suggested budgets" leaves it. "Set" changes the month chosen;
   "Set N suggested budgets" changes them all in one step, which one undo takes
   back. A normal button: the check has no gold action. A lumpy budget gets

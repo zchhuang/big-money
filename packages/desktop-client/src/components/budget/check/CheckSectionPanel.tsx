@@ -31,7 +31,9 @@ export function CheckSectionPanel({
     ],
     rising: [
       t('Rising'),
-      t('The last 3 months are up 15% or more on the 3 before.'),
+      t(
+        'The last 3 months are over the budget, and up 15% or more on the 3 before.',
+      ),
     ],
     unused: [
       t('Mostly unused'),
