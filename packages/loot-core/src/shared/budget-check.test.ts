@@ -72,9 +72,58 @@ describe('buildBudgetCheck', () => {
 
   it('lists a category once, under the first of its flags', () => {
     const check = buildBudgetCheck(
-      grid(category('shop', ['rising', 'unused'], { usual: 1000 })),
+      grid(category('shop', ['over', 'unused'], { budget: 9000, usual: 1000 })),
     );
-    expect(check.sections.map(section => section.kind)).toEqual(['rising']);
+    expect(check.sections.map(section => section.kind)).toEqual(['over']);
+  });
+
+  it.each([
+    ['under', 9400],
+    ['at', 10000],
+  ])('counts rising spending still %s its budget as fine', (_, lastThree) => {
+    const check = buildBudgetCheck(
+      grid(
+        category('hobbies', ['rising'], {
+          budget: 10000,
+          usual: 6400,
+          lastThree,
+        }),
+      ),
+    );
+    expect(check.sections).toEqual([]);
+    expect(check.fine).toBe(1);
+  });
+
+  it('lowers a mostly unused budget no further than rising spending needs', () => {
+    const check = buildBudgetCheck(
+      grid(
+        category('hobbies', ['rising', 'unused'], {
+          budget: 30000,
+          usual: 6400,
+          average: 7000,
+          lastThree: 9400,
+        }),
+      ),
+    );
+    expect(check.sections.map(section => section.kind)).toEqual(['unused']);
+    expect(check.sections[0].rows[0]).toMatchObject({
+      suggested: 11000,
+      basis: 'lastThree',
+    });
+  });
+
+  it('never raises a mostly unused budget', () => {
+    const check = buildBudgetCheck(
+      grid(
+        category('hobbies', ['rising', 'unused'], {
+          budget: 10000,
+          usual: 5000,
+          lastThree: 9500,
+        }),
+      ),
+    );
+    expect(check.sections).toEqual([]);
+    expect(check.fine).toBe(1);
   });
 
   it('leaves out categories too new to judge', () => {
@@ -89,7 +138,7 @@ describe('buildBudgetCheck', () => {
 
   it('counts a budget that is the suggestion already as fine', () => {
     const check = buildBudgetCheck(
-      grid(category('eat', ['rising'], { budget: 11000, lastThree: 10000 })),
+      grid(category('eat', ['over'], { budget: 11000, usual: 10000 })),
     );
     expect(check.sections).toEqual([]);
     expect(check.fine).toBe(1);
