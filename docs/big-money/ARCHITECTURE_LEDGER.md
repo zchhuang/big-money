@@ -2374,3 +2374,28 @@ Rejected:
 - Dating an undated price by the session open: an undated price that differs
   from the close keeps an unknown day, as the day-change rules already say;
   the change here is only for a price with a known day.
+
+### L073 — The app says which bills need the person; a bill that will just be paid is never told
+
+**Status:** implemented on `claude/bill-alerts` (2026-12-27, W10.4). Contract:
+[ALERTS.md](ALERTS.md#billattention).
+
+- **Only when it needs attention.** The paying account looks too low for a bill
+  due within 3 days, or a bill is more than 3 days late. Chosen by the project's
+  coordinator from the recommendation, not yet confirmed by the owner; it can be
+  changed.
+- **Same split as L058.** The app reads the schedules and reports; the server
+  keeps what was told, so several devices tell a bill once. Nothing new is
+  stored but alerts, marks and one setting. The names and figures of the bills
+  that need the person, and no others, reach the server, sealed.
+- **Silence is not proof.** A bill whose bank data is behind is reported as
+  unchecked, so its alert neither opens nor ends.
+- **Consequence:** changes to `getScheduleMonth` change what is told as well as
+  what Expected payments shows.
+
+Rejected:
+
+- A reminder before every bill: most are paid automatically, and an alert that
+  needs nothing teaches the person to ignore the next.
+- Judging by when the server last collected the bank: the payment may be there
+  and not yet in this budget.

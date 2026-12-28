@@ -11,27 +11,33 @@ const SETTLED_AFTER_MS = 5000;
 const REPEAT_EVERY_MS = 60 * 60_000;
 
 /**
- * Tells the server which budgets are close to their limit or over it, whenever
- * the budget here changes. The server cannot read a budget, so while no app is
+ * Tells the server which budgets are close to their limit or over it, and which
+ * bills need the person, whenever the budget here changes. The server cannot read a budget, so while no app is
  * open nothing is found.
  */
-export function useBudgetAlerts() {
+export function useAlertReports() {
   const queryClient = useQueryClient();
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     function report() {
       timer = undefined;
-      send('alerts-budget-report').then(
-        ({ sent }) => {
-          if (sent) {
-            void queryClient.invalidateQueries({
-              queryKey: alertQueries.all(),
-            });
-          }
-        },
-        // It is tried again with the next change, or within the hour.
-        (error: unknown) => console.warn('Budget alerts not reported', error),
-      );
+      // One that fails does not keep the other from being told.
+      for (const name of [
+        'alerts-budget-report',
+        'alerts-bills-report',
+      ] as const) {
+        send(name).then(
+          ({ sent }) => {
+            if (sent) {
+              void queryClient.invalidateQueries({
+                queryKey: alertQueries.all(),
+              });
+            }
+          },
+          // It is tried again with the next change, or within the hour.
+          (error: unknown) => console.warn(`${name} failed`, error),
+        );
+      }
     }
     function settle() {
       clearTimeout(timer);

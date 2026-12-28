@@ -80,7 +80,7 @@ function inbox(at = `${DAY}T13:00:00Z`) {
 function shown(at?: string) {
   return inbox(at)
     .alerts.map(({ state, payload }) =>
-      'budgetId' in payload
+      'month' in payload
         ? [
             payload.categoryId ?? 'month',
             payload.level,

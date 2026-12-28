@@ -4,6 +4,7 @@
 import type {
   AlertSeverity,
   AlertView,
+  BillAttentionPayload,
   BudgetLimitPayload,
 } from '#alerts/models';
 import type { Money } from '#financial/models';
@@ -98,6 +99,34 @@ function budgetText(
   };
 }
 
+/** "Dec 22": a day without a time zone, whichever year it is in. */
+function formatDay(day: string) {
+  return new Date(day).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+function billText(payload: BillAttentionPayload): {
+  title: string;
+  body: string;
+} {
+  const { name, reason, amount, isAbout, accountName, short } = payload;
+  const day = formatDay(payload.date);
+  const sum = amount && `${isAbout ? 'About ' : ''}${formatMoney(amount)}`;
+  if (reason === 'overdue') {
+    return {
+      title: `${name} looks overdue`,
+      body: `${sum ? `${sum} was due` : 'It was due'} ${day}, and no payment has shown up.`,
+    };
+  }
+  return {
+    title: `${accountName ?? 'The account'} looks ${short ? `${formatMoney(short)} ` : ''}short for ${name}`,
+    body: `${sum ? `${sum} is due` : 'It is due'} ${day}.`,
+  };
+}
+
 /** The alert's own words, before the lock-screen choice. */
 function detailed(
   alert: AlertView,
@@ -146,7 +175,11 @@ function detailed(
       break;
     }
     case 'budget.limit': {
-      if ('budgetId' in payload) return budgetText(payload, today);
+      if ('month' in payload) return budgetText(payload, today);
+      break;
+    }
+    case 'bill.attention': {
+      if ('scheduleId' in payload) return billText(payload);
       break;
     }
     case 'backup.attention':
@@ -191,6 +224,10 @@ const GENERIC: Record<AlertView['type'], { title: string; body: string }> = {
     title: 'A budget is close to its limit, or over it',
     body: 'Open Big Money to see it.',
   },
+  'bill.attention': {
+    title: 'A bill needs you',
+    body: 'Open Big Money to see it.',
+  },
   'backup.attention': {
     title: 'Server backups need you',
     body: 'Open Big Money to see it.',
@@ -208,7 +245,7 @@ const GENERIC: Record<AlertView['type'], { title: string; body: string }> = {
 /** The link a tap opens, by ids only: the alert, or the budget it is about. */
 export function alertUrl(appUrl: string, { id, payload }: AlertView) {
   const alert = `alert=${encodeURIComponent(id)}`;
-  if (!('budgetId' in payload)) return `${appUrl}/inbox?${alert}`;
+  if (!('month' in payload)) return `${appUrl}/inbox?${alert}`;
   return payload.categoryId === null
     ? `${appUrl}/budget?${alert}`
     : `${appUrl}/budget?category=${encodeURIComponent(payload.categoryId)}&${alert}`;
@@ -240,7 +277,7 @@ export function budgetsMessage(
   appUrl: string,
 ): BarkMessage {
   const payloads = alerts.flatMap(({ payload }) =>
-    'budgetId' in payload ? [payload] : [],
+    'month' in payload ? [payload] : [],
   );
   const named = payloads.slice(0, BUDGETS_NAMED).map(payload => {
     const left = leftOf(payload);

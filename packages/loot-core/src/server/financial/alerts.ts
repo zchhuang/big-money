@@ -9,6 +9,7 @@ import type {
   AlertInbox,
   AlertSettings,
   AlertSettingsChange,
+  BillAlertReport,
   BudgetAlertReport,
 } from '#types/models';
 
@@ -62,6 +63,13 @@ export async function setAlertSettings(change: AlertSettingsChange) {
 export async function sendBudgetAlertReport(report: BudgetAlertReport) {
   return alerts<{ raised: number }>((url, headers) =>
     post(`${url}/budget`, report, headers),
+  );
+}
+
+/** Tells the server which bills need the person; it decides what is new. */
+export async function sendBillAlertReport(report: BillAlertReport) {
+  return alerts<{ raised: number }>((url, headers) =>
+    post(`${url}/bills`, report, headers),
   );
 }
 

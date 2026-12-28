@@ -38,6 +38,7 @@ const DEFAULTS: ProfileAlertSettings = {
     month: true,
     categories: [],
   },
+  'bill.attention': { enabled: true },
   'transaction.large': { enabled: true, threshold: DEFAULT_THRESHOLD },
   'balance.low': { enabled: false, accounts: [] },
 };
@@ -231,6 +232,11 @@ export function readProfileSettings(
     'budget.limit': storedBudgetLimits(
       repository.typeSetting('budget.limit')?.params,
     ),
+    'bill.attention': {
+      enabled:
+        repository.typeSetting('bill.attention')?.enabled ??
+        DEFAULTS['bill.attention'].enabled,
+    },
     'transaction.large': {
       enabled: large?.enabled ?? DEFAULTS['transaction.large'].enabled,
       threshold:
@@ -281,6 +287,13 @@ export function createAlertSettingsService(
       const budget = raw.profile['budget.limit'];
       if (budget !== undefined) {
         change.profile['budget.limit'] = readBudgetChange(budget);
+      }
+      const bills = raw.profile['bill.attention'];
+      if (bills !== undefined) {
+        if (!isRecord(bills) || typeof bills.enabled !== 'boolean') {
+          fail('invalid-alert-settings');
+        }
+        change.profile['bill.attention'] = { enabled: bills.enabled };
       }
       const large = raw.profile['transaction.large'];
       if (large !== undefined) {
@@ -446,6 +459,15 @@ export function createAlertSettingsService(
             'budget.limit',
             enabled,
             { enabled: params.close !== null || params.over !== null, params },
+            now,
+          );
+        }
+        const bills = change.profile?.['bill.attention'];
+        if (bills) {
+          saveType(
+            'bill.attention',
+            current['bill.attention'].enabled,
+            { enabled: bills.enabled, params: null },
             now,
           );
         }

@@ -80,6 +80,7 @@ import {
 } from './alerts';
 import { refreshBanks } from './bank-refresh';
 import type { BankRefresh } from './bank-refresh';
+import { reportBillAlerts } from './bill-alerts';
 import { reportBudgetAlerts } from './budget-alerts';
 import {
   addBankConnectionInvestments,
@@ -149,6 +150,7 @@ export type FinancialHandlers = {
   'alerts-mark-read': typeof markAlertsRead;
   'alerts-dismiss': typeof dismissAlerts;
   'alerts-budget-report': typeof reportBudgetAlerts;
+  'alerts-bills-report': typeof reportBillAlerts;
   'alerts-settings-get': typeof getAlertSettings;
   'alerts-settings-set': typeof setAlertSettings;
   'alerts-channels-get': typeof getAlertChannels;
@@ -1354,6 +1356,7 @@ app.method('alerts-get', getAlerts);
 app.method('alerts-mark-read', markAlertsRead);
 app.method('alerts-dismiss', dismissAlerts);
 app.method('alerts-budget-report', reportBudgetAlerts);
+app.method('alerts-bills-report', reportBillAlerts);
 app.method('alerts-settings-get', getAlertSettings);
 app.method('alerts-settings-set', setAlertSettings);
 app.method('alerts-channels-get', getAlertChannels);

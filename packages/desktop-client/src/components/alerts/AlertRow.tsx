@@ -66,8 +66,9 @@ export function AlertRow({
   const canDismiss = isOpen && !alert.isDismissed;
   // Connections fixes a connection; a large charge has nothing to fix there.
   const canOpenBankSync = isOpen && alert.type === 'connection.attention';
-  // A phone that stopped is set up again in Settings.
   const canOpenBudget = isOpen && alert.type === 'budget.limit';
+  const canOpenPayments = isOpen && alert.type === 'bill.attention';
+  // A phone that stopped is set up again in Settings.
   const canOpenSettings = isOpen && alert.type === 'channel.push_stopped';
 
   return (
@@ -133,7 +134,11 @@ export function AlertRow({
         </Text>
       </View>
 
-      {(canOpenBankSync || canOpenBudget || canOpenSettings || canDismiss) && (
+      {(canOpenBankSync ||
+        canOpenBudget ||
+        canOpenPayments ||
+        canOpenSettings ||
+        canDismiss) && (
         <View
           style={{
             flexDirection: 'row',
@@ -163,6 +168,15 @@ export function AlertRow({
               onPress={() => navigate(budgetAlertPath(alert))}
             >
               <Trans>Open Budget</Trans>
+            </Button>
+          )}
+          {canOpenPayments && (
+            <Button
+              size={size}
+              variant="normal"
+              onPress={() => navigate('/schedules')}
+            >
+              <Trans>Open expected payments</Trans>
             </Button>
           )}
           {canOpenSettings && (

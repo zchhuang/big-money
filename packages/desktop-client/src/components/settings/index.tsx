@@ -33,6 +33,7 @@ import { AiSuggestions } from './AiSuggestions';
 import { AssistantAccess } from './AssistantAccess';
 import { AuthSettings } from './AuthSettings';
 import { Backups } from './Backups';
+import { BillAlerts } from './BillAlerts';
 import { BudgetAlerts } from './BudgetAlerts';
 import { BudgetTypeSettings } from './BudgetTypeSettings';
 import { CategoryManager } from './categories/CategoryManager';
@@ -310,6 +311,7 @@ export function GeneralSettings() {
         <BudgetTypeSettings />
       </SettingsGroup>
       {serverURL && <BudgetAlerts />}
+      {serverURL && <BillAlerts />}
       {serverURL && <PhoneNotifications />}
       {serverURL && <AiSuggestions />}
       {serverURL && <MarketData />}

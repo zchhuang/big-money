@@ -750,7 +750,8 @@ provider-to-ledger integration and cross-source transfer reconciliation remain W
     be set on every schedule and syncs; the app guesses only loan payments
     (L038). The Schedules page shows what is overdue, due and paid this month,
     as a list or on a calendar.
-    Price changes and missed charges are still planned.
+    A missed charge is told as an alert (2026-12-27, `bill.attention`, L073);
+    raising it in the Review page, and price changes, are still planned.
 
 **Done when:** a user can correct detections and see why a recurring series was
 suggested; annual subscriptions work; duplicate sources and transfers do not
@@ -1146,7 +1147,9 @@ through it (W4's bills and renewals) rather than building their own.
   changes, which only the app can compute from the budget, and W4.2's bills.
   Categories and the month close to their budget or over it are implemented
   (2026-12-17, `plans/budget-alerts.md`, L058), told while an app is open
-  somewhere. Held-back changes and bills are next.
+  somewhere. Bills the account looks too low for, or that are overdue, are told
+  the same way (2026-12-27, L073); bills that will just be paid are not.
+  Held-back changes are next.
 
 **Done when:** an alert is raised once per condition and resolves when the
 condition ends; each member of a profile sees its alerts with their own read
