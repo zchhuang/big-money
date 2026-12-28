@@ -3,6 +3,12 @@
 Big Money's releases, newest first. `yarn version:bump` writes each entry from
 the notes in `upcoming-release-notes/`; see docs/big-money/RELEASES.md.
 
+## 1.15.0 (2026-12-27)
+
+### Enhancements
+
+- Get an alert when an account looks too low for a bill due in the next 3 days, or when a bill is overdue. ([#245](https://github.com/zchhuang/big-money/pull/245))
+
 ## 1.14.2 (2026-12-26)
 
 ### Bugfixes
