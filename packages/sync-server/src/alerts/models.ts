@@ -159,6 +159,40 @@ export type BudgetLimitPayload = {
 
 export type BudgetLimitEnding = 'within' | 'month-over' | 'turned-off';
 
+/** `low`: the paying account looks too low for it. */
+export type BillReason = 'low' | 'overdue';
+
+/**
+ * `bill.attention`: a bill needs the person. One alert for each date of a
+ * schedule; a bill that will just be paid raises none. Schedules live in the
+ * budget, so it is the app that reports this.
+ */
+export type BillAttentionPayload = {
+  /** The budget's file. */
+  budgetId: string;
+  scheduleId: string;
+  name: string;
+  /** The day it is due (YYYY-MM-DD). */
+  date: string;
+  reason: BillReason;
+  /** Positive; null when the schedule has none. */
+  amount: Money | null;
+  /** The amount is an estimate. */
+  isAbout: boolean;
+  /** The account it is paid from; null when the schedule names none. */
+  accountName: string | null;
+  /** For `low`: what the account would lack once it is paid. */
+  short: Money | null;
+  /** The person's own day when the app worked it out (YYYY-MM-DD). */
+  asOf: string;
+  /** The last reason told: overdue comes after low. */
+  told: BillReason;
+  /** Why a resolved alert ended. */
+  ended?: BillEnding;
+};
+
+export type BillEnding = 'settled' | 'turned-off';
+
 /** Every alert type and its payload. A new type is a new entry here. */
 export type AlertPayloads = {
   'connection.attention': ConnectionAttentionPayload;
@@ -167,6 +201,7 @@ export type AlertPayloads = {
   'transaction.large': TransactionLargePayload;
   'balance.low': BalanceLowPayload;
   'budget.limit': BudgetLimitPayload;
+  'bill.attention': BillAttentionPayload;
   'channel.push_stopped': ChannelStoppedPayload;
 };
 
@@ -188,6 +223,7 @@ export const ALERT_TYPES: readonly AlertType[] = [
   'transaction.large',
   'balance.low',
   'budget.limit',
+  'bill.attention',
   'channel.push_stopped',
 ];
 
@@ -209,6 +245,7 @@ export type BudgetLimitSettings = {
 export type ProfileAlertSettings = {
   /** `enabled` follows from the levels: off when both are never. */
   'budget.limit': { enabled: boolean } & BudgetLimitSettings;
+  'bill.attention': { enabled: boolean };
   'transaction.large': { enabled: boolean; threshold: Money };
   'balance.low': {
     enabled: boolean;
@@ -220,6 +257,7 @@ export type ProfileAlertSettings = {
 export type SwitchableType = keyof ProfileAlertSettings;
 export const SWITCHABLE_TYPES: readonly SwitchableType[] = [
   'budget.limit',
+  'bill.attention',
   'transaction.large',
   'balance.low',
 ];
@@ -248,6 +286,7 @@ export type AlertSettings = {
 export type AlertSettingsChange = {
   profile?: {
     'budget.limit'?: Partial<BudgetLimitSettings>;
+    'bill.attention'?: { enabled: boolean };
     'transaction.large'?: Partial<ProfileAlertSettings['transaction.large']>;
     'balance.low'?: Partial<ProfileAlertSettings['balance.low']>;
   };

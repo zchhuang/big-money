@@ -14,6 +14,7 @@ import {
 } from '#components/banksync/connectionStatus';
 import type { StatusTone } from '#components/banksync/connectionStatus';
 
+import { describeBillAlert } from './billAlertText';
 import { describeBudgetAlert } from './budgetAlertText';
 import { formatMoney, formatOutflow } from './formatAlertMoney';
 
@@ -225,6 +226,13 @@ export function describeAlert(
     return {
       ...describeBudgetAlert(t, alert, language, monthUtils.currentDay()),
       // Going over is newer than the day it came close.
+      when: openedOrResolved(t, { ...alert, openedAt: alert.changedAt }, now),
+    };
+  }
+  if (alert.type === 'bill.attention') {
+    return {
+      ...describeBillAlert(t, alert, language),
+      // Overdue is newer than the day the account looked too low.
       when: openedOrResolved(t, { ...alert, openedAt: alert.changedAt }, now),
     };
   }

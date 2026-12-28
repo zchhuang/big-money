@@ -168,7 +168,7 @@ function secret(key: string): ChannelSecret {
 
 /** A budget's month that ended while its push waited is nobody's news. */
 function isMonthOver({ payload }: AlertView, today: string) {
-  return 'budgetId' in payload && daysLeftIn(payload.month, today) < 0;
+  return 'month' in payload && daysLeftIn(payload.month, today) < 0;
 }
 
 export function createDeliveryService(deps: DeliveryDeps) {

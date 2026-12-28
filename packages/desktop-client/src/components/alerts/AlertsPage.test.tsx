@@ -166,6 +166,35 @@ function budgetAlert(
   };
 }
 
+type BillAlert = Extract<AlertEntity, { type: 'bill.attention' }>;
+
+function billAlert(
+  id: string,
+  payload: Partial<BillAlert['payload']> = {},
+  patch: Partial<Omit<BillAlert, 'type' | 'payload'>> = {},
+): BillAlert {
+  const usd = (minor: string) => ({ code: 'USD', scale: 2, minor });
+  return {
+    ...lowAlert(id),
+    type: 'bill.attention',
+    payload: {
+      budgetId: 'budget-1',
+      scheduleId: `schedule-${id}`,
+      name: `Fixture ${id}`,
+      date: '2017-01-03',
+      reason: 'low',
+      amount: usd('120000'),
+      isAbout: false,
+      accountName: 'Fixture Checking',
+      short: usd('80000'),
+      asOf: '2017-01-01',
+      told: 'low',
+      ...payload,
+    },
+    ...patch,
+  };
+}
+
 type Reply = { data: unknown } | { error: string };
 let alerts: AlertEntity[];
 let getReply: (() => Reply) | null;
@@ -227,6 +256,7 @@ function renderPage(entry = '/inbox') {
           />
           <Route path="/connections" element={<Landed />} />
           <Route path="/budget" element={<Landed />} />
+          <Route path="/schedules" element={<Landed />} />
           <Route path="/more" element={<Landed />} />
           <Route path="/settings/general" element={<Landed />} />
         </Routes>
@@ -852,5 +882,45 @@ describe('UnreadCount', () => {
     expect(screen.getByTestId('landed')).toHaveTextContent(
       '/budget?category=cat-food&alert=food',
     );
+  });
+
+  it('says what a bill needs, and opens the expected payments', async () => {
+    const overdue = { reason: 'overdue', short: null } as const;
+    alerts = [
+      billAlert('rent'),
+      billAlert('power', { isAbout: true }),
+      billAlert('gym', overdue),
+      billAlert('water', { ...overdue, amount: null }),
+      billAlert(
+        'car',
+        { ended: 'settled' },
+        { state: 'resolved', resolvedAt: ago(HOUR) },
+      ),
+    ];
+    renderPage();
+    const row = (name: string) => screen.findByRole('listitem', { name });
+    expect(await row('Fixture rent')).toHaveTextContent(
+      '$1,200.00 is due Jan 3. Fixture Checking looks too low, counting what is scheduled before it.',
+    );
+    expect(await row('Fixture rent')).toHaveTextContent('! $800.00 short');
+    expect(await row('Fixture power')).toHaveTextContent(
+      'About $1,200.00 is due Jan 3.',
+    );
+    expect(await row('Fixture gym')).toHaveTextContent(
+      '$1,200.00 was due Jan 3, and no payment has shown up.',
+    );
+    expect(await row('Fixture gym')).toHaveTextContent('! overdue');
+    expect(await row('Fixture water')).toHaveTextContent(
+      'It was due Jan 3, and no payment has shown up.',
+    );
+    expect(await row('Fixture car')).toHaveTextContent(
+      'No longer short: it was paid, or the account covers it.',
+    );
+    await userEvent.click(
+      within(await row('Fixture rent')).getByRole('button', {
+        name: 'Open expected payments',
+      }),
+    );
+    expect(screen.getByTestId('landed')).toHaveTextContent('/schedules');
   });
 });

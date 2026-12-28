@@ -2,6 +2,7 @@
 // checked, then applied as any source's report is.
 import type { Money } from '#financial/models';
 
+import { isAmount, isRecord, readAppReport } from './app-reports';
 import type { AlertService } from './service';
 import { budgetLimits, endedBudgetMonths } from './sources/budget-limit';
 import type { BudgetCrossing } from './sources/budget-limit';
@@ -9,18 +10,8 @@ import type { BudgetCrossing } from './sources/budget-limit';
 const MAX_CROSSINGS = 500;
 const MAX_NAME = 200;
 const ID = /^[\x21-\x7e]{1,100}$/;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const DAY_MS = 86_400_000;
 
 type AppReport = { today: string; crossings: BudgetCrossing[] };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isAmount(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-}
 
 function readCrossing(
   raw: unknown,
@@ -54,29 +45,14 @@ function readCrossing(
 
 /** The report, or null when it is not one, or not of today anywhere. */
 export function parseBudgetReport(raw: unknown, now: number): AppReport | null {
-  if (!isRecord(raw) || !isRecord(raw.currency)) return null;
-  const { today, crossings } = raw;
-  const { code, scale } = raw.currency;
-  if (
-    typeof today !== 'string' ||
-    !DAY.test(today) ||
-    // Every time zone's today is within a day of the server's. A device whose
-    // clock is wrong would end this month's alerts, or start a later month's.
-    !(Math.abs(Date.parse(today) + DAY_MS / 2 - now) <= 1.5 * DAY_MS) ||
-    typeof code !== 'string' ||
-    !/^[A-Z]{3}$/.test(code) ||
-    typeof scale !== 'number' ||
-    !Number.isInteger(scale) ||
-    scale < 0 ||
-    scale > 8 ||
-    !Array.isArray(crossings) ||
-    crossings.length > MAX_CROSSINGS
-  ) {
+  const report = readAppReport(raw, now);
+  if (!report) return null;
+  const { today, money, body } = report;
+  const { crossings } = body;
+  if (!Array.isArray(crossings) || crossings.length > MAX_CROSSINGS) {
     return null;
   }
-  const read = crossings.map(entry =>
-    readCrossing(entry, amount => ({ code, scale, minor: String(amount) })),
-  );
+  const read = crossings.map(entry => readCrossing(entry, money));
   const valid = read.filter(entry => entry !== null);
   const ids = new Set(valid.map(({ categoryId }) => categoryId));
   return valid.length === read.length && ids.size === read.length

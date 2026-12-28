@@ -115,6 +115,7 @@ beforeEach(() => {
         month: true,
         categories: [],
       },
+      'bill.attention': { enabled: true },
       'transaction.large': {
         enabled: true,
         threshold: { code: 'USD', scale: 2, minor: '50000' },

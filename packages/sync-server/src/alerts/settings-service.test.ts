@@ -71,6 +71,7 @@ describe('alert settings', () => {
     expect(settings().read('user-a')).toEqual({
       profile: {
         'budget.limit': BUDGETS,
+        'bill.attention': { enabled: true },
         'transaction.large': {
           enabled: true,
           threshold: { ...usd, minor: '50000' },
@@ -108,6 +109,7 @@ describe('alert settings', () => {
     expect(saved).toEqual({
       profile: {
         'budget.limit': BUDGETS,
+        'bill.attention': { enabled: true },
         'transaction.large': {
           enabled: true,
           threshold: { ...usd, minor: '75000' },
@@ -366,6 +368,7 @@ describe('alert settings', () => {
     expect(settings('profile-b').read('user-b')).toEqual({
       profile: {
         'budget.limit': BUDGETS,
+        'bill.attention': { enabled: true },
         'transaction.large': {
           enabled: true,
           threshold: { ...usd, minor: '50000' },

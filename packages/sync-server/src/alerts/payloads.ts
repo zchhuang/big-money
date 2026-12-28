@@ -10,6 +10,8 @@ import type {
   AlertPayloads,
   AlertType,
   BalanceLowEnding,
+  BillEnding,
+  BillReason,
   BudgetLevel,
   BudgetLimitEnding,
 } from './models';
@@ -238,6 +240,62 @@ function budgetLimit(raw: unknown): AlertPayloads['budget.limit'] {
   };
 }
 
+function isReason(value: unknown): value is BillReason {
+  return value === 'low' || value === 'overdue';
+}
+
+function billEnded(ended: unknown): { ended?: BillEnding } {
+  if (ended === undefined) return {};
+  if (ended === 'settled' || ended === 'turned-off') return { ended };
+  throw new Error('alert-payload-invalid');
+}
+
+function billAttention(raw: unknown): AlertPayloads['bill.attention'] {
+  if (typeof raw !== 'object' || raw === null) {
+    throw new Error('alert-payload-invalid');
+  }
+  const budgetId = field(raw, 'budgetId');
+  const scheduleId = field(raw, 'scheduleId');
+  const name = field(raw, 'name');
+  const date = field(raw, 'date');
+  const reason = field(raw, 'reason');
+  const amount = field(raw, 'amount');
+  const isAbout = field(raw, 'isAbout');
+  const accountName = stringOrNull(field(raw, 'accountName'));
+  const short = field(raw, 'short');
+  const asOf = field(raw, 'asOf');
+  const told = field(raw, 'told');
+  if (
+    typeof budgetId !== 'string' ||
+    typeof scheduleId !== 'string' ||
+    typeof name !== 'string' ||
+    typeof date !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+    !isReason(reason) ||
+    !isReason(told) ||
+    typeof isAbout !== 'boolean' ||
+    accountName === undefined ||
+    typeof asOf !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(asOf)
+  ) {
+    throw new Error('alert-payload-invalid');
+  }
+  return {
+    budgetId,
+    scheduleId,
+    name,
+    date,
+    reason,
+    amount: amount === null ? null : readMoney(amount),
+    isAbout,
+    accountName,
+    short: short === null ? null : readMoney(short),
+    asOf,
+    told,
+    ...billEnded(field(raw, 'ended')),
+  };
+}
+
 function largeBatch(raw: object): AlertPayloads['transaction.large'] {
   const provider = field(raw, 'provider');
   const connectionId = field(raw, 'connectionId');
@@ -337,6 +395,7 @@ const parsers: { [T in AlertType]: (raw: unknown) => AlertPayloads[T] } = {
   'transaction.large': transactionLarge,
   'balance.low': balanceLow,
   'budget.limit': budgetLimit,
+  'bill.attention': billAttention,
   'channel.push_stopped': channelStopped,
 };
 

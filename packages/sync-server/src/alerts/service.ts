@@ -312,29 +312,24 @@ export function createAlertService(
      */
     resolveType(type: AlertType, now: number) {
       repository.transaction(() => {
-        if (type === 'balance.low') {
+        if (
+          type === 'balance.low' ||
+          type === 'budget.limit' ||
+          type === 'bill.attention'
+        ) {
           for (const open of repository.openKeys(type)) {
             const row = repository.find(type, open.dedupeKey);
             if (!row) continue;
-            const payload = parseAlertPayload('balance.low', row.payload);
+            const payload = parseAlertPayload(type, row.payload);
             repository.update({
               ...row,
               payload: { ...payload, ended: 'turned-off' },
             });
           }
         }
-        if (type === 'budget.limit') {
-          for (const open of repository.openKeys(type)) {
-            const row = repository.find(type, open.dedupeKey);
-            if (!row) continue;
-            const payload = parseAlertPayload('budget.limit', row.payload);
-            repository.update({
-              ...row,
-              payload: { ...payload, ended: 'turned-off' },
-            });
-          }
-          // Back on starts over, quietly: what was crossed meanwhile is not
-          // told all at once.
+        if (type === 'budget.limit' || type === 'bill.attention') {
+          // Back on starts over, quietly: what happened meanwhile is not told
+          // all at once.
           for (const subject of repository.marks(type).keys()) {
             repository.removeMark(type, subject);
           }

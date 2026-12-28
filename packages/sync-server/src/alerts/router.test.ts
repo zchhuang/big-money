@@ -123,6 +123,8 @@ describe('/alerts/budget', () => {
   function send(
     crossings: object[],
     {
+      path = '/budget',
+      body = { crossings } as object,
       budget = 'alerts-budget-mine',
       today = DAY,
       pushed = [] as string[],
@@ -146,10 +148,10 @@ describe('/alerts/budget', () => {
           ),
         ),
     )
-      .post('/budget')
+      .post(path)
       .set('x-actual-token', 'valid-token')
       .set('x-actual-file-id', budget)
-      .send({ today, currency: { code: 'USD', scale: 2 }, crossings });
+      .send({ today, currency: { code: 'USD', scale: 2 }, ...body });
   }
   const food = {
     categoryId: 'food',
@@ -172,6 +174,44 @@ describe('/alerts/budget', () => {
     expect(store(ME).list('genericAdmin', T0 + 1000).alerts).toMatchObject([
       { type: 'budget.limit', payload: { categoryName: 'Fixture Food' } },
     ]);
+  });
+
+  it("raises a bill that needs the person, in one's own budget only", async () => {
+    const rent = {
+      scheduleId: 'rent',
+      date: '2026-12-14',
+      name: 'Fixture Rent',
+      reason: 'low',
+      amount: 120000,
+      isAbout: false,
+      accountName: 'Fixture Checking',
+      short: 80000,
+    };
+    const pushed: string[] = [];
+    const bills = (list: object[], options: { budget?: string } = {}) =>
+      send([], {
+        path: '/bills',
+        body: { bills: list, unchecked: [] },
+        pushed,
+        ...options,
+      });
+    await bills([]);
+    expect((await bills([rent])).body.data).toEqual({ raised: 1 });
+    expect(pushed).toEqual([ME]);
+    expect(store(ME).list('genericAdmin', T0 + 1000).alerts).toMatchObject([
+      {
+        type: 'bill.attention',
+        payload: { name: 'Fixture Rent', short: { minor: '80000' } },
+      },
+    ]);
+
+    const other = { ...rent, scheduleId: 'theirs' };
+    const theirs = await bills([other], { budget: 'alerts-budget-theirs' });
+    expect(theirs.status).toBeGreaterThanOrEqual(400);
+    const bad = await bills([{ ...rent, short: null }]);
+    expect(bad.status).toBe(400);
+    expect(bad.body.reason).toBe('invalid-bill-report');
+    expect(store(ME).list('genericAdmin', T0 + 1000).alerts).toHaveLength(1);
   });
 
   it('keeps the alert when the phones cannot be told', async () => {

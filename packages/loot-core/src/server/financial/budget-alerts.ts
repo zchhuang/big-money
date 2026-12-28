@@ -29,15 +29,11 @@ import {
 import { getScheduleCategory } from '#shared/schedule-category';
 import type { BudgetAlertReport, BudgetAlertSettings } from '#types/models';
 
-import { getAlertSettings, sendBudgetAlertReport } from './alerts';
-import { session } from './session';
+import { createAlertReporter } from './alert-reports';
+import { sendBudgetAlertReport } from './alerts';
 
-/** The same report is not sent twice within this time. */
-const REPEAT_AFTER_MS = 60 * 60_000;
 // Bank amounts are planned in USD until a budget names its currency.
 const DEFAULT_CURRENCY = 'USD';
-
-let last: { budget: string; report: string; at: number } | null = null;
 
 type AskedBudget = ReturnType<typeof openBudget>;
 
@@ -151,36 +147,11 @@ export async function readBudgetAlerts(
  * Works out the budgets that are close or over, and tells the server when that
  * changed. Does nothing for a budget no server has, or with these alerts off.
  */
-export async function reportBudgetAlerts(): Promise<{ sent: boolean }> {
-  const current = await session();
-  if ('error' in current) return { sent: false };
-  const settings = await getAlertSettings();
-  if ('error' in settings) return { sent: false };
-  // A server from before these alerts has no such settings.
-  const choices = settings.data.profile['budget.limit'];
-  if (!choices?.enabled) {
-    last = null;
-    return { sent: false };
-  }
-
-  const budget = current.headers['X-Actual-File-Id'];
-  const report = await readBudgetAlerts(choices);
-  const text = JSON.stringify(report);
-  if (
-    last?.budget === budget &&
-    last.report === text &&
-    Date.now() - last.at < REPEAT_AFTER_MS
-  ) {
-    return { sent: false };
-  }
-  // The budget was changed for another one meanwhile: its names and figures
-  // are not this one's.
-  const now = await session();
-  if ('error' in now || now.headers['X-Actual-File-Id'] !== budget) {
-    return { sent: false };
-  }
-  const result = await sendBudgetAlertReport(report);
-  if ('error' in result) return { sent: false };
-  last = { budget, report: text, at: Date.now() };
-  return { sent: true };
-}
+export const reportBudgetAlerts = createAlertReporter({
+  read: async profile => {
+    // A server from before these alerts has no such settings.
+    const choices = profile['budget.limit'];
+    return choices?.enabled ? readBudgetAlerts(choices) : null;
+  },
+  send: sendBudgetAlertReport,
+});

@@ -281,6 +281,11 @@ export function useSearchDestinations(): SearchDestinations {
             t('overspending, limits, thresholds, warnings, notify'),
           ),
           setting(
+            'bill-alerts',
+            t('Bill alerts'),
+            t('overdue bills, low account, due soon, reminders, notify'),
+          ),
+          setting(
             'phone-notifications',
             t('Phone notifications'),
             t('push notifications, quiet hours, lock screen, phones'),

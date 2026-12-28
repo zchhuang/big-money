@@ -11,6 +11,7 @@ import {
   validateSessionMiddleware,
 } from '#util/middlewares';
 
+import { applyBillReport, parseBillReport } from './bill-reports';
 import { applyBudgetReport, parseBudgetReport } from './budget-reports';
 import { MAX_IDS } from './service';
 import type { AlertService } from './service';
@@ -107,47 +108,59 @@ export function createAlertsRouter(
   mark('/dismiss', 'dismiss');
 
   // What the app found in one of the profile's budgets; only it can read them.
-  router.post(
-    '/budget',
-    requireActiveFileMiddleware,
-    requireProfileBudgetMiddleware,
-    (req: Request, res: Response) => {
-      const report = parseBudgetReport(req.body, now());
-      if (!report) {
-        res
-          .status(400)
-          .send({ status: 'error', reason: 'invalid-budget-report' });
-        return;
-      }
-      const alerts = open(res);
-      if (alerts === undefined) return;
-      if (alerts === null) {
-        res.status(503).send({ status: 'error', reason: 'alerts-disabled' });
-        return;
-      }
-      const { profileId, fileId, user_id: userId } = res.locals;
-      try {
-        const surfaced = applyBudgetReport(
-          alerts,
-          fileId,
-          userId,
-          report,
-          now(),
-        );
-        res.send({ status: 'ok', data: { raised: surfaced.length } });
-        if (surfaced.length === 0) return;
-        try {
-          fanOut?.(profileId, surfaced);
-        } catch (error) {
-          // The inbox has them anyway.
-          logUnexpected('alerts', error);
+  function report<T>(
+    path: string,
+    parse: (body: unknown, now: number) => T | null,
+    apply: (
+      alerts: AlertService,
+      budgetId: string,
+      userId: string,
+      report: T,
+      now: number,
+    ) => string[],
+    refusal: string,
+  ) {
+    router.post(
+      path,
+      requireActiveFileMiddleware,
+      requireProfileBudgetMiddleware,
+      (req: Request, res: Response) => {
+        const found = parse(req.body, now());
+        if (!found) {
+          res.status(400).send({ status: 'error', reason: refusal });
+          return;
         }
-      } catch (error) {
-        logUnexpected('alerts', error);
-        res.status(500).send({ status: 'error', reason: 'alerts-unsaved' });
-      }
-    },
+        const alerts = open(res);
+        if (alerts === undefined) return;
+        if (alerts === null) {
+          res.status(503).send({ status: 'error', reason: 'alerts-disabled' });
+          return;
+        }
+        const { profileId, fileId, user_id: userId } = res.locals;
+        try {
+          const surfaced = apply(alerts, fileId, userId, found, now());
+          res.send({ status: 'ok', data: { raised: surfaced.length } });
+          if (surfaced.length === 0) return;
+          try {
+            fanOut?.(profileId, surfaced);
+          } catch (error) {
+            // The inbox has them anyway.
+            logUnexpected('alerts', error);
+          }
+        } catch (error) {
+          logUnexpected('alerts', error);
+          res.status(500).send({ status: 'error', reason: 'alerts-unsaved' });
+        }
+      },
+    );
+  }
+  report(
+    '/budget',
+    parseBudgetReport,
+    applyBudgetReport,
+    'invalid-budget-report',
   );
+  report('/bills', parseBillReport, applyBillReport, 'invalid-bill-report');
 
   function settingsFor(res: Response) {
     let settings: AlertSettingsService | null;

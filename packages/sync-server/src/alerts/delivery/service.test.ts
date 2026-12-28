@@ -15,6 +15,7 @@ import {
   vi,
 } from 'vitest';
 
+import { applyBillReport, parseBillReport } from '#alerts/bill-reports';
 import { applyBudgetReport, parseBudgetReport } from '#alerts/budget-reports';
 import {
   createAlertDelivery,
@@ -312,6 +313,75 @@ async function runDue() {
 function shown() {
   return bark.received.map(push => push.shown);
 }
+
+describe('bill pushes', () => {
+  function reportBills(bills: object[]) {
+    const report = parseBillReport(
+      {
+        today: new Date(clock).toISOString().slice(0, 10),
+        currency: usd,
+        bills,
+        unchecked: [],
+      },
+      clock,
+    );
+    if (!report) throw new Error('refused');
+    const alerts = store();
+    delivery().fanOut(
+      alerts.occurrences(
+        applyBillReport(alerts, 'budget-1', 'user-a', report, clock),
+      ),
+    );
+  }
+  const rent = {
+    scheduleId: 'rent',
+    date: '2026-12-15',
+    name: 'Fixture Rent',
+    reason: 'low',
+    amount: 120000,
+    isAbout: false,
+    accountName: 'Fixture Checking',
+    short: 80000,
+  };
+
+  it('names the bill, its day and what is short, and opens the alert', async () => {
+    await phone('user-a', 'DEVICEA1');
+    reportBills([]);
+    reportBills([rent]);
+    clock += 60_000;
+    await runDue();
+    expect(shown()).toEqual([
+      expect.objectContaining({
+        title: 'Fixture Checking looks $800.00 short for Fixture Rent',
+        body: '$1,200.00 is due Dec 15.',
+        url: expect.stringMatching(
+          /^https:\/\/bigmoney\.tailnet\.test\/inbox\?alert=[\w-]+$/,
+        ),
+      }),
+    ]);
+
+    reportBills([
+      { ...rent, reason: 'overdue', short: null, isAbout: true, amount: 4000 },
+    ]);
+    clock += 60_000;
+    await runDue();
+    expect(shown()[1]).toMatchObject({
+      title: 'Fixture Rent looks overdue',
+      body: 'About $40.00 was due Dec 15, and no payment has shown up.',
+    });
+  });
+
+  it('names no bill, account or amount in generic text', async () => {
+    await phone('user-a', 'DEVICEA1');
+    person('user-a', { lockScreen: 'generic' });
+    reportBills([]);
+    reportBills([rent]);
+    clock += 60_000;
+    await runDue();
+    expect(shown()).toHaveLength(1);
+    expect(JSON.stringify(shown())).not.toMatch(/Fixture|\$/);
+  });
+});
 
 describe('budget pushes', () => {
   it('says what is spent and left, and opens that category', async () => {

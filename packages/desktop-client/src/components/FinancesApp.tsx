@@ -13,8 +13,8 @@ import { getLatestAppVersion, sync } from '#app/appSlice';
 import { APP_NAME } from '#appName';
 import { ProtectedRoute } from '#auth/ProtectedRoute';
 import { Permissions } from '#auth/types';
+import { useAlertReports } from '#hooks/useAlertReports';
 import { useAutomaticBankSync } from '#hooks/useAutomaticBankSync';
-import { useBudgetAlerts } from '#hooks/useBudgetAlerts';
 import { useGlobalPref } from '#hooks/useGlobalPref';
 import { useLocalPref } from '#hooks/useLocalPref';
 import { useMetaThemeColor } from '#hooks/useMetaThemeColor';
@@ -131,7 +131,7 @@ export function FinancesApp() {
 
   // Brings Plaid data into the budget on the chosen interval.
   useAutomaticBankSync();
-  useBudgetAlerts();
+  useAlertReports();
   useNewsNotification();
 
   const [hasSynced, setHasSynced] = useState(false);

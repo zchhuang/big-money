@@ -163,6 +163,56 @@ export type BudgetAlertReport = {
   }>;
 };
 
+/**
+ * A bill needs the person: the account it is paid from looks too low for it,
+ * or it is overdue. One alert for each date of a schedule.
+ */
+export type BillAttentionAlert = {
+  type: 'bill.attention';
+  payload: {
+    /** The budget's file on the server. */
+    budgetId: string;
+    scheduleId: string;
+    name: string;
+    /** The day it is due, YYYY-MM-DD. */
+    date: string;
+    reason: 'low' | 'overdue';
+    /** Positive; null when the schedule has none. */
+    amount: AlertMoney | null;
+    /** The amount is an estimate. */
+    isAbout: boolean;
+    /** The account it is paid from; null when the schedule names none. */
+    accountName: string | null;
+    /** For `low`: what the account would lack once it is paid. */
+    short: AlertMoney | null;
+    /** The person's own day when it was worked out, YYYY-MM-DD. */
+    asOf: string;
+    /** The last of the two they have been told: overdue comes after low. */
+    told: 'low' | 'overdue';
+    /** Why a resolved alert ended. */
+    ended?: 'settled' | 'turned-off';
+  };
+};
+
+/** The bills the app found in the open budget that need the person. */
+export type BillAlertReport = {
+  /** The person's own day, YYYY-MM-DD. */
+  today: string;
+  currency: { code: string; scale: number };
+  bills: Array<{
+    scheduleId: string;
+    date: string;
+    name: string;
+    reason: 'low' | 'overdue';
+    amount: number | null;
+    isAbout: boolean;
+    accountName: string | null;
+    short: number | null;
+  }>;
+  /** Bills nothing can be said of now: what was told of them stands. */
+  unchecked: Array<{ scheduleId: string; date: string }>;
+};
+
 /** One of this person's phones stopped receiving pushes (W10 M3). */
 export type ChannelStoppedAlert = {
   type: 'channel.push_stopped';
@@ -190,6 +240,8 @@ export type BudgetAlertSettings = {
 export type ProfileAlertSettings = {
   /** `enabled` follows from the levels: off when both are never. */
   'budget.limit': { enabled: boolean } & BudgetAlertSettings;
+  /** Absent from a server from before these alerts. */
+  'bill.attention'?: { enabled: boolean };
   'transaction.large': { enabled: boolean; threshold: AlertMoney };
   'balance.low': {
     enabled: boolean;
@@ -247,6 +299,7 @@ export type AlertSettings = {
 export type AlertSettingsChange = {
   profile?: {
     'budget.limit'?: Partial<BudgetAlertSettings>;
+    'bill.attention'?: { enabled: boolean };
     'transaction.large'?: Partial<ProfileAlertSettings['transaction.large']>;
     'balance.low'?: Partial<ProfileAlertSettings['balance.low']>;
   };
@@ -260,6 +313,7 @@ export type AlertEntity = (
   | TransactionLargeAlert
   | BalanceLowAlert
   | BudgetLimitAlert
+  | BillAttentionAlert
   | ChannelStoppedAlert
 ) & {
   id: string;
