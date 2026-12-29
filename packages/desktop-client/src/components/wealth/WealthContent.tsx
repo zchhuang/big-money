@@ -30,6 +30,7 @@ import { useWideLayout } from '#hooks/useWideLayout';
 import { BalanceSheet } from './BalanceSheet';
 import { BudgetPanel } from './BudgetPanel';
 import { ChangeFigure } from './ChangeFigure';
+import { joinsNote } from './joinsNote';
 import { NeedsAttention } from './NeedsAttention';
 import { NetWorthChart } from './NetWorthChart';
 import { PeriodPicker } from './PeriodPicker';
@@ -89,16 +90,7 @@ export function WealthContent({
   );
   const joins = joinsSince(accounts, firstStart, today);
   if (joins.length > 0) {
-    notes.push(
-      t('* Counts these only from the day they were added: {{accounts}}.', {
-        accounts: joins
-          .map(
-            ({ date, names }) =>
-              `${names.join(', ')} (${monthUtils.format(date, 'MMM d, yyyy', locale)})`,
-          )
-          .join('; '),
-      }),
-    );
+    notes.push(joinsNote(t, '*', joins, locale));
   }
   if (series.points.some(point => point.isPartial)) {
     notes.push(t('Dashed: before every account counted.'));

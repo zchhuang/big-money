@@ -126,7 +126,11 @@ export function BalanceSheet({
                     {t('unknown')}
                   </span>
                 ) : (
-                  <ChangeFigure amount={entry.change.value} />
+                  <ChangeFigure
+                    amount={entry.change.value}
+                    // The page's note says which accounts, and from when.
+                    suffix={entry.joins.length > 0 ? '*' : undefined}
+                  />
                 )}
                 {/* The balance beside it already counts an unknown balance. */}
                 {entry.change.unknown > entry.balance.unknown && (

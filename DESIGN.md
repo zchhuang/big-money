@@ -448,7 +448,8 @@ home.
 - **Header:** net worth in Display, in Chalk, with the change today,
   in the past 7 days, this month and over the chosen range beside it. No card around it.
   A change has "*" when an account was added after its first day, and a note says
-  which and when: it counts them only from then.
+  which and when: it counts them only from then. A class's change in the balance
+  sheet has the same mark.
 - **Chart:** one Chalk line, no fill. Dashed and Chalk Dim while an account was
   still to be added, with a dotted rule on the day each one was. The arrow keys
   step through its days, each with its change since the one before. A week (1W)
@@ -481,7 +482,8 @@ class, then one stacked bar a month: assets up from a zero line, debts down, net
 worth as a Chalk line with a dot a month, dashed while an account was still to be
 added. The table under it has every figure and is the key to the colors. It marks
 those months "partial", and puts a * on a figure that counts today's balance
-because that month's is unknown. 1W has a bar a day and 1M a bar every seven
+because that month's is unknown. A change in the strip that counts an account only
+from the day it was added has a †, as * is taken here, and a note names it. 1W has a bar a day and 1M a bar every seven
 days. Long
 histories show a bar a quarter or a year, and say so. Investments in the table
 opens the Portfolio, whose Accounts panel links back here.
