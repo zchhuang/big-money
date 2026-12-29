@@ -245,6 +245,8 @@ export type ClassSummary = {
   class: WealthClass;
   balance: Total;
   change: Total;
+  /** Those the change counts only in part: they were added after it starts. */
+  joins: WealthJoin[];
   /** The accounts to list: a closed one counts in the figures only. */
   accounts: WealthAccount[];
 };
@@ -272,6 +274,7 @@ export function summarizeClasses(
         class: entry,
         balance: addUp(members.map(account => account.balance)),
         change,
+        joins: joinsSince(members, since, today),
         accounts: listed,
       },
     ];

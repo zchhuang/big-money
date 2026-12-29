@@ -11,12 +11,16 @@ import {
 } from '@actual-app/core/shared/wealth/composition';
 import {
   holdsLatestOnly,
+  joinsSince,
   periodStart,
   summarizeClasses,
   summarizeTotal,
   WEALTH_CLASSES,
 } from '@actual-app/core/shared/wealth/wealthModel';
-import type { Total } from '@actual-app/core/shared/wealth/wealthModel';
+import type {
+  Total,
+  WealthJoin,
+} from '@actual-app/core/shared/wealth/wealthModel';
 
 import { StackedMonthsChart } from '#components/charts/StackedMonthsChart';
 import { StatStrip } from '#components/portfolio/StatStrip';
@@ -29,6 +33,7 @@ import { balanceColor } from '#util/moneyColor';
 import { ChangeFigure } from './ChangeFigure';
 import { CLASS_COLORS } from './classColors';
 import { CompositionTable } from './CompositionTable';
+import { joinsNote } from './joinsNote';
 import { PeriodPicker } from './PeriodPicker';
 import { RangePicker } from './RangePicker';
 import { totalNotes } from './totalNotes';
@@ -36,6 +41,9 @@ import { useChangePeriod } from './useChangePeriod';
 import type { WealthState } from './useWealth';
 import { classLabel, periodLabel, withMinus } from './wealthLabels';
 import { WealthNotes } from './WealthNotes';
+
+// The table's own * is about a balance; this one is about a change.
+const JOINED = '†';
 
 const RANGES = ['1W', '1M', '3M', '6M', '1Y', 'All'] as const;
 
@@ -56,7 +64,8 @@ export function CompositionContent({
   const [period, setPeriod] = useChangePeriod();
 
   const since = periodStart(period, today);
-  const total = summarizeTotal(accounts, since, today);
+  const joins = joinsSince(accounts, since, today);
+  const total = { ...summarizeTotal(accounts, since, today), joins };
   const classes = summarizeClasses(accounts, WEALTH_CLASSES, since, today);
   const { months, unit, step } = buildComposition(accounts, range, today);
   const shown = STACK_ORDER.filter(
@@ -111,7 +120,7 @@ export function CompositionContent({
       : withMinus(format(value, 'financial'));
   }
   const cell = (
-    entry: { balance: Total; change: Total },
+    entry: { balance: Total; change: Total; joins: WealthJoin[] },
     changeLabel?: string,
   ) => ({
     value: balance(entry.balance),
@@ -122,7 +131,11 @@ export function CompositionContent({
           t('change unknown')
         ) : (
           <>
-            <ChangeFigure amount={entry.change.value} /> {changeLabel}
+            <ChangeFigure
+              amount={entry.change.value}
+              suffix={entry.joins.length > 0 ? JOINED : undefined}
+            />{' '}
+            {changeLabel}
           </>
         )}
         {entry.balance.value !== null && entry.balance.unknown > 0 && (
@@ -143,6 +156,7 @@ export function CompositionContent({
   });
 
   const notes = totalNotes(t, accounts, sources, today, locale);
+  if (joins.length > 0) notes.push(joinsNote(t, JOINED, joins, locale));
   if (months.some(month => month.isPartial)) {
     notes.push(t('Dashed, and marked partial: before every account counted.'));
   }

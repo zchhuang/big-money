@@ -250,6 +250,28 @@ describe('changes', () => {
   });
 });
 
+describe('summarizeClasses joins', () => {
+  const day = (id: string, date: string, patch: Partial<WealthAccount> = {}) =>
+    account(id, [[date, 500_00, 500_00]], patch);
+
+  it('names the accounts a class counts from later than the rest', () => {
+    const classes = summarizeClasses(
+      [
+        day('checking', '2026-10-01'),
+        day('old', '2026-10-01', { class: 'investment' }),
+        day('roth', '2026-12-05', { class: 'investment' }),
+      ],
+      ASSET_CLASSES,
+      '2026-11-30',
+      TODAY,
+    );
+    expect(classes.map(entry => [entry.class, entry.joins])).toEqual([
+      ['cash', []],
+      ['investment', [{ date: '2026-12-05', names: ['roth'] }]],
+    ]);
+  });
+});
+
 describe('alignTransfers', () => {
   const days: LedgerDay[] = [
     { account: 'a', date: '2026-12-10', amount: -100, opening: 0 },

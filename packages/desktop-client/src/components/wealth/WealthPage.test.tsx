@@ -206,6 +206,38 @@ describe('WealthPage', () => {
     );
   });
 
+  it('marks only the class whose change starts after the others', async () => {
+    // Added on December 28: within the past 7 days, and before this month.
+    starting.push({ account: 'broker', date: '2016-12-28', amount: 50_000 });
+    totals.push(
+      { account: 'broker', date: '2016-12-28', amount: 50_000 },
+      { account: 'broker', date: '2016-12-30', amount: 1_000 },
+    );
+    renderPage();
+    const investments = await row('Assets', /^Investments/);
+    expect(investments).not.toHaveTextContent('*');
+    await userEvent.click(screen.getByRole('button', { name: 'Week' }));
+    expect(await row('Assets', /^Investments/)).toHaveTextContent('+10.00*');
+    expect(await row('Assets', /^Cash/)).not.toHaveTextContent('*');
+
+    await userEvent.click(
+      screen.getByRole('link', { name: "What it's made of" }),
+    );
+    const strip = await screen.findByRole('group', {
+      name: 'Net worth and what it is made of',
+    });
+    expect(strip).toHaveTextContent('+10.00†');
+    expect(strip).toHaveTextContent('+35.00†');
+    expect(strip).not.toHaveTextContent('+25.00†');
+    const note = '† Counts these only from the day they were added:';
+    expect(screen.getByRole('note')).toHaveTextContent(
+      `${note} Fixture Brokerage (Dec 28, 2016).`,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Month' }));
+    expect(strip).not.toHaveTextContent('†');
+    expect(screen.getByRole('note')).not.toHaveTextContent(note);
+  });
+
   it('puts no mark on changes that count every account throughout', async () => {
     renderPage();
     expect(await screen.findByTestId('change-range')).not.toHaveTextContent(
