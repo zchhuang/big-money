@@ -3,6 +3,12 @@
 Big Money's releases, newest first. `yarn version:bump` writes each entry from
 the notes in `upcoming-release-notes/`; see docs/big-money/RELEASES.md.
 
+## 1.15.1 (2026-12-28)
+
+### Enhancements
+
+- Wealth marks each type of account whose change leaves out the time before a newer account was added ([#246](https://github.com/zchhuang/big-money/pull/246))
+
 ## 1.15.0 (2026-12-27)
 
 ### Enhancements

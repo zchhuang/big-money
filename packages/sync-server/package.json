@@ -1,6 +1,6 @@
 {
   "name": "@actual-app/sync-server",
-  "version": "1.15.0",
+  "version": "1.15.1",
   "description": "actual syncing server",
   "license": "MIT",
   "repository": {
