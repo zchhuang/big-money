@@ -3,6 +3,12 @@
 Big Money's releases, newest first. `yarn version:bump` writes each entry from
 the notes in `upcoming-release-notes/`; see docs/big-money/RELEASES.md.
 
+## 1.15.2 (2026-12-29)
+
+### Bugfixes
+
+- Budget Check no longer calls budgets fine in a month that has no budget yet, and offers to fill the month instead ([#247](https://github.com/zchhuang/big-money/pull/247))
+
 ## 1.15.1 (2026-12-28)
 
 ### Enhancements
