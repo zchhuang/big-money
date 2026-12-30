@@ -65,6 +65,7 @@ export function BudgetCheckPage() {
             month={state.month}
             loadingMonth={state.loadingMonth}
             bounds={state.bounds}
+            budget={state.budget}
             onSelectMonth={setStartMonth}
           />
         )}
