@@ -794,7 +794,9 @@ The owner's second pick of 2026-12-20, as its own tab after Table
 match how the money is spent, with what would.
 
 - **The answer:** "N of M budgets don't match how you spend", then how many
-  are fine. Categories with fewer than 3 finished months are not judged.
+  are fine. Categories with fewer than 3 finished months are not judged. A month
+  with nothing budgeted judges none: it says "No budget for January" and offers
+  "Set up from your spending" and "Fill the month", as Over time does.
 - **A panel a kind,** in this order, a category under the first that fits:
   over budget most months, rising, mostly unused, lumpy (the year grid's
   flags). Rising spending its budget still covers is fine. Two panels side by
