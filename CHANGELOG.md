@@ -3,6 +3,12 @@
 Big Money's releases, newest first. `yarn version:bump` writes each entry from
 the notes in `upcoming-release-notes/`; see docs/big-money/RELEASES.md.
 
+## 1.15.3 (2026-12-30)
+
+### Bugfixes
+
+- The Portfolio chart says when a range such as YTD has no new value yet, instead of leaving a blank space ([#248](https://github.com/zchhuang/big-money/pull/248))
+
 ## 1.15.2 (2026-12-29)
 
 ### Bugfixes

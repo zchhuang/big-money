@@ -1033,6 +1033,48 @@ describe('PortfolioPage', () => {
     expect(screen.queryByText(/From the market/)).toBeNull();
   });
 
+  it('says a range has nothing new yet, rather than drawing nothing', async () => {
+    // Today is January 1, 2017: the new year has no reading yet.
+    const point = (date: string, value: string) => ({
+      date,
+      value: usd(value),
+      unknownValues: 0,
+      added: usd('0'),
+      addedSince: '2016-12-20',
+      started: usd('0'),
+    });
+    replies = [
+      {
+        data: {
+          accounts: [account('Taxable')],
+          totals: [totals()],
+          history: [
+            {
+              currency: usdEach,
+              points: [
+                point('2016-12-20', '300000'),
+                point('2016-12-30', '327577'),
+              ],
+            },
+          ],
+        },
+      },
+    ];
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'YTD' }));
+    expect(
+      screen.getByText(
+        'No new value after Jan 1, 2017 yet. A longer range shows what came before.',
+      ),
+    ).toBeTruthy();
+    // The key names lines that are not there.
+    expect(screen.queryByText(/What you put in:/)).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: '1M' }));
+    expect(screen.queryByText(/No new value after/)).toBeNull();
+    expect(screen.getByText(/What you put in:/)).toBeTruthy();
+  });
+
   describe('the latest session (1D)', () => {
     const point = (date: string, value: string) => ({
       date,

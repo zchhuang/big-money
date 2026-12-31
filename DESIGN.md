@@ -859,6 +859,8 @@ with its full detail, under a short summary. `components/portfolio/`.
   line for the money put in, each named under it. No area fill, no series color.
   Both cover only the days that can be compared, and the dates beside the figures
   say which: "since Dec 4", or "Dec 4 to Dec 9" while the last days are unsettled.
+  A range with no value after its first day, such as YTD on January 1, says so in
+  place of the chart and its key.
 - **Accounts panel:** value, share, status and the day it was read. Beside the
   chart from 730px; after the holdings on a phone. It ends with the accounts net
   worth leaves out, because they are not in the budget, and what they are worth.
