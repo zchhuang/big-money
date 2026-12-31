@@ -22,6 +22,7 @@ import {
   DAY_AND_VALUE_RANGES,
   isStale,
   pointsInRange,
+  portfolioRangeStart,
   splitChange,
   VALUE_RANGES,
   valuePoints,
@@ -90,7 +91,10 @@ export function ValueHistory({
   }
 
   const today = monthUtils.currentDay();
-  const shown = pointsInRange(points, range === '1D' ? 'All' : range, today);
+  const valueRange = range === '1D' ? 'All' : range;
+  const shown = pointsInRange(points, valueRange, today);
+  // On January 1, "YTD" has no day to compare with yet.
+  const hasChange = shown.length > 1;
   const split = splitChange(shown);
   const line = valuePoints(shown);
   const value = last.value === null ? null : BigInt(last.value.minor);
@@ -163,20 +167,29 @@ export function ValueHistory({
           })}
         </span>
       )}
-      <ValueChart
-        points={line}
-        format={money}
-        putInLabel={t('What you put in')}
-        isPutInJoined
-        label={
-          isPrivate || value === null
-            ? t('Value since {{date}}', { date: day(shown[0].date) })
-            : t('Value since {{date}}, now {{amount}}', {
-                date: day(shown[0].date),
-                amount: money(value),
-              })
-        }
-      />
+      {hasChange ? (
+        <ValueChart
+          points={line}
+          format={money}
+          putInLabel={t('What you put in')}
+          isPutInJoined
+          label={
+            isPrivate || value === null
+              ? t('Value since {{date}}', { date: day(shown[0].date) })
+              : t('Value since {{date}}, now {{amount}}', {
+                  date: day(shown[0].date),
+                  amount: money(value),
+                })
+          }
+        />
+      ) : (
+        <span style={{ color: theme.pageTextSubdued }}>
+          {t(
+            'No new value after {{date}} yet. A longer range shows what came before.',
+            { date: day(portfolioRangeStart(valueRange, today, first.date)) },
+          )}
+        </span>
+      )}
       {isNarrowWidth && picker}
       {line.some(({ isPartial }) => isPartial) && (
         <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
@@ -185,24 +198,26 @@ export function ValueHistory({
           )}
         </span>
       )}
-      <View
-        style={{
-          flexDirection: isNarrowWidth ? 'column' : 'row',
-          gap: isNarrowWidth ? 4 : 20,
-          fontSize: 12,
-          color: theme.pageTextSubdued,
-        }}
-      >
-        <ChartKey>
-          <Trans>Value</Trans>
-        </ChartKey>
-        <ChartKey isDashed>
-          <Trans>
-            What you put in: the starting value plus money added, less money
-            taken out
-          </Trans>
-        </ChartKey>
-      </View>
+      {hasChange && (
+        <View
+          style={{
+            flexDirection: isNarrowWidth ? 'column' : 'row',
+            gap: isNarrowWidth ? 4 : 20,
+            fontSize: 12,
+            color: theme.pageTextSubdued,
+          }}
+        >
+          <ChartKey>
+            <Trans>Value</Trans>
+          </ChartKey>
+          <ChartKey isDashed>
+            <Trans>
+              What you put in: the starting value plus money added, less money
+              taken out
+            </Trans>
+          </ChartKey>
+        </View>
+      )}
     </View>
   );
 }
