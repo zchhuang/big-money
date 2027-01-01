@@ -425,7 +425,11 @@ def custom_policy_matches(text: str, explicit: bool) -> bool:
     """Recognize direct boolean settings in block YAML. Leave unfamiliar forms for manual review."""
     lines = [re.split(r'\s+#', line, maxsplit=1)[0].rstrip() for line in text.splitlines()
              if line.strip() and not line.lstrip().startswith('#')]
-    roots = [line for line in lines if not line.startswith(' ') and unquote(line.partition(':')[0]) == 'policy']
+    lines = dedent('\n'.join(lines)).splitlines()
+    top = [line for line in lines if not line.startswith(' ') and line not in ('---', '...')]
+    if any(not re.fullmatch(r'[a-zA-Z_][\w-]*:.*', line) for line in top):
+        return False
+    roots = [line for line in top if line.startswith('policy:')]
     if not roots:
         return not explicit
     if roots != ['policy:']:
@@ -438,9 +442,13 @@ def custom_policy_matches(text: str, explicit: bool) -> bool:
     flags = []
     for line in dedent('\n'.join(children)).splitlines():
         key, _, value = line.partition(':')
-        if unquote(key) != 'allow_implicit_invocation':
-            continue
         if line.startswith(' '):
+            if unquote(key) == 'allow_implicit_invocation':
+                return False
+            continue
+        if unquote(key) == 'products':
+            continue
+        if unquote(key) != 'allow_implicit_invocation':
             return False
         flags.append(value.strip().lower())
     return flags == ['false' if explicit else 'true'] or (not flags and not explicit)

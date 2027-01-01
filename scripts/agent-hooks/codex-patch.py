@@ -54,12 +54,19 @@ def check_new_files(files):
     # earlier writes on disk, so check each destination as it is produced.
     marker = '@ts-strict-ignore'
     origins = {}
+    spellings = {}
     source = None
     for action, path, lines in files:
         if action == 'Update File':
             source = path
         if not path.is_relative_to(ROOT):
             continue
+        if path.is_file():
+            stat = path.stat()
+            first = spellings.setdefault((stat.st_dev, stat.st_ino), path)
+            if first != path:
+                print('Use one spelling for each existing file in the patch.', file=sys.stderr)
+                return 2
         if action == 'Delete File':
             origins.pop(path, None)
             continue
@@ -75,7 +82,7 @@ def check_new_files(files):
             elif line.startswith('-'):
                 delta -= line.count(marker)
         origins[path] = original, delta
-        if path.suffix not in ('.ts', '.tsx', '.mts', '.cts'):
+        if path.suffix.lower() not in ('.ts', '.tsx', '.mts', '.cts'):
             continue
         if original:
             if not original.is_relative_to(ROOT) or not original.is_file():

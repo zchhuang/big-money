@@ -93,6 +93,21 @@ class CodexHooks(unittest.TestCase):
                 patch = f'*** Begin Patch\n{body}\n*** End Patch'
                 self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
 
+    def test_case_aliases_cannot_hide_suppressions_in_updates_or_moves(self):
+        original = self.root / 'old.md'
+        original.write_text('before\n')
+        alias = self.root / 'OLD.md'
+        if not alias.exists():
+            os.link(original, alias)
+        for body in (
+            '*** Add File: new.ts\n+ok\n*** Update File: new.TS\n@@\n ok\n+// @ts-strict-ignore',
+            '*** Add File: new.TsX\n+// @ts-strict-ignore',
+            '*** Update File: old.md\n@@\n-before\n+// @ts-strict-ignore\n*** Update File: OLD.md\n*** Move to: new.ts\n@@\n // @ts-strict-ignore\n+ok',
+        ):
+            with self.subTest(body=body):
+                patch = f'*** Begin Patch\n{body}\n*** End Patch'
+                self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
+
     def test_absolute_checkout_paths_follow_filesystem_identity(self):
         alias = self.root.with_name(self.root.name.swapcase())
         if not alias.exists():

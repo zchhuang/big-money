@@ -394,6 +394,16 @@ class Sync(RepoCase):
                 self.assertIn(agent_files.CONFLICT, self.sync(harnesses=('codex',))[0])
                 self.assertEqual(policy.read_text(), custom)
 
+    def test_codex_sync__detects_unexpected_disabled_custom_policies(self) -> None:
+        policy = self.root / '.agents/skills/ship-it/agents/openai.yaml'
+        for custom in ('  policy:\n    allow_implicit_invocation: false\n',
+                       '{"policy": {"allow_implicit_invocation": false}}',
+                       'policy:\n  {allow_implicit_invocation: false}\n'):
+            with self.subTest(custom=custom):
+                write(policy, custom)
+                self.assertTrue(any(agent_files.CONFLICT in change for change in self.sync(harnesses=('codex',))))
+                self.assertEqual(policy.read_text(), custom)
+
     def test_codex_sync__leaves_custom_metadata_intact(self) -> None:
         skill = self.root / '.agents/skills/ship-it'
         policy = skill / 'agents/openai.yaml'

@@ -41,3 +41,8 @@
   misidentify the checkout root or make a newly created file look existing.
   The adapter checks root identity and rejects unknown TypeScript sources.
   Custom metadata checks now count policy keys and ignore mentions in prose.
+- At `23d2c8414` the reviewers found that a second spelling of an existing
+  file could hide an earlier edit before a move. The guard now checks file
+  identity and mixed-case TypeScript extensions. Sync reports conflicts for
+  unsupported policy mappings and detects indented settings. The regression
+  suites passed with these cases.
