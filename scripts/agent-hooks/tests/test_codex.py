@@ -65,8 +65,28 @@ class CodexHooks(unittest.TestCase):
                 patch = f'*** Begin Patch\n*** Update File: old.txt\n*** Move to: new.ts\n@@\n{context}-second\n+third\n*** End Patch'
                 self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
 
+    def test_fuzzy_deletion_cannot_cancel_a_literal_marker(self):
+        variant = '// @ts–strict–ignore'
+        marker = '// @ts-strict-ignore'
+        source = self.root / 'old.md'
+        for prior, initial, ending in (
+            ('', variant, f'+{marker}'),
+            ('', f'{marker}\n{variant}', '+ok\n*** End of File'),
+            (f'*** Add File: old.md\n+{variant}\n', None, f'+{marker}'),
+        ):
+            with self.subTest(initial=initial):
+                if initial is None:
+                    source.unlink()
+                else:
+                    source.write_text(initial + '\n')
+                patch = (f'*** Begin Patch\n{prior}*** Update File: old.md\n*** Move to: new.ts\n'
+                         f'@@\n-{marker}\n{ending}\n*** End Patch')
+                self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
+
     def test_guard_follows_new_files_through_the_entire_patch(self):
         patches = [
+            '*** Add File: new.txt\n+ok\n*** Update File: NEW.txt\n@@\n ok\n+// @ts-strict-ignore\n*** Update File: new.txt\n*** Move to: new.ts\n@@\n-ok\n+updated',
+            '*** Add File: new.txt\n+ok\n*** Add File: NEW.txt\n+ok\n+// @ts-strict-ignore\n*** Update File: new.txt\n*** Move to: new.ts\n@@\n-ok\n+updated',
             '*** Add File: new.ts\n+ok\n*** Update File: new.ts\n@@\n ok\n+// @ts-strict-ignore',
             '*** Add File: new.txt\n+// @ts-strict-ignore\n*** Update File: new.txt\n*** Move to: new.ts\n@@\n // @ts-strict-ignore\n+ok',
         ]
@@ -143,6 +163,18 @@ class CodexHooks(unittest.TestCase):
         self.assertIn('[[test]]', self.invoke('SessionStart').stdout)
         note.rename(self.root / 'test.md')
         self.invoke('PostToolUse', 'apply_patch', command='*** Begin Patch\n*** Update File: brain/test.md\n*** Move to: test.md\n@@\n-foo\n+bar\n*** End Patch')
+        self.assertNotIn('[[test]]', self.invoke('SessionStart').stdout)
+
+    def test_vault_case_alias_reindexes_on_add_and_delete(self):
+        alias = self.root / 'Brain'
+        if not alias.exists():
+            alias.symlink_to(self.root / 'brain')
+        note = alias / 'test.md'
+        note.write_text('Note')
+        self.invoke('PostToolUse', 'apply_patch', command='*** Begin Patch\n*** Add File: Brain/test.md\n+Note\n*** End Patch')
+        self.assertIn('[[test]]', self.invoke('SessionStart').stdout)
+        note.unlink()
+        self.invoke('PostToolUse', 'apply_patch', command='*** Begin Patch\n*** Delete File: Brain/test.md\n*** End Patch')
         self.assertNotIn('[[test]]', self.invoke('SessionStart').stdout)
 
     def test_codex_ignores_inherited_claude_checkout(self):

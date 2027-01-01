@@ -6,10 +6,13 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import unicodedata
 
 HOOKS = Path(__file__).resolve().parent
 ROOT = HOOKS.parents[1]
 HEADER = re.compile(r'\*\*\* (Add File|Update File|Delete File|Move to): (.+)')
+MARKER = '@ts-strict-ignore'
+DASHES = str.maketrans({dash: '-' for dash in '‐‑‒–—―−'})
 
 
 def run_hook(script, path, content=''):
@@ -52,7 +55,6 @@ def patch_files(payload):
 def check_new_files(files):
     # Operations are applied sequentially. A failed later update can leave
     # earlier writes on disk, so check each destination as it is produced.
-    marker = '@ts-strict-ignore'
     origins = {}
     spellings = {}
     source = None
@@ -63,25 +65,30 @@ def check_new_files(files):
             continue
         if path.is_file():
             stat = path.stat()
-            first = spellings.setdefault((stat.st_dev, stat.st_ino), path)
-            if first != path:
-                print('Use one spelling for each existing file in the patch.', file=sys.stderr)
-                return 2
+            identity = stat.st_dev, stat.st_ino
+        else:
+            # New files have no inode yet. Require portable, unambiguous names.
+            identity = unicodedata.normalize('NFD', str(path).casefold())
+        if spellings.setdefault(identity, path) != path:
+            print('Use one spelling for each file in the patch.', file=sys.stderr)
+            return 2
         if action == 'Delete File':
             origins.pop(path, None)
             continue
         if action == 'Add File':
-            original, delta = None, 0
+            original, added, removed, variants = None, 0, 0, 0
         elif action == 'Move to':
-            original, delta = origins.pop(source, (source, 0))
+            original, added, removed, variants = origins.pop(source, (source, 0, 0, 0))
         else:
-            original, delta = origins.get(path, (path, 0))
+            original, added, removed, variants = origins.get(path, (path, 0, 0, 0))
         for line in lines:
             if line.startswith('+'):
-                delta += line.count(marker)
+                count = line.count(MARKER)
+                added += count
+                variants += line.translate(DASHES).count(MARKER) - count
             elif line.startswith('-'):
-                delta -= line.count(marker)
-        origins[path] = original, delta
+                removed += line.count(MARKER)
+        origins[path] = original, added, removed, variants
         if path.suffix.lower() not in ('.ts', '.tsx', '.mts', '.cts'):
             continue
         if original:
@@ -90,8 +97,13 @@ def check_new_files(files):
                 return 2
             if path == original:
                 continue
-            delta += original.read_bytes().count(marker.encode())
-        if delta > 0 and run_hook('no-strict-ignore-new-file.sh', path, marker):
+            text = original.read_text(errors='replace')
+            count = text.count(MARKER)
+            added += count
+            variants += text.translate(DASHES).count(MARKER) - count
+        # apply_patch can match an ASCII deletion against a Unicode dash.
+        # Only credit removals that must have consumed a literal marker.
+        if added > max(0, removed - variants) and run_hook('no-strict-ignore-new-file.sh', path, MARKER):
             return 2
     return 0
 
@@ -102,10 +114,13 @@ def main(payload):
         return check_new_files(files)
     status = 0
     reindex = False
+    brain = ROOT / 'brain'
     for action, path, _ in files:
         if not path.is_relative_to(ROOT):
             continue
-        reindex |= path.is_relative_to(ROOT / 'brain')
+        directory = path.relative_to(ROOT).parts[:1]
+        first = ROOT.joinpath(*directory)
+        reindex |= brain.is_dir() and first.is_dir() and first.samefile(brain)
         if action == 'Delete File' or not path.is_file():
             continue
         if run_hook('format-edited-file.sh', path):

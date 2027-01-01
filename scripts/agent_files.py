@@ -398,6 +398,12 @@ CODEX_EXPLICIT = (
 )
 
 
+def policy_boolean(value: str) -> str | None:
+    """A YAML mapping needs whitespace between the colon and the boolean."""
+    match = re.fullmatch(r'[ \t]+(true|True|TRUE|false|False|FALSE)', value.rstrip())
+    return match[1].lower() if match else None
+
+
 def explicit_invocation(text: str) -> bool | None:
     """Read the frontmatter flag conservatively before changing a generated policy."""
     meta, _ = parse_frontmatter(text)
@@ -413,10 +419,13 @@ def explicit_invocation(text: str) -> bool | None:
             if key.strip() in meta:
                 continue
             return None
-        values.append(re.split(r'\s+#', value, maxsplit=1)[0].strip().lower())
+        flag = policy_boolean(re.split(r'\s+#', value, maxsplit=1)[0])
+        if flag is None:
+            return None
+        values.append(flag)
     if not values:
         return False
-    if len(values) != 1 or values[0] not in ('true', 'false'):
+    if len(values) != 1:
         return None
     return values[0] == 'true'
 
@@ -427,7 +436,7 @@ def custom_policy_matches(text: str, explicit: bool) -> bool:
              if line.strip() and not line.lstrip().startswith('#')]
     lines = dedent('\n'.join(lines)).splitlines()
     top = [line for line in lines if not line.startswith(' ') and line not in ('---', '...')]
-    if any(not re.fullmatch(r'[a-zA-Z_][\w-]*:.*', line) for line in top):
+    if any(not re.fullmatch(r'[a-zA-Z_][\w-]*:(?:\s+.*)?', line) for line in top):
         return False
     roots = [line for line in top if line.startswith('policy:')]
     if not roots:
@@ -440,6 +449,8 @@ def custom_policy_matches(text: str, explicit: bool) -> bool:
             break
         children.append(line)
     flags = []
+    if not children:
+        return False
     for line in dedent('\n'.join(children)).splitlines():
         key, _, value = line.partition(':')
         if line.startswith(' '):
@@ -450,7 +461,7 @@ def custom_policy_matches(text: str, explicit: bool) -> bool:
             continue
         if unquote(key) != 'allow_implicit_invocation':
             return False
-        flags.append(value.strip().lower())
+        flags.append(policy_boolean(value))
     return flags == ['false' if explicit else 'true'] or (not flags and not explicit)
 
 

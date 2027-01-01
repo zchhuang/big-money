@@ -394,6 +394,17 @@ class Sync(RepoCase):
                 self.assertIn(agent_files.CONFLICT, self.sync(harnesses=('codex',))[0])
                 self.assertEqual(policy.read_text(), custom)
 
+    def test_codex_sync__rejects_scalar_instead_of_boolean_mapping(self) -> None:
+        skill = self.root / '.agents/skills/ship-it'
+        policy = skill / 'agents/openai.yaml'
+        write(skill / 'SKILL.md', SKILL.replace('name:', 'disable-model-invocation: true\nname:'))
+        for value in ('false', ' fAlSe', ' "false"'):
+            with self.subTest(value=value):
+                custom = f'policy:\n  allow_implicit_invocation:{value}\n'
+                write(policy, custom)
+                self.assertIn(agent_files.CONFLICT, self.sync(harnesses=('codex',))[0])
+                self.assertEqual(policy.read_text(), custom)
+
     def test_codex_sync__detects_unexpected_disabled_custom_policies(self) -> None:
         policy = self.root / '.agents/skills/ship-it/agents/openai.yaml'
         for custom in ('  policy:\n    allow_implicit_invocation: false\n',

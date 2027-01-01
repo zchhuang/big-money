@@ -46,3 +46,8 @@
   identity and mixed-case TypeScript extensions. Sync reports conflicts for
   unsupported policy mappings and detects indented settings. The regression
   suites passed with these cases.
+- At `42ddfbd06` Mac fixtures confirmed aliases for new intermediate files
+  and the brain directory, plus fuzzy matches of Unicode dashes in patch
+  deletions. The adapter now checks those cases and avoids crediting an
+  ambiguous removal. Sync requires a YAML mapping with a boolean value.
+  Tests reproduced each failure before the fixes and passed afterwards.
