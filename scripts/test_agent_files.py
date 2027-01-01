@@ -335,7 +335,10 @@ class Sync(RepoCase):
     def test_codex_sync__unsupported_yaml_cannot_remove_a_generated_policy(self) -> None:
         skill = self.root / '.agents/skills/ship-it'
         policy = skill / 'agents/openai.yaml'
-        for field in ('  disable-model-invocation: true', r'"disable-model-\u0069nvocation": true', 'disable-model-invocation: false\u00a0# note',
+        for field in ('summary: >-\n    text\n  disable-model-invocation: true',
+                      'summary: test # note\u0085disable-model-invocation: true',
+                      'summary: test # note\u2028disable-model-invocation: true',
+                      '  disable-model-invocation: true', r'"disable-model-\u0069nvocation": true', 'disable-model-invocation: false\u00a0# note',
                       'disable-model-invocation: false\u00a0', '<<: {disable-model-invocation: true}'):
             with self.subTest(field=field):
                 write(policy, agent_files.CODEX_EXPLICIT)
@@ -433,6 +436,18 @@ class Sync(RepoCase):
                        '{"policy": {"allow_implicit_invocation": false}}',
                        'policy:\n  {allow_implicit_invocation: false}\n'):
             with self.subTest(custom=custom):
+                write(policy, custom)
+                self.assertTrue(any(agent_files.CONFLICT in change for change in self.sync(harnesses=('codex',))))
+                self.assertEqual(policy.read_text(), custom)
+
+    def test_codex_sync__invalid_metadata_cannot_hide_a_broken_policy(self) -> None:
+        skill = self.root / '.agents/skills/ship-it'
+        policy = skill / 'agents/openai.yaml'
+        write(skill / 'SKILL.md', SKILL.replace('name:', 'disable-model-invocation: true\nname:'))
+        for prefix in ('\t# note\n', '\t\n', 'interface:\n  display_name: "C:\\windows"\n',
+                       'interface:\n  display_name: "Test \\u000z"\n', 'interface:\n  display_name: "bad\x00name"\n'):
+            with self.subTest(prefix=prefix):
+                custom = prefix + 'policy:\n  allow_implicit_invocation: false\n'
                 write(policy, custom)
                 self.assertTrue(any(agent_files.CONFLICT in change for change in self.sync(harnesses=('codex',))))
                 self.assertEqual(policy.read_text(), custom)

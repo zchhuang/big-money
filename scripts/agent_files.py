@@ -398,25 +398,37 @@ CODEX_EXPLICIT = (
 )
 
 
+QUOTED_SCALAR = r"""(?:'(?:''|[^'])*'|"(?:\\["\\]|[^"\\])*")"""
+
+
 def policy_lines(text: str) -> list[str] | None:
     """A quoted example spanning lines could look like a real policy. Fail closed."""
+    if re.search(r'[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029\ufffe\uffff]|^ *\t', text, re.MULTILINE):
+        return None
     lines = []
-    in_block = False
+    block_indent = None
     for line in text.split('\n'):
-        if not line.strip(' \t') or line.lstrip(' \t').startswith('#'):
+        if not line.strip(' \t'):
             continue
-        if in_block and line.startswith(' '):
+        if block_indent is not None and line.startswith(' '):
+            depth = len(line) - len(line.lstrip(' '))
+            if depth < block_indent and not line.lstrip(' ').startswith('#'):
+                return None
+            block_indent = block_indent or depth
+            continue
+        if line.lstrip(' ').startswith('#'):
             continue
         key, _, raw = line.partition(':')
         value = raw.strip(' \t')
         if value.startswith(("'", '"')):
-            quoted = re.fullmatch(r"""('(?:''|[^'])*'|"(?:\\.|[^"\\])*")(?:[ \t]+#.*)?""", value)
+            quoted = re.fullmatch(rf'({QUOTED_SCALAR})(?:[ \t]+#.*)?', value)
             if not quoted:
                 return None
             line = key + ':' + raw[:len(raw) - len(raw.lstrip(' \t'))] + quoted[1]
         else:
             line = re.split(r'[ \t]+#', line, maxsplit=1)[0].rstrip(' \t')
-        in_block = not line.startswith(' ') and line.partition(':')[2].strip(' \t') in ('|', '>', '|-', '>-', '|+', '>+')
+        block = line.partition(':')[2].strip(' \t') in ('|', '>', '|-', '>-', '|+', '>+')
+        block_indent = 0 if block and not line.startswith(' ') else None
         lines.append(line)
     return lines
 
@@ -497,7 +509,7 @@ def custom_policy_matches(text: str, explicit: bool) -> bool:
             expected = 'false' if explicit else 'true'
             if name != 'allow_implicit_invocation' or policy_boolean(value) != expected:
                 return False
-        elif not re.fullmatch(r"""[ \t]+(?:'(?:''|[^'])*'|"(?:\\.|[^"\\])*"|[\w./][\w ./_-]*)""", value):
+        elif not re.fullmatch(rf'[ \t]+(?:{QUOTED_SCALAR}|[\w./][\w ./_-]*)', value):
             return False
     return all(sections.values()) and ('policy:' in sections or not explicit)
 

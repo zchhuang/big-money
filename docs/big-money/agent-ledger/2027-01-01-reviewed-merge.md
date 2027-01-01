@@ -77,3 +77,8 @@
   Custom metadata checks now require simple interface and policy blocks.
   Source checks skip prose inside folded and literal descriptions. Verified
   all reported examples, including valid quotes in a folded description.
+- At `011f13acf` both reviewers found invalid metadata accepted by the
+  checker. Added coverage for invalid escapes, indentation, control characters
+  and unusual line breaks. Verified the installed client's actual prompt with
+  `codex debug prompt-input`. It offered the expected 19 automatic repository
+  skills and omitted all 43 explicit-only skills.
