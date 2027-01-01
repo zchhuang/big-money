@@ -56,3 +56,9 @@
   policy block and preserves richer files for manual review. The personal
   mode guide uses the skill's own Git history or its modification time.
   Verified both lookups and the new metadata fixtures locally.
+- At `5596176e6` reviewers reproduced two ambiguous YAML inputs and a
+  symlink replacement that obscured an existing suppression. Sync checks
+  for multiline source flags and handles document markers before indentation.
+  The patch guard requires a separate patch for operations after removing a
+  symlink. Confirmed the file outcome with the installed patch tool and
+  reran the policy and hook suites with regression cases.

@@ -44,12 +44,13 @@ def patch_files(payload):
             lines.append(line)
             continue
         if action:
-            yield action, path, lines
+            yield action, path, lines, is_link
         action, name = match.groups()
+        is_link = (Path(payload['cwd']) / name).is_symlink()
         path = checkout_path(payload['cwd'], name)
         lines = []
     if action:
-        yield action, path, lines
+        yield action, path, lines, is_link
 
 
 def check_new_files(files):
@@ -58,9 +59,18 @@ def check_new_files(files):
     origins = {}
     spellings = {}
     source = None
-    for action, path, lines in files:
+    removed_link = False
+    source_link = False
+    for action, path, lines, is_link in files:
+        # Deleting or moving a symlink removes the link, not its target.
+        # Paths resolved before the patch may no longer name the same files.
+        if removed_link:
+            print('Apply remaining edits separately after removing a symlink.', file=sys.stderr)
+            return 2
+        removed_link = (action == 'Delete File' and is_link) or (action == 'Move to' and source_link)
         if action == 'Update File':
             source = path
+            source_link = is_link
         if not path.is_relative_to(ROOT):
             continue
         if path.is_file():
@@ -115,7 +125,7 @@ def main(payload):
     status = 0
     reindex = False
     brain = ROOT / 'brain'
-    for action, path, _ in files:
+    for action, path, _, _ in files:
         if not path.is_relative_to(ROOT):
             continue
         directory = path.relative_to(ROOT).parts[:1]

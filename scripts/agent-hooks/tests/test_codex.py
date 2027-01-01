@@ -128,6 +128,16 @@ class CodexHooks(unittest.TestCase):
                 patch = f'*** Begin Patch\n{body}\n*** End Patch'
                 self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
 
+    def test_replacing_a_symlink_cannot_clear_its_target_before_a_move(self):
+        original = self.root / 'old.md'
+        original.write_text('// @ts-strict-ignore\nold\n')
+        (self.root / 'link.md').symlink_to(original)
+        patch = ('*** Begin Patch\n*** Delete File: link.md\n*** Add File: link.md\n+new documentation\n'
+                 '*** Update File: old.md\n*** Move to: new.ts\n@@\n-old\n+export const value = 1\n*** End Patch')
+        self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
+        single = '*** Begin Patch\n*** Delete File: link.md\n*** End Patch'
+        self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=single).returncode, 0)
+
     def test_absolute_checkout_paths_follow_filesystem_identity(self):
         alias = self.root.with_name(self.root.name.swapcase())
         if not alias.exists():

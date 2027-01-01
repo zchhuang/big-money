@@ -321,7 +321,9 @@ class Sync(RepoCase):
         before = policy.read_text()
         set_flag('true # user initiated only')
         self.assertEqual(self.sync(harnesses=('codex',)), [])
-        for value in ('maybe', '', 'true#typo'):
+        set_flag('true\n  # still explicit')
+        self.assertEqual(self.sync(harnesses=('codex',)), [])
+        for value in ('maybe', '', 'true#typo', 'false\n  (automatic)', 'true\n\n  # detail\n  continuation'):
             with self.subTest(value=value):
                 set_flag(value)
                 self.assertIn(agent_files.CONFLICT, self.sync(harnesses=('codex',))[0])
@@ -408,7 +410,8 @@ class Sync(RepoCase):
 
     def test_codex_sync__detects_unexpected_disabled_custom_policies(self) -> None:
         policy = self.root / '.agents/skills/ship-it/agents/openai.yaml'
-        for custom in ('  policy:\n    allow_implicit_invocation: false\n',
+        for custom in ('---\n  policy:\n    allow_implicit_invocation: false\n...\n',
+                       '  policy:\n    allow_implicit_invocation: false\n',
                        '{"policy": {"allow_implicit_invocation": false}}',
                        'policy:\n  {allow_implicit_invocation: false}\n'):
             with self.subTest(custom=custom):

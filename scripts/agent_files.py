@@ -411,13 +411,16 @@ def explicit_invocation(text: str) -> bool | None:
         return None
     block = text.split('\n---', 1)[0]
     values = []
-    for line in block.splitlines():
-        if line.startswith((' ', '\t', '#')) or 'disable-model-invocation' not in line:
+    lines = [line for line in block.splitlines() if line.strip() and not line.lstrip().startswith('#')]
+    for index, line in enumerate(lines):
+        if line.startswith((' ', '\t')) or 'disable-model-invocation' not in line:
             continue
         key, _, value = line.partition(':')
         if unquote(key) != 'disable-model-invocation':
             if key.strip() in meta:
                 continue
+            return None
+        if index + 1 < len(lines) and lines[index + 1].startswith((' ', '\t')):
             return None
         flag = policy_boolean(re.split(r'\s+#', value, maxsplit=1)[0])
         if flag is None:
@@ -434,8 +437,12 @@ def custom_policy_matches(text: str, explicit: bool) -> bool:
     """Recognize direct boolean settings in block YAML. Leave unfamiliar forms for manual review."""
     lines = [re.split(r'\s+#', line, maxsplit=1)[0].rstrip() for line in text.splitlines()
              if line.strip() and not line.lstrip().startswith('#')]
+    if lines and lines[0] == '---':
+        lines = lines[1:]
+    if lines and lines[-1] == '...':
+        lines = lines[:-1]
     lines = dedent('\n'.join(lines)).splitlines()
-    top = [line for line in lines if not line.startswith(' ') and line not in ('---', '...')]
+    top = [line for line in lines if not line.startswith(' ')]
     if any(not re.fullmatch(r'[a-zA-Z_][\w-]*:(?:\s+.*)?', line) for line in top):
         return False
     roots = [line for line in top if line.startswith('policy:')]
