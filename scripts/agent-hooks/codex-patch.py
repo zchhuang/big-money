@@ -9,7 +9,7 @@ import sys
 
 HOOKS = Path(__file__).resolve().parent
 ROOT = HOOKS.parents[1]
-HEADER = re.compile(r'^\*\*\* (Add File|Update File|Delete File|Move to): (.+)$', re.M)
+HEADER = re.compile(r'\*\*\* (Add File|Update File|Delete File|Move to): (.+)')
 
 
 def run_hook(script, path, content=''):
@@ -20,18 +20,28 @@ def run_hook(script, path, content=''):
 
 
 def patch_files(payload):
-    patch = payload['tool_input']['command']
-    headers = list(HEADER.finditer(patch))
-    for index, header in enumerate(headers):
-        action, name = header.groups()
-        path = (Path(payload['cwd']) / name.strip()).resolve()
-        end = headers[index + 1].start() if index + 1 < len(headers) else len(patch)
-        yield action, path, patch[header.end():end].splitlines()
+    action = None
+    lines = []
+    for line in payload['tool_input']['command'].split('\n'):
+        # In an update hunk, leading spaces denote context, even for text
+        # that looks like a patch header. Outer headers accept indentation.
+        candidate = line.rstrip() if action in ('Update File', 'Move to') else line.strip()
+        match = HEADER.fullmatch(candidate)
+        if not match:
+            lines.append(line)
+            continue
+        if action:
+            yield action, path, lines
+        action, name = match.groups()
+        path = (Path(payload['cwd']) / name).resolve()
+        lines = []
+    if action:
+        yield action, path, lines
 
 
 def check_new_files(files):
-    # Follow each destination back to its original file and count the net
-    # change in suppressions across all hunks, including repeated updates.
+    # Operations are applied sequentially. A failed later update can leave
+    # earlier writes on disk, so check each destination as it is produced.
     marker = '@ts-strict-ignore'
     origins = {}
     source = None
@@ -55,11 +65,12 @@ def check_new_files(files):
             elif line.startswith('-'):
                 delta -= line.count(marker)
         origins[path] = original, delta
-
-    for path, (original, delta) in origins.items():
         if path == original or path.suffix not in ('.ts', '.tsx', '.mts', '.cts'):
             continue
-        if original and original.is_relative_to(ROOT) and original.is_file():
+        if original and not original.is_relative_to(ROOT):
+            print('Cannot verify a TypeScript move from outside the checkout. Supply the new file contents.', file=sys.stderr)
+            return 2
+        if original and original.is_file():
             delta += original.read_bytes().count(marker.encode())
         if delta > 0 and run_hook('no-strict-ignore-new-file.sh', path, marker):
             return 2

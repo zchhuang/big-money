@@ -31,3 +31,9 @@
   The guard follows changes across the patch, sync reports ambiguous policies,
   and personal skill instructions cover local metadata. Both test suites
   passed with these regression cases.
+- At `9ea3ad09e` the reviewers found more patch cases. Disposable runs of
+  the installed patch tool confirmed that indented headers and filename
+  spaces matter and later failures can leave earlier files on disk. The
+  guard now checks each operation, preserves update context and refuses
+  unverifiable inbound TypeScript moves. Personal mode lookup also checks
+  the active Codex home.

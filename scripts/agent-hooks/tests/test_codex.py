@@ -74,6 +74,27 @@ class CodexHooks(unittest.TestCase):
                 patch = f'*** Begin Patch\n{body}\n*** End Patch'
                 self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
 
+    def test_indented_headers_and_leading_filename_spaces(self):
+        (self.root / 'a.ts').touch()
+        for header in ('  *** Add File: new.ts', '*** Add File:  a.ts', '*** Add File: ok.md\n+ok\n  *** Add File: new.ts'):
+            with self.subTest(header=header):
+                patch = f'*** Begin Patch\n{header}\n+// @ts-strict-ignore\n*** End Patch'
+                self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
+        patch = '*** Begin Patch\n*** Update File: example.md\n@@\n *** Add File: new.ts\n+// @ts-strict-ignore\n*** End Patch'
+        self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 0)
+
+    def test_later_operations_cannot_cancel_a_violation_if_they_fail(self):
+        patch = ('*** Begin Patch\n*** Add File: a.ts\n+// @ts-strict-ignore\n'
+                 '*** Update File: a.ts\n@@\n-// @ts-strict-ignore\n-absent\n+ok\n*** End Patch')
+        self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
+
+    def test_external_move_to_typescript_is_unverifiable(self):
+        with tempfile.TemporaryDirectory() as other:
+            source = Path(other) / 'old.txt'
+            source.write_text('// @ts-strict-ignore\nold\n')
+            patch = f'*** Begin Patch\n*** Update File: {source}\n*** Move to: new.ts\n@@\n-old\n+ok\n*** End Patch'
+            self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
+
     def test_strictness_applies_to_typescript_modules(self):
         for suffix in ('.mts', '.cts'):
             with self.subTest(suffix=suffix):
