@@ -398,7 +398,8 @@ class Sync(RepoCase):
         skill = self.root / '.agents/skills/ship-it'
         policy = skill / 'agents/openai.yaml'
         write(skill / 'SKILL.md', SKILL.replace('name:', 'disable-model-invocation: true\nname:'))
-        for value in ('false', ' fAlSe', ' "false"'):
+        for value in ('false', ' fAlSe', ' "false"', ' false\n    (manual only)',
+                      ' false\n    products: [codex]', ' false\n  products: codex'):
             with self.subTest(value=value):
                 custom = f'policy:\n  allow_implicit_invocation:{value}\n'
                 write(policy, custom)

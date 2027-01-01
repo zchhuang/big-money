@@ -51,3 +51,8 @@
   deletions. The adapter now checks those cases and avoids crediting an
   ambiguous removal. Sync requires a YAML mapping with a boolean value.
   Tests reproduced each failure before the fixes and passed afterwards.
+- At `6df46349a` both reviews identified unsupported continuations in
+  custom policies. Sync now accepts only a single direct boolean in the
+  policy block and preserves richer files for manual review. The personal
+  mode guide uses the skill's own Git history or its modification time.
+  Verified both lookups and the new metadata fixtures locally.

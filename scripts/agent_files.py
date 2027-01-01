@@ -448,21 +448,13 @@ def custom_policy_matches(text: str, explicit: bool) -> bool:
         if not line.startswith(' '):
             break
         children.append(line)
-    flags = []
-    if not children:
+    # Only a single direct boolean is in the generated policy schema.
+    # Leave richer policy blocks for manual review without rewriting them.
+    if len(children) != 1:
         return False
-    for line in dedent('\n'.join(children)).splitlines():
-        key, _, value = line.partition(':')
-        if line.startswith(' '):
-            if unquote(key) == 'allow_implicit_invocation':
-                return False
-            continue
-        if unquote(key) == 'products':
-            continue
-        if unquote(key) != 'allow_implicit_invocation':
-            return False
-        flags.append(policy_boolean(value))
-    return flags == ['false' if explicit else 'true'] or (not flags and not explicit)
+    key, _, value = children[0].partition(':')
+    expected = 'false' if explicit else 'true'
+    return unquote(key) == 'allow_implicit_invocation' and policy_boolean(value) == expected
 
 
 def sync_codex_policies(root: Path, skills: list[Path], check: bool) -> list[str]:

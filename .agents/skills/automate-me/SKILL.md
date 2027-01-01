@@ -14,22 +14,22 @@ This skill orchestrates three others: an inline mining pass (see step 1), the **
 
 ### 0. Check for an existing skill
 
-Look recursively for `.agents/skills/**/*-mode/SKILL.md` and the current host’s personal skills (both `~/.agents/skills/` and `$CODEX_HOME/skills/`, defaulting to `~/.codex/skills/`, in Codex or `~/.claude/skills/` in Claude Code) matching the user's handle. Mode skills can live in a personal category directory (`.agents/skills/<handle>/`), not only at the top level. If one exists, confirm intent with `AskQuestion` (unless they already said "update my skill" or similar):
+Look recursively for `.agents/skills/**/*-mode/SKILL.md` and the current host’s personal skills (both `~/.agents/skills/` and `$CODEX_HOME/skills/`, defaulting to `~/.codex/skills/`, in Codex or `~/.claude/skills/` in Claude Code) matching the user's handle. Mode skills can live in a personal category directory (`.agents/skills/<handle>/`), not only at the top level. If one exists, confirm intent using the host’s question tool or chat (unless they already said "update my skill" or similar):
 
 - Update the existing skill (default for repeat runs)
 - Start fresh (rare, ask why before doing it)
 
 Update mode changes the rest of the flow:
 
-- Step 1 mines only history since the skill was last edited (`git log -1 --format=%cI <path>`).
+- Step 1 covers only history since the last edit. For a clean tracked file, run `git -C "<skill-directory>" log -1 --format=%cI -- SKILL.md`. For local edits, untracked files or unavailable Git history, use the modification time of the skill file.
 - Step 2 asks what's changed or missing, not what to capture from zero.
 - Step 4 edits the existing file in place. Preserve sections the user hasn't contradicted. Revise ones with new evidence. Add new sections only for genuinely new rules.
 
 ### 1. Mine their history
 
-Locate this workspace's transcripts before fanning out, using the folder `.agents/harness.md` names for the harness. Use only that path. Don't glob across other projects' folders. That crosses workspace boundaries and reads private chats from unrelated projects.
+Use the transcript source for this workspace in `.agents/harness.md`. In Codex, select only this project's chats or a user-provided export. Never search global chat storage. When history is unavailable, report the gap and go to step 2.
 
-Survey recent agent conversations within that scope for recurring patterns. Run multiple parallel subagents across slices of history (e.g. last 2-4 weeks, split into 3 slices so each has enough material). Pick each subagent's reasoning level for the job, per the Subagents section of the **deep-mode** skill. Each slice mining subagent reads transcripts from the workspace-scoped path the parent provides, looks for the signals below, and returns a short structured list of patterns it saw with evidence pointers. Default signals worth hunting:
+Survey recent agent conversations within that scope for recurring patterns. Run multiple parallel subagents across slices of history (e.g. last 2-4 weeks, split into 3 slices so each has enough material). Pick each subagent's reasoning level for the job, per the Subagents section of the **deep-mode** skill. Each subagent reads only the workspace records the parent assigns, looks for the signals below, and returns a short structured list of patterns it saw with evidence pointers. Default signals worth hunting:
 
 - Response preferences (length, tone, format, "dumb it down" corrections)
 - Delegation habits (subagents, models, specialized workflows, parallelism)
