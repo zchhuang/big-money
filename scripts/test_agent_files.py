@@ -332,6 +332,17 @@ class Sync(RepoCase):
         self.sync(harnesses=('codex',))
         self.assertFalse(policy.exists())
 
+    def test_codex_sync__unsupported_yaml_cannot_remove_a_generated_policy(self) -> None:
+        skill = self.root / '.agents/skills/ship-it'
+        policy = skill / 'agents/openai.yaml'
+        for field in ('  disable-model-invocation: true', r'"disable-model-\u0069nvocation": true', 'disable-model-invocation: false\u00a0# note',
+                      'disable-model-invocation: false\u00a0', '<<: {disable-model-invocation: true}'):
+            with self.subTest(field=field):
+                write(policy, agent_files.CODEX_EXPLICIT)
+                write(skill / 'SKILL.md', SKILL.replace('\n---', f'\n{field}\n---', 1))
+                self.assertTrue(any(agent_files.CONFLICT in change for change in self.sync(harnesses=('codex',))))
+                self.assertEqual(policy.read_text(), agent_files.CODEX_EXPLICIT)
+
     def test_codex_sync__ignores_nested_flags_and_description_examples(self) -> None:
         skill = self.root / '.agents/skills/ship-it'
         for field in ('metadata:', 'description: |-\n  Use when shipping.'):
@@ -400,7 +411,7 @@ class Sync(RepoCase):
         skill = self.root / '.agents/skills/ship-it'
         policy = skill / 'agents/openai.yaml'
         write(skill / 'SKILL.md', SKILL.replace('name:', 'disable-model-invocation: true\nname:'))
-        for value in ('false', ' fAlSe', ' "false"', ' false\n    (manual only)',
+        for value in ('false', ' fAlSe', ' "false"', ' false\u00a0# manual', ' false\n    (manual only)',
                       ' false\n    products: [codex]', ' false\n  products: codex'):
             with self.subTest(value=value):
                 custom = f'policy:\n  allow_implicit_invocation:{value}\n'

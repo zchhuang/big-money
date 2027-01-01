@@ -62,3 +62,8 @@
   The patch guard requires a separate patch for operations after removing a
   symlink. Confirmed the file outcome with the installed patch tool and
   reran the policy and hook suites with regression cases.
+- At `e94d4ea4b` both reviews found ambiguous key spellings or whitespace
+  that could hide the source flag. The standard-library checker now accepts
+  simple root keys and YAML whitespace, distinguishes blocks from misplaced
+  indentation and preserves policies on unsupported input. Checked the
+  failing fixtures and all current repository skills.

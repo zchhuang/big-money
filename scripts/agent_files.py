@@ -398,52 +398,66 @@ CODEX_EXPLICIT = (
 )
 
 
+def policy_lines(text: str) -> list[str]:
+    """Only ASCII space and tab separate a YAML value from a comment."""
+    return [re.split(r'[ \t]+#', line, maxsplit=1)[0].rstrip(' \t') for line in text.split('\n')
+            if line.strip(' \t') and not line.lstrip(' \t').startswith('#')]
+
+
 def policy_boolean(value: str) -> str | None:
     """A YAML mapping needs whitespace between the colon and the boolean."""
-    match = re.fullmatch(r'[ \t]+(true|True|TRUE|false|False|FALSE)', value.rstrip())
+    match = re.fullmatch(r'[ \t]+(true|True|TRUE|false|False|FALSE)', value)
     return match[1].lower() if match else None
 
 
+def policy_key(key: str) -> str | None:
+    match = re.fullmatch(r"""(["']?)([A-Za-z_][A-Za-z0-9_-]*)\1""", key.strip(' '))
+    return match[2] if match else None
+
+
 def explicit_invocation(text: str) -> bool | None:
-    """Read the frontmatter flag conservatively before changing a generated policy."""
-    meta, _ = parse_frontmatter(text)
-    if not meta:
+    """Accept only simple root keys. Unknown syntax must never retire a policy."""
+    if not text.startswith('---\n'):
         return None
-    block = text.split('\n---', 1)[0]
-    values = []
-    lines = [line for line in block.splitlines() if line.strip() and not line.lstrip().startswith('#')]
-    for index, line in enumerate(lines):
-        if line.startswith((' ', '\t')) or 'disable-model-invocation' not in line:
+    end = re.search(r'^---[ \t]*$', text[4:], re.MULTILINE)
+    if not end:
+        return None
+    lines = policy_lines(text[4:4 + end.start()])
+    if not lines:
+        return None
+    explicit = None
+    allows_children = False
+    for line in lines:
+        if line.startswith(' '):
+            if not allows_children:
+                return None
             continue
-        key, _, value = line.partition(':')
-        if unquote(key) != 'disable-model-invocation':
-            if key.strip() in meta:
-                continue
+        key, colon, value = line.partition(':')
+        name = policy_key(key)
+        if not colon or not name:
             return None
-        if index + 1 < len(lines) and lines[index + 1].startswith((' ', '\t')):
+        allows_children = value.strip(' \t') in ('', '|', '>', '|-', '>-', '|+', '>+')
+        if name != 'disable-model-invocation':
+            continue
+        if explicit is not None:
             return None
-        flag = policy_boolean(re.split(r'\s+#', value, maxsplit=1)[0])
+        flag = policy_boolean(value)
         if flag is None:
             return None
-        values.append(flag)
-    if not values:
-        return False
-    if len(values) != 1:
-        return None
-    return values[0] == 'true'
+        explicit = flag == 'true'
+    return bool(explicit)
 
 
 def custom_policy_matches(text: str, explicit: bool) -> bool:
     """Recognize direct boolean settings in block YAML. Leave unfamiliar forms for manual review."""
-    lines = [re.split(r'\s+#', line, maxsplit=1)[0].rstrip() for line in text.splitlines()
-             if line.strip() and not line.lstrip().startswith('#')]
+    lines = policy_lines(text)
     if lines and lines[0] == '---':
         lines = lines[1:]
     if lines and lines[-1] == '...':
         lines = lines[:-1]
-    lines = dedent('\n'.join(lines)).splitlines()
+    lines = dedent('\n'.join(lines)).split('\n')
     top = [line for line in lines if not line.startswith(' ')]
-    if any(not re.fullmatch(r'[a-zA-Z_][\w-]*:(?:\s+.*)?', line) for line in top):
+    if any(not re.fullmatch(r'[a-zA-Z_][\w-]*:(?:[ \t]+.*)?', line) for line in top):
         return False
     roots = [line for line in top if line.startswith('policy:')]
     if not roots:
@@ -461,7 +475,7 @@ def custom_policy_matches(text: str, explicit: bool) -> bool:
         return False
     key, _, value = children[0].partition(':')
     expected = 'false' if explicit else 'true'
-    return unquote(key) == 'allow_implicit_invocation' and policy_boolean(value) == expected
+    return policy_key(key) == 'allow_implicit_invocation' and policy_boolean(value) == expected
 
 
 def sync_codex_policies(root: Path, skills: list[Path], check: bool) -> list[str]:
