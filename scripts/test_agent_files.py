@@ -165,6 +165,10 @@ class Check(RepoCase):
         (self.root / '.agents/skills/ship-it/SKILL.md').unlink()
         self.assert_one_error('no SKILL.md')
 
+    def test_check__ignores_other_claude_checkouts(self) -> None:
+        write(self.root / '.claude/worktrees/another-task/AGENTS.md', 'See `src/removed.py`')
+        self.assertEqual(self.errors(), [])
+
     def test_check_sizes__context_files_are_limited(self) -> None:
         write(self.root / 'src/CONTEXT.md', '# Module\n' + 'line\n' * agent_files.CONTEXT_LINES)
         self.assert_one_error('src/CONTEXT.md')
@@ -287,10 +291,195 @@ class Sync(RepoCase):
 
     def test_run_sync__cursor_and_codex_outputs(self) -> None:
         self.sync(harnesses=('codex', 'cursor'))
-        self.assertTrue((self.root / '.codex/skills/ship-it').is_symlink())
+        self.assertFalse((self.root / '.codex/skills').exists())
         self.assertFalse((self.root / '.codex/rules').exists())
         rule = (self.root / '.cursor/rules/testing.mdc').read_text()
         self.assertTrue(rule.startswith('---\ndescription: Test rules.\nglobs:\n  - tests/**\n  - src/**/*.py\nalwaysApply: false\n---\n'))
+
+    def test_codex_sync__mirrors_explicit_invocation_without_copying_skills(self) -> None:
+        skill = self.root / '.agents/skills/ship-it'
+        policy = skill / 'agents/openai.yaml'
+        self.assertEqual(self.sync(harnesses=('codex',)), [])
+        write(skill / 'SKILL.md', SKILL.replace('name:', 'disable-model-invocation: true\nname:'))
+        self.assertEqual(len(self.sync(check=True, harnesses=('codex',))), 1)
+        self.assertFalse(policy.exists())
+        self.sync(harnesses=('codex',))
+        self.assertIn('policy:\n  allow_implicit_invocation: false', policy.read_text())
+        self.assertEqual(self.sync(check=True, harnesses=('codex',)), [])
+        write(skill / 'SKILL.md', SKILL)
+        self.sync(harnesses=('codex',))
+        self.assertFalse(policy.exists())
+
+    def test_codex_sync__commented_and_invalid_flags_preserve_explicit_policy(self) -> None:
+        skill = self.root / '.agents/skills/ship-it'
+        policy = skill / 'agents/openai.yaml'
+        def set_flag(value: str) -> None:
+            write(skill / 'SKILL.md', SKILL.replace('name:', f'disable-model-invocation: {value}\nname:'))
+
+        set_flag('true')
+        self.sync(harnesses=('codex',))
+        before = policy.read_text()
+        set_flag('true # user initiated only')
+        self.assertEqual(self.sync(harnesses=('codex',)), [])
+        set_flag('true\n  # still explicit')
+        self.assertEqual(self.sync(harnesses=('codex',)), [])
+        for value in ('maybe', '', 'true#typo', 'false\n  (automatic)', 'true\n\n  # detail\n  continuation'):
+            with self.subTest(value=value):
+                set_flag(value)
+                self.assertIn(agent_files.CONFLICT, self.sync(harnesses=('codex',))[0])
+                self.assertEqual(policy.read_text(), before)
+        set_flag('false # automatic')
+        self.sync(harnesses=('codex',))
+        self.assertFalse(policy.exists())
+
+    def test_codex_sync__unsupported_yaml_cannot_remove_a_generated_policy(self) -> None:
+        skill = self.root / '.agents/skills/ship-it'
+        policy = skill / 'agents/openai.yaml'
+        for field in ('summary: >-\n      \n  text\n  disable-model-invocation: true',
+                      'summary: review disable-model-invocation: true',
+                      'summary: [unfinished', 'summary: {invalid', 'summary: *absent',
+                      'metadata:\n  category: operations disable-model-invocation: true',
+                      'metadata:\n  - category: maintenance\n  disable-model-invocation: true',
+                      'metadata:\n  disable-model-invocation: true\n  - category: maintenance',
+                      'summary: >-\n    text\n  # end\n    disable-model-invocation: true',
+                      'summary: >-\n    text\n# end\n    disable-model-invocation: true',
+                      'metadata:\n  category: operations\n disable-model-invocation: true',
+                      'metadata:\n  category: operations\n    disable-model-invocation: true',
+                      'summary: >-\n    text\n  disable-model-invocation: true',
+                      'summary: test # note\u0085disable-model-invocation: true',
+                      'summary: test # note\u2028disable-model-invocation: true',
+                      '  disable-model-invocation: true', r'"disable-model-\u0069nvocation": true', 'disable-model-invocation: false\u00a0# note',
+                      'disable-model-invocation: false\u00a0', '<<: {disable-model-invocation: true}'):
+            with self.subTest(field=field):
+                write(policy, agent_files.CODEX_EXPLICIT)
+                write(skill / 'SKILL.md', SKILL.replace('\n---', f'\n{field}\n---', 1))
+                self.assertTrue(any(agent_files.CONFLICT in change for change in self.sync(harnesses=('codex',))))
+                self.assertEqual(policy.read_text(), agent_files.CODEX_EXPLICIT)
+
+    def test_codex_sync__leaves_folded_description_prose_alone(self) -> None:
+        skill = self.root / '.agents/skills/ship-it'
+        write(skill / 'SKILL.md', SKILL.replace('description: Ships the thing. Use when asked to ship.',
+            'description: >-\n  Use for requests like: "ship this" or "open a PR".\ndisable-model-invocation: true'))
+        self.sync(harnesses=('codex',))
+        self.assertTrue((skill / 'agents/openai.yaml').is_file())
+
+    def test_codex_sync__ignores_nested_flags_and_description_examples(self) -> None:
+        skill = self.root / '.agents/skills/ship-it'
+        for field in ('metadata:', 'description: |-\n  Use when shipping.'):
+            with self.subTest(field=field):
+                text = SKILL if field == 'metadata:' else SKILL.replace('description: Ships the thing. Use when asked to ship.\n', '')
+                write(skill / 'SKILL.md', text.replace('name:', f'{field}\n  disable-model-invocation: true\nname:'))
+                self.assertEqual(self.sync(harnesses=('codex',), check=True), [])
+
+    def test_codex_sync__protects_policy_with_quoted_spaced_or_duplicate_keys(self) -> None:
+        skill = self.root / '.agents/skills/ship-it'
+        policy = skill / 'agents/openai.yaml'
+        for key in ('"disable-model-invocation"', 'disable-model-invocation ', "'disable-model-invocation'"):
+            with self.subTest(key=key):
+                write(skill / 'SKILL.md', SKILL.replace('name:', f'{key}: true\nname:'))
+                self.sync(harnesses=('codex',))
+                self.assertTrue(policy.is_file())
+        write(skill / 'SKILL.md', SKILL.replace('name:', 'disable-model-invocation: true\ndisable-model-invocation: false\nname:'))
+        self.assertIn(agent_files.CONFLICT, self.sync(harnesses=('codex',))[0])
+        self.assertTrue(policy.is_file())
+
+    def test_codex_sync__retires_only_the_old_generated_skill_links(self) -> None:
+        links = self.root / '.codex/skills'
+        links.mkdir(parents=True)
+        for name in ('ship-it', 'gone'):
+            (links / name).symlink_to(f'../../.agents/skills/{name}')
+        (links / 'personal').symlink_to('../../.agents/skills/ship-it')
+        write(links / 'local/SKILL.md', SKILL)
+        self.assertEqual(len(self.sync(check=True, harnesses=('codex',))), 2)
+        self.assertTrue((links / 'gone').is_symlink())
+        self.sync(harnesses=('codex',))
+        self.assertEqual(sorted(p.name for p in links.iterdir()), ['local', 'personal'])
+        self.assertEqual(self.sync(check=True, harnesses=('codex',)), [])
+
+    def test_codex_sync__rejects_symlinks_above_the_skill(self) -> None:
+        with tempfile.TemporaryDirectory() as other:
+            base = self.root / '.agents/skills'
+            outside = Path(other) / 'skills'
+            base.rename(outside)
+            base.symlink_to(outside)
+            skill = outside / 'ship-it'
+            write(skill / 'SKILL.md', SKILL.replace('name:', 'disable-model-invocation: true\nname:'))
+            self.assertIn(agent_files.CONFLICT, self.sync(harnesses=('codex',))[0])
+            self.assertFalse((skill / 'agents/openai.yaml').exists())
+
+    def test_codex_sync__checks_only_direct_policy_fields(self) -> None:
+        skill = self.root / '.agents/skills/ship-it'
+        policy = skill / 'agents/openai.yaml'
+        write(skill / 'SKILL.md', SKILL.replace('name:', 'disable-model-invocation: true\nname:'))
+        write(policy, 'policy:\n  allow_implicit_invocation: false # manual\n')
+        self.assertEqual(self.sync(harnesses=('codex',)), [])
+        write(policy, 'policy:\n  other:\n    allow_implicit_invocation: false\n')
+        self.assertIn(agent_files.CONFLICT, self.sync(harnesses=('codex',))[0])
+
+    def test_codex_sync__refuses_ambiguous_custom_policy(self) -> None:
+        skill = self.root / '.agents/skills/ship-it'
+        policy = skill / 'agents/openai.yaml'
+        write(skill / 'SKILL.md', SKILL.replace('name:', 'disable-model-invocation: true\nname:'))
+        for duplicate in ('  allow_implicit_invocation : true', '  "allow_implicit_invocation": true', 'policy : {}'):
+            with self.subTest(duplicate=duplicate):
+                custom = f'policy:\n  allow_implicit_invocation: false\n{duplicate}\n'
+                write(policy, custom)
+                self.assertIn(agent_files.CONFLICT, self.sync(harnesses=('codex',))[0])
+                self.assertEqual(policy.read_text(), custom)
+
+    def test_codex_sync__rejects_scalar_instead_of_boolean_mapping(self) -> None:
+        skill = self.root / '.agents/skills/ship-it'
+        policy = skill / 'agents/openai.yaml'
+        write(skill / 'SKILL.md', SKILL.replace('name:', 'disable-model-invocation: true\nname:'))
+        for value in ('false', ' fAlSe', ' "false"', ' false\u00a0# manual', ' false\n    (manual only)',
+                      ' false\n    products: [codex]', ' false\n  products: codex'):
+            with self.subTest(value=value):
+                custom = f'policy:\n  allow_implicit_invocation:{value}\n'
+                write(policy, custom)
+                self.assertIn(agent_files.CONFLICT, self.sync(harnesses=('codex',))[0])
+                self.assertEqual(policy.read_text(), custom)
+
+    def test_codex_sync__detects_unexpected_disabled_custom_policies(self) -> None:
+        policy = self.root / '.agents/skills/ship-it/agents/openai.yaml'
+        for custom in ('---\n  policy:\n    allow_implicit_invocation: false\n...\n',
+                       '  policy:\n    allow_implicit_invocation: false\n',
+                       '{"policy": {"allow_implicit_invocation": false}}',
+                       'policy:\n  {allow_implicit_invocation: false}\n'):
+            with self.subTest(custom=custom):
+                write(policy, custom)
+                self.assertTrue(any(agent_files.CONFLICT in change for change in self.sync(harnesses=('codex',))))
+                self.assertEqual(policy.read_text(), custom)
+
+    def test_codex_sync__invalid_metadata_cannot_hide_a_broken_policy(self) -> None:
+        skill = self.root / '.agents/skills/ship-it'
+        policy = skill / 'agents/openai.yaml'
+        write(skill / 'SKILL.md', SKILL.replace('name:', 'disable-model-invocation: true\nname:'))
+        for prefix in ('\t# note\n', '\t\n', 'interface:\n  display_name: "C:\\windows"\n',
+                       'interface:\n  display_name: "Test \\u000z"\n', 'interface:\n  display_name: "bad\x00name"\n'):
+            with self.subTest(prefix=prefix):
+                custom = prefix + 'policy:\n  allow_implicit_invocation: false\n'
+                write(policy, custom)
+                self.assertTrue(any(agent_files.CONFLICT in change for change in self.sync(harnesses=('codex',))))
+                self.assertEqual(policy.read_text(), custom)
+
+    def test_codex_sync__leaves_custom_metadata_intact(self) -> None:
+        skill = self.root / '.agents/skills/ship-it'
+        policy = skill / 'agents/openai.yaml'
+        write(skill / 'SKILL.md', SKILL.replace('name:', 'disable-model-invocation: true\nname:'))
+        custom = 'interface:\n  display_name: "Ship"\n  short_description: "Help with allow_implicit_invocation"\n'
+        write(policy, custom)
+        self.assertIn(agent_files.CONFLICT, self.sync(harnesses=('codex',))[0])
+        self.assertEqual(policy.read_text(), custom)
+        example = 'interface:\n  short_description: "Example\npolicy:\n  allow_implicit_invocation: false # end"\n'
+        for value in (example, example.replace(': "Example', ':\n    "Example'),
+                      example.replace(': "Example', ': &value "Example'),
+                      example.replace('interface:\n  ', 'interface: {').rstrip() + '}'):
+            with self.subTest(value=value):
+                write(policy, value)
+                self.assertTrue(any(agent_files.CONFLICT in change for change in self.sync(harnesses=('codex',))))
+                self.assertEqual(policy.read_text(), value)
+        write(policy, custom + 'policy:\n  allow_implicit_invocation: false\n')
+        self.assertEqual(self.sync(harnesses=('codex',)), [])
 
     def test_default_harnesses__adds_those_already_present(self) -> None:
         self.assertEqual(agent_files.default_harnesses(root=self.root), ['claude'])

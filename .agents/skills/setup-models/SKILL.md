@@ -8,6 +8,11 @@ disable-model-invocation: true
 
 **Write a personal rule, never a repo file.** Model choices are per person and per machine; `.agents/harness.md` holds the defaults every skill falls back to. Adapted from pstack's `setup-pstack` (MIT).
 
+In Codex, use the models and effort choices exposed by the current client.
+Map the roles below to those choices, flag any missing vendor and return a
+session recommendation after step 3. Skip Claude and Cursor settings writes
+and the persistent configuration test.
+
 ## 1. Detect
 
 List the models this session can actually pass to a subagent: in Claude Code, the `model` values the `Agent` tool accepts, each with its `effort` values; in Cursor, the slugs the `Task` tool accepts. That list is the dependable source. Note any non-Anthropic model the harness offers, for the panel seat.

@@ -14,7 +14,7 @@ input=$(cat)
 file=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty')
 [ -n "$file" ] || exit 0
 case "$file" in
-  *.ts | *.tsx) ;;
+  *.[tT][sS] | *.[tT][sS][xX] | *.[mcMC][tT][sS]) ;;
   *) exit 0 ;;
 esac
 

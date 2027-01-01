@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 **If you want to go fast, go deep first.** Rigor in each agent is what makes running many agents safe.
 
-Typing `/deep-mode` authorizes this chat to run the typed-only skills its steps name. Playbooks live in `playbooks/`, delegates read `worker.md`, and harness-specific names (subagent tools, model roles, transcripts) are mapped in `.agents/harness.md`.
+Typing `/deep-mode` (`$deep-mode` in Codex) authorizes this chat to run the typed-only skills its steps name. Playbooks live in `playbooks/`, delegates read `worker.md`, and harness-specific names (subagent tools, model roles, transcripts) are mapped in `.agents/harness.md`.
 
 ## Non-negotiables
 
@@ -41,7 +41,9 @@ Read the note in full for any principle you apply: `brain/principles/<name>.md`,
 
 **Just do it.** Reversible work proceeds without asking: code, branches, PRs opened ready, brain notes, local runs.
 
-**Always pause** for: force-push to a shared branch, merging, deploys or anything touching the owner's real server on port 5006, deleting data, filing a GitHub issue, messages to anyone outside the run, and anything `DESIGN.md` lists as undecided.
+**Always pause** for: force-push to a shared branch, merging without user authorization, deploys or anything touching the owner's real server on port 5006, deleting data, filing a GitHub issue, messages to anyone outside the run, and anything `DESIGN.md` lists as undecided.
+
+For a single task PR, standing authorization for a reviewed merge follows the Reviewed merge procedure in `.github/agents/pr-and-commit-rules.md`. Stack and supervised workflows keep their own gates.
 
 **Session overrides:** "don't stop", "going to bed", "run until done", "land it" keep you going, and a merge instruction covers the PRs it names.
 
@@ -49,9 +51,9 @@ Read the note in full for any principle you apply: `brain/principles/<name>.md`,
 
 ## Subagents
 
-Spawn delegates as `deep-agent` in Claude Code, or as a general agent whose kickoff starts with the `worker.md` line elsewhere. Routed skills (`interrogate`, `swarm`, `arena`) set their own agents; respect them.
+Use `deep-agent` where available. Read `.agents/harness.md` for Codex role briefs, model choices and fallbacks. Routed skills (`interrogate`, `swarm`, `arena`) set their own agents; respect them.
 
-- Give each delegate file paths, not pasted context, and an explicit model per role from `.agents/harness.md`.
+- Give each delegate file paths, not pasted context, and follow the model guidance in `.agents/harness.md`.
 - Run delegates in the background where the harness allows, and in their own worktree when they write.
 - You own every subagent's work. Review the diff and write your own summary. A second opinion is the same prompt on another vendor's model.
 - **Fresh subagents by default.** A fix round, a retry or the next item goes to a fresh agent with the original brief, every later directive, and the prior report and branch. Resume one only when its checkout, uncommitted changes or running process would be costly to move.

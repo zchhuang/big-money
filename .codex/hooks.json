@@ -1,6 +1,77 @@
 {
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "unset CLAUDE_PROJECT_DIR && \"$(git rev-parse --show-toplevel)/scripts/agent-hooks/inject-brain.sh\""
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$(git rev-parse --show-toplevel)/scripts/agent-hooks/git-guard.sh\"",
+            "statusMessage": "Checking shell command against repo policy"
+          }
+        ]
+      },
+      {
+        "matcher": "^(apply_patch|Write|Edit)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$(git rev-parse --show-toplevel)/scripts/agent-hooks/codex-patch.py\"",
+            "statusMessage": "Checking new file is type-strict"
+          }
+        ]
+      },
+      {
+        "matcher": "^mcp__(github__issue_write|codex_apps__github_create_issue)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$(git rev-parse --show-toplevel)/scripts/agent-hooks/no-issue-create.sh\"",
+            "statusMessage": "Checking GitHub issue call is not a create"
+          }
+        ]
+      },
+      {
+        "matcher": "^mcp__(github__(add_issue_comment|add_comment_to_pending_review|add_reply_to_pull_request_comment|pull_request_review_write|issue_write|sub_issue_write)|codex_apps__github_(add_comment_to_issue|add_review_to_pr|dismiss_pull_request_review|reply_to_review_comment|update_issue|update_issue_comment|update_review_comment))$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$(git rev-parse --show-toplevel)/scripts/agent-hooks/github-comment-style.sh\"",
+            "statusMessage": "Checking GitHub comment/issue is 🤖-prefixed"
+          }
+        ]
+      },
+      {
+        "matcher": "^mcp__(github__|codex_apps__github_)(create|update)_pull_request$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$(git rev-parse --show-toplevel)/scripts/agent-hooks/pr-description-required.sh\"",
+            "statusMessage": "Checking the PR body describes the change"
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
+      {
+        "matcher": "^(apply_patch|Write|Edit)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$(git rev-parse --show-toplevel)/scripts/agent-hooks/codex-patch.py\""
+          }
+        ]
+      },
       {
         "matcher": "Edit|Write|apply_patch",
         "hooks": [

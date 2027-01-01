@@ -25,7 +25,7 @@ jobs:
       - name: Validate instruction files
         run: python3 scripts/agent_files.py check
       - name: Generated copies are in sync
-        run: python3 scripts/agent_files.py sync --check --harness claude
+        run: python3 scripts/agent_files.py sync --check --harness claude --harness codex
       - name: Tests for the checker
         run: python3 scripts/test_agent_files.py
       # ubuntu-latest's awk is mawk; macOS runs the BSD awk locally.
@@ -33,3 +33,5 @@ jobs:
         run: sh scripts/agent-hooks/tests/pr-description.test.sh
       - name: Tests for the brain hooks
         run: sh scripts/agent-hooks/tests/brain-index.test.sh
+      - name: Tests for Codex hook payloads
+        run: python3 scripts/agent-hooks/tests/test_codex.py

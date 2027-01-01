@@ -2,6 +2,35 @@
 
 This file lists the PR and commit rules you have to apply yourself.
 
+## Reviewed merge
+
+Use this procedure when the user authorizes merging the current task into
+`main`, including by standing instruction. A narrower request takes priority.
+Only the lead agent publishes. Reviewers and workers report back to the lead.
+
+1. Fetch `origin`, check the entire branch diff against `origin/main` for unrelated
+   commits and follow the Definition of Done. Push the task branch. Open a ready
+   PR using the rules below or update the existing PR for that head and base.
+2. Record the remote PR head SHA and merge base. In a clean checkout of that
+   head, spawn a fresh read-only subagent without the author's chat. Give it
+   the base, head, PR and the
+   [canonical review prompt](../../.agents/skills/review-diff/references/review-prompt.md).
+   Ask it to challenge the PR's claims, exercise failure paths with disposable
+   fixtures and report concrete defects with evidence. No edits or posts.
+3. Check the findings and GitHub feedback using `receive-review`. Fix confirmed
+   defects and relevant CI failures, add regression tests and push new commits.
+   Explain declined findings with evidence. Repeat checks and independent
+   review on every changed head. If the base advances, reassess interactions
+   and integrate relevant changes without rewriting history.
+4. Confirm the PR still targets `main`, the head matches the reviewed SHA,
+   relevant checks passed, and no blocking review or required approval remains.
+   A missing review or pending check cannot count as a pass. Use GitHub's
+   normal merge with the expected head SHA. Never bypass protections or
+   force-push. Leave the PR open if blocked and explain why.
+5. Fetch again and verify the merged PR's resulting commit is in `origin/main`.
+   Report the PR link, branch, reviewed head, merge commit and check results.
+   Preserve other worktrees and branches.
+
 ## Pull Request Rules
 
 ### `[AI]` prefix on PR titles

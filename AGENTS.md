@@ -7,8 +7,8 @@ financial data model, categorization review, recurring-activity discovery, and
 its own visual identity and version line, from 1.10.0. A Yarn 4 monorepo.
 
 This file holds only what applies everywhere; keep it under 200 lines. Package
-rules go in that package's own `AGENTS.md`, which loads when you work there, new
-procedures in a skill, and product or architecture detail in `docs/big-money/`.
+rules live in each package's `AGENTS.md`. Read it before editing that package,
+even from the root. Put procedures in skills and architecture in `docs/big-money/`.
 
 ## Where to Look
 
@@ -33,8 +33,8 @@ procedures in a skill, and product or architecture detail in `docs/big-money/`.
 | Writing or changing tests                            | [.agents/guidelines/testing.md](.agents/guidelines/testing.md)                 |
 | Rules a reviewer enforces, and noise to drop         | [.agents/review/](.agents/review/rules.md)                                     |
 | Plans, delegation briefs, scheduled routines         | [.agents/templates/](.agents/templates/plan.md)                                |
-| Principles, durable lessons, gotchas                 | [brain/principles.md](brain/principles.md), `brain` skill                      |
-| Rigorous or unattended work; subagents and models    | `/deep-mode` skill, [.agents/harness.md](.agents/harness.md)                   |
+| Principles, durable lessons, gotchas                 | [brain/index.md](brain/index.md), `brain` skill                                |
+| Unattended work, Codex setup, subagents and models   | `/deep-mode` skill, [.agents/harness.md](.agents/harness.md)                   |
 | Build, test, lint, or import failures; test commands | `troubleshooting-actual-dev` skill                                             |
 
 ## Big Money Fork Workstreams
@@ -180,20 +180,20 @@ useful. Review changes against these responsibilities before publishing; see
 ## Commits and Pull Requests
 
 `[AI]` on commits and PR titles; the PR description is the audit log; no GitHub
-issues; 🤖 on GitHub posts. See the PR and commit rules and that skill.
+issues; 🤖 on GitHub posts. When the user authorizes a reviewed merge, including
+by standing instruction, follow “Reviewed merge” in the PR and commit rules.
 
 ## Agent Hooks and Skills
 
-- Hooks: wired in `.claude/settings.json`, `.codex/config.toml`,
-  `.cursor/hooks.json`; scripts in `scripts/agent-hooks/` need `jq`. They format
-  edits and block the violations above; on a failed format, run `yarn lint:fix`.
-- Skills live in `.agents/skills/`; `.claude/skills/` holds generated symlinks.
-  After adding one, run `python3 scripts/agent_files.py sync --harness claude`.
-  `python3 scripts/agent_files.py check` validates these files; CI runs both.
+- See [.agents/harness.md](.agents/harness.md) for hooks, trust and fallbacks.
+  In Codex use `$name` for `/name`. Use `$port-claude-to-codex` to audit or port changes.
+- Codex reads `.agents/skills/` directly. Sync Claude links and Codex policies with
+  `python3 scripts/agent_files.py sync --harness claude --harness codex`.
+  Run `python3 scripts/agent_files.py check`. CI checks both.
 - Typed-only skills (`/review-diff`, `/tidy-diff`, `/teach-rule`, …) are started
   by the user: name the one that fits instead of running it unasked, except that
   `/deep-mode` runs the ones its steps name. The writer of a change doesn't review it.
 - Path-scoped rules live in `.agents/guidelines/`; `sync` renders them into
-  `.claude/rules/`. Read every guideline whose `paths` match the files in play.
+  `.claude/rules/`. Read all `always` guidelines and those matching the paths in play.
 - Each package guide is an `AGENTS.md` with a one-line `CLAUDE.md` beside it
   that imports it (`@AGENTS.md`). Add both when a package needs its own guide.
