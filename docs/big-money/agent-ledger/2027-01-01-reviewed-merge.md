@@ -91,3 +91,8 @@
   now requires consistent indentation and collection type and respects a
   dedented comment ending a scalar. Confirmed the YAML failures with Ruby
   and verified policy preservation in four new cases.
+- At `0bff18a21` the subagent cleared the revision and the CLI review
+  identified a missing newline that joined a flag onto a plain description.
+  Reproduced with the review-diff skill in memory. The checker now tests
+  plain scalar syntax and flags unsupported collections before changing
+  metadata. Added regression cases for both root and nested fields.

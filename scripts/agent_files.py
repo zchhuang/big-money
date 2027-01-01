@@ -445,6 +445,16 @@ def policy_key(key: str) -> str | None:
     return match[2] if match else None
 
 
+def simple_value(raw: str) -> bool:
+    """Accept plain or quoted scalars and flat lists of quoted paths."""
+    value = raw.strip(' \t')
+    if re.fullmatch(QUOTED_SCALAR, value):
+        return True
+    if value.startswith('['):
+        return bool(re.fullmatch(rf'\[ *{QUOTED_SCALAR}(?: *, *{QUOTED_SCALAR})* *\]', value))
+    return bool(re.match(r'[\w./]', value)) and not re.search(r':(?:[ \t]|$)', value)
+
+
 def explicit_invocation(text: str) -> bool | None:
     """Accept only simple root keys. Unknown syntax must never retire a policy."""
     if not text.startswith('---\n'):
@@ -466,10 +476,13 @@ def explicit_invocation(text: str) -> bool | None:
             if child_shape is None or child_shape not in ((), (depth, is_list)):
                 return None
             child_shape = (depth, is_list)
-            if not is_list:
+            if is_list:
+                if not simple_value(line[depth + 2:]):
+                    return None
+            else:
                 key, colon, value = line.partition(':')
                 name = policy_key(key)
-                if not colon or not name or name in children or not value.startswith((' ', '\t')):
+                if not colon or not name or name in children or not value.startswith((' ', '\t')) or not simple_value(value):
                     return None
                 children.add(name)
             continue
@@ -481,6 +494,8 @@ def explicit_invocation(text: str) -> bool | None:
         child_shape = None if value else ()
         children = set()
         if name != 'disable-model-invocation':
+            if value.strip(' \t') not in ('', '|', '>', '|-', '>-', '|+', '>+') and not simple_value(value):
+                return None
             continue
         flag = policy_boolean(value)
         if flag is None:

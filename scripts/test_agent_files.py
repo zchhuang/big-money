@@ -335,7 +335,10 @@ class Sync(RepoCase):
     def test_codex_sync__unsupported_yaml_cannot_remove_a_generated_policy(self) -> None:
         skill = self.root / '.agents/skills/ship-it'
         policy = skill / 'agents/openai.yaml'
-        for field in ('metadata:\n  - category: maintenance\n  disable-model-invocation: true',
+        for field in ('summary: review disable-model-invocation: true',
+                      'summary: [unfinished', 'summary: {invalid', 'summary: *absent',
+                      'metadata:\n  category: operations disable-model-invocation: true',
+                      'metadata:\n  - category: maintenance\n  disable-model-invocation: true',
                       'metadata:\n  disable-model-invocation: true\n  - category: maintenance',
                       'summary: >-\n    text\n  # end\n    disable-model-invocation: true',
                       'summary: >-\n    text\n# end\n    disable-model-invocation: true',
