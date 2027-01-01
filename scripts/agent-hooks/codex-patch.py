@@ -1,4 +1,4 @@
-"""Translate Codex apply_patch headers to the shared single-file hook contract."""
+"""Route Codex patch and single-file events to the shared file hooks."""
 
 import json
 import os
@@ -22,8 +22,8 @@ def run_hook(script, path, content=''):
     return result.returncode
 
 
-def checkout_path(cwd, name):
-    path = (Path(cwd) / name).resolve()
+def checkout_path(name):
+    path = name.resolve()
     if not path.is_relative_to(ROOT):
         # A case-insensitive volume can resolve multiple spellings of the root.
         prefix = Path(*path.parts[:len(ROOT.parts)])
@@ -33,9 +33,16 @@ def checkout_path(cwd, name):
 
 
 def patch_files(payload):
+    args = payload['tool_input']
+    cwd = Path(payload['cwd'])
+    if payload.get('tool_name') in ('Write', 'Edit'):
+        target = cwd / args['file_path']
+        content = args.get('content', args.get('new_string', ''))
+        yield 'Add File', checkout_path(target), ['+' + content], target.is_symlink()
+        return
     action = None
     lines = []
-    for line in payload['tool_input']['command'].split('\n'):
+    for line in args['command'].split('\n'):
         # In an update hunk, leading spaces denote context, even for text
         # that looks like a patch header. Outer headers accept indentation.
         candidate = line.rstrip() if action in ('Update File', 'Move to') else line.strip()
@@ -46,8 +53,10 @@ def patch_files(payload):
         if action:
             yield action, path, lines, is_link
         action, name = match.groups()
-        is_link = (Path(payload['cwd']) / name).is_symlink()
-        path = checkout_path(payload['cwd'], name)
+        # apply_patch strips tabs and CR and collapses ".." before following links.
+        target = Path(os.path.normpath(cwd / name.replace('\t', '').replace('\r', '')))
+        is_link = target.is_symlink()
+        path = checkout_path(target)
         lines = []
     if action:
         yield action, path, lines, is_link

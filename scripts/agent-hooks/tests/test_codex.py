@@ -199,6 +199,33 @@ class CodexHooks(unittest.TestCase):
             self.assertEqual(foreign.read_text(), 'Other project')
             self.assertIn('[[new]]', self.invoke('SessionStart').stdout)
 
+    def test_normalized_patch_paths_match_the_file_that_is_actually_written(self):
+        (self.root / 'other/target').mkdir(parents=True)
+        (self.root / 'link').symlink_to('other/target')
+        (self.root / 'other/new.ts').touch()
+        binary = self.root / 'node_modules/.bin/oxfmt'
+        binary.parent.mkdir(parents=True)
+        binary.write_text('#!/bin/sh\nprintf "%s" "$2" > formatted\n')
+        binary.chmod(0o755)
+        for name in ('link/../new.ts', 'new.t\ts', 'new.t\rs'):
+            with self.subTest(name=name):
+                patch = f'*** Begin Patch\n*** Add File: {name}\n+// @ts-strict-ignore\n*** End Patch'
+                self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
+                actual = self.root / 'new.ts'
+                actual.touch()
+                self.invoke('PostToolUse', 'apply_patch', command=patch)
+                self.assertEqual((self.root / 'formatted').read_text(), str(actual))
+                actual.unlink()
+                (self.root / 'formatted').unlink()
+
+    def test_single_file_writes_and_edits_use_shared_guards(self):
+        target = self.root / 'new.ts'
+        self.assertEqual(self.invoke('PreToolUse', 'Write', file_path=str(target), content='// @ts-strict-ignore').returncode, 2)
+        target = self.root / 'brain/new.md'
+        target.touch()
+        self.invoke('PostToolUse', 'Edit', file_path=str(target))
+        self.assertIn('[[new]]', self.invoke('SessionStart').stdout)
+
     def test_formatter_sees_only_changed_files_inside_checkout(self):
         binary = self.root / 'node_modules/.bin/oxfmt'
         binary.parent.mkdir(parents=True)

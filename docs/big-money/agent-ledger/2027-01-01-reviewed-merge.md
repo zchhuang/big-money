@@ -96,3 +96,10 @@
   Reproduced with the review-diff skill in memory. The checker now tests
   plain scalar syntax and flags unsupported collections before changing
   metadata. Added regression cases for both root and nested fields.
+- At `c9f702793` confirmed the installed patch tool normalizes parent
+  segments and strips embedded CR and tab from names. The guard and
+  formatter now follow that behavior. Restored single-file Write and Edit
+  checks and added a malformed leading blank line test for folded YAML.
+  Left the upstream Impeccable launcher alone. Both relative paths were
+  identical in the base, so start Codex at the repository root for those
+  checks. Verified the fixes with disposable checkout tests.

@@ -407,11 +407,16 @@ def policy_lines(text: str) -> list[str] | None:
         return None
     lines = []
     block_indent = None
+    leading_spaces = 0
     for line in text.split('\n'):
         if not line.strip(' \t'):
+            if block_indent == 0:
+                leading_spaces = max(leading_spaces, len(line))
             continue
         if block_indent is not None:
             depth = len(line) - len(line.lstrip(' '))
+            if block_indent == 0 and depth and depth < leading_spaces:
+                return None
             if depth and depth >= block_indent:
                 block_indent = block_indent or depth
                 continue
@@ -429,6 +434,7 @@ def policy_lines(text: str) -> list[str] | None:
         else:
             line = re.split(r'[ \t]+#', line, maxsplit=1)[0].rstrip(' \t')
         block = line.partition(':')[2].strip(' \t') in ('|', '>', '|-', '>-', '|+', '>+')
+        leading_spaces = 0
         block_indent = 0 if block and not line.startswith(' ') else None
         lines.append(line)
     return lines

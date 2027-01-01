@@ -22,7 +22,7 @@
         ]
       },
       {
-        "matcher": "^apply_patch$",
+        "matcher": "^(apply_patch|Write|Edit)$",
         "hooks": [
           {
             "type": "command",
@@ -64,7 +64,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "^apply_patch$",
+        "matcher": "^(apply_patch|Write|Edit)$",
         "hooks": [
           {
             "type": "command",
