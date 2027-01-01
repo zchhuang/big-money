@@ -180,7 +180,8 @@ useful. Review changes against these responsibilities before publishing; see
 ## Commits and Pull Requests
 
 `[AI]` on commits and PR titles; the PR description is the audit log; no GitHub
-issues; 🤖 on GitHub posts. See the PR and commit rules and that skill.
+issues; 🤖 on GitHub posts. When the user authorizes a reviewed merge, including
+by standing instruction, follow “Reviewed merge” in the PR and commit rules.
 
 ## Agent Hooks and Skills
 

@@ -41,7 +41,9 @@ Read the note in full for any principle you apply: `brain/principles/<name>.md`,
 
 **Just do it.** Reversible work proceeds without asking: code, branches, PRs opened ready, brain notes, local runs.
 
-**Always pause** for: force-push to a shared branch, merging, deploys or anything touching the owner's real server on port 5006, deleting data, filing a GitHub issue, messages to anyone outside the run, and anything `DESIGN.md` lists as undecided.
+**Always pause** for: force-push to a shared branch, merging without user authorization, deploys or anything touching the owner's real server on port 5006, deleting data, filing a GitHub issue, messages to anyone outside the run, and anything `DESIGN.md` lists as undecided.
+
+For a single task PR, standing authorization for a reviewed merge follows the Reviewed merge procedure in `.github/agents/pr-and-commit-rules.md`. Stack and supervised workflows keep their own gates.
 
 **Session overrides:** "don't stop", "going to bed", "run until done", "land it" keep you going, and a merge instruction covers the PRs it names.
 
