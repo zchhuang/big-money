@@ -67,3 +67,8 @@
   simple root keys and YAML whitespace, distinguishes blocks from misplaced
   indentation and preserves policies on unsupported input. Checked the
   failing fixtures and all current repository skills.
+- At `5ad492147` accepted the TypeScript dotfile, multiline quoted example
+  and GitHub review dismissal findings. Confirmed them with TypeScript,
+  Ruby YAML and connector fixtures. Declined the context replacement claim.
+  The installed patch tool preserved the Unicode dashes in unchanged lines
+  in the reported example and variants, so no literal suppression resulted.

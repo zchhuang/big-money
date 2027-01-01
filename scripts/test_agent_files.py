@@ -438,6 +438,10 @@ class Sync(RepoCase):
         write(policy, custom)
         self.assertIn(agent_files.CONFLICT, self.sync(harnesses=('codex',))[0])
         self.assertEqual(policy.read_text(), custom)
+        example = 'interface:\n  short_description: "Example\npolicy:\n  allow_implicit_invocation: false # end"\n'
+        write(policy, example)
+        self.assertTrue(any(agent_files.CONFLICT in change for change in self.sync(harnesses=('codex',))))
+        self.assertEqual(policy.read_text(), example)
         write(policy, custom + 'policy:\n  allow_implicit_invocation: false\n')
         self.assertEqual(self.sync(harnesses=('codex',)), [])
 

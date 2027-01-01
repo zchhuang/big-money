@@ -99,7 +99,7 @@ def check_new_files(files):
             elif line.startswith('-'):
                 removed += line.count(MARKER)
         origins[path] = original, added, removed, variants
-        if path.suffix.lower() not in ('.ts', '.tsx', '.mts', '.cts'):
+        if not path.name.lower().endswith(('.ts', '.tsx', '.mts', '.cts')):
             continue
         if original:
             if not original.is_relative_to(ROOT) or not original.is_file():
@@ -135,7 +135,7 @@ def main(payload):
             continue
         if run_hook('format-edited-file.sh', path):
             status = 2
-        if path.suffix == '.tsx' and run_hook('prefer-one-component.sh', path):
+        if path.name.endswith('.tsx') and run_hook('prefer-one-component.sh', path):
             status = 2
 
     if reindex and run_hook('auto-index-brain.sh', ROOT / 'brain/index.md'):

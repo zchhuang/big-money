@@ -35,7 +35,7 @@ fields=$(printf '%s' "$input" | jq -e '.tool_input | objects' 2>/dev/null) ||
   block "Blocked: could not read the hook payload (.tool_input). (scripts/agent-hooks/github-comment-style.sh)"
 # The Codex connector sends comment, review and per-file bodies separately.
 printf '%s' "$fields" | jq -e --arg robot "$robot" '
-  [.title, .body, .comment, .review, .file_comments[]?.body]
+  [.title, .body, .comment, .review, .message, .file_comments[]?.body]
   | all(. == null or (type == "string" and (test("^\\s*$") or (sub("^\\s+"; "") | startswith($robot)))))
 ' >/dev/null ||
   block "Blocked: GitHub comments, reviews and issue titles and bodies must start with 🤖. (scripts/agent-hooks/github-comment-style.sh)"

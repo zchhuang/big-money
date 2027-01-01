@@ -42,7 +42,7 @@
         ]
       },
       {
-        "matcher": "^mcp__(github__(add_issue_comment|add_comment_to_pending_review|add_reply_to_pull_request_comment|pull_request_review_write|issue_write|sub_issue_write)|codex_apps__github_(add_comment_to_issue|add_review_to_pr|reply_to_review_comment|update_issue|update_issue_comment|update_review_comment))$",
+        "matcher": "^mcp__(github__(add_issue_comment|add_comment_to_pending_review|add_reply_to_pull_request_comment|pull_request_review_write|issue_write|sub_issue_write)|codex_apps__github_(add_comment_to_issue|add_review_to_pr|dismiss_pull_request_review|reply_to_review_comment|update_issue|update_issue_comment|update_review_comment))$",
         "hooks": [
           {
             "type": "command",

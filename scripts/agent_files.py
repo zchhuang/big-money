@@ -398,10 +398,18 @@ CODEX_EXPLICIT = (
 )
 
 
-def policy_lines(text: str) -> list[str]:
-    """Only ASCII space and tab separate a YAML value from a comment."""
-    return [re.split(r'[ \t]+#', line, maxsplit=1)[0].rstrip(' \t') for line in text.split('\n')
-            if line.strip(' \t') and not line.lstrip(' \t').startswith('#')]
+def policy_lines(text: str) -> list[str] | None:
+    """A quoted example spanning lines could look like a real policy. Fail closed."""
+    lines = []
+    for line in text.split('\n'):
+        if not line.strip(' \t') or line.lstrip(' \t').startswith('#'):
+            continue
+        value = line.partition(':')[2].strip(' \t')
+        if value.startswith(("'", '"')):
+            if not re.fullmatch(r"""(?:'(?:''|[^'])*'|"(?:\\.|[^"\\])*")(?:[ \t]+#.*)?""", value):
+                return None
+        lines.append(re.split(r'[ \t]+#', line, maxsplit=1)[0].rstrip(' \t'))
+    return lines
 
 
 def policy_boolean(value: str) -> str | None:
@@ -451,6 +459,8 @@ def explicit_invocation(text: str) -> bool | None:
 def custom_policy_matches(text: str, explicit: bool) -> bool:
     """Recognize direct boolean settings in block YAML. Leave unfamiliar forms for manual review."""
     lines = policy_lines(text)
+    if lines is None:
+        return False
     if lines and lines[0] == '---':
         lines = lines[1:]
     if lines and lines[-1] == '...':

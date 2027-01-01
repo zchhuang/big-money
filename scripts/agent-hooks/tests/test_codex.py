@@ -160,9 +160,9 @@ class CodexHooks(unittest.TestCase):
             self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
 
     def test_strictness_applies_to_typescript_modules(self):
-        for suffix in ('.mts', '.cts'):
-            with self.subTest(suffix=suffix):
-                patch = f'*** Begin Patch\n*** Add File: module{suffix}\n+// @ts-strict-ignore\n*** End Patch'
+        for name in ('module.mts', 'module.cts', 'src/.ts', 'src/.tsx', 'src/.mts', 'src/.cts'):
+            with self.subTest(name=name):
+                patch = f'*** Begin Patch\n*** Add File: {name}\n+// @ts-strict-ignore\n*** End Patch'
                 self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
 
     def test_start_and_patch_follow_notes_moved_out_of_brain(self):
@@ -226,6 +226,8 @@ class CodexHooks(unittest.TestCase):
         def check(tool, expected, **args):
             self.assertEqual(self.invoke('PreToolUse', 'mcp__codex_apps__github_' + tool, **args).returncode, expected)
         check('create_issue', 2, title='🤖 Example')
+        check('dismiss_pull_request_review', 2, message='unmarked')
+        check('dismiss_pull_request_review', 0, message='🤖 Resolved')
         check('add_comment_to_issue', 2, comment='unmarked')
         check('add_review_to_pr', 2, review='🤖 Review', file_comments=[{'body': 'unmarked'}])
         check('add_review_to_pr', 0, review='🤖 Review', file_comments=[{'body': '🤖 OK'}])
