@@ -454,27 +454,37 @@ def explicit_invocation(text: str) -> bool | None:
     lines = policy_lines(text[4:4 + end.start()])
     if not lines:
         return None
-    explicit = None
-    allows_children = False
+    explicit = False
+    roots = set()
+    child_indent = None
     for line in lines:
         if line.startswith(' '):
-            if not allows_children:
+            # The supported nested forms are flat lists and flat mappings.
+            depth = len(line) - len(line.lstrip(' '))
+            if child_indent is None or child_indent not in (0, depth):
                 return None
+            child_indent = depth
+            if not line[depth:].startswith('- '):
+                key, colon, value = line.partition(':')
+                name = policy_key(key)
+                if not colon or not name or name in children or not value.startswith((' ', '\t')):
+                    return None
+                children.add(name)
             continue
         key, colon, value = line.partition(':')
         name = policy_key(key)
-        if not colon or not name:
+        if not colon or not name or name in roots or (value and not value.startswith((' ', '\t'))):
             return None
-        allows_children = not value
+        roots.add(name)
+        child_indent = None if value else 0
+        children = set()
         if name != 'disable-model-invocation':
             continue
-        if explicit is not None:
-            return None
         flag = policy_boolean(value)
         if flag is None:
             return None
         explicit = flag == 'true'
-    return bool(explicit)
+    return explicit
 
 
 def custom_policy_matches(text: str, explicit: bool) -> bool:

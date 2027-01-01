@@ -82,3 +82,8 @@
   and unusual line breaks. Verified the installed client's actual prompt with
   `codex debug prompt-input`. It offered the expected 19 automatic repository
   skills and omitted all 43 explicit-only skills.
+- The independent review cleared `26a7c0ed8`. The CLI review exposed
+  inconsistent indentation under nested metadata and a Codex chat route
+  that still depended on Claude manifests. Verified both and added nested
+  indentation cases. The history guide now collects delegate replies and
+  confines extraction to Claude transcripts. No private history was read.
