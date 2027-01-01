@@ -37,3 +37,7 @@
   guard now checks each operation, preserves update context and refuses
   unverifiable inbound TypeScript moves. Personal mode lookup also checks
   the active Codex home.
+- At `f8b09a905` disposable Mac fixtures showed that case variants could
+  misidentify the checkout root or make a newly created file look existing.
+  The adapter checks root identity and rejects unknown TypeScript sources.
+  Custom metadata checks now count policy keys and ignore mentions in prose.

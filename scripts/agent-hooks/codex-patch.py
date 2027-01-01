@@ -19,6 +19,16 @@ def run_hook(script, path, content=''):
     return result.returncode
 
 
+def checkout_path(cwd, name):
+    path = (Path(cwd) / name).resolve()
+    if not path.is_relative_to(ROOT):
+        # A case-insensitive volume can resolve multiple spellings of the root.
+        prefix = Path(*path.parts[:len(ROOT.parts)])
+        if prefix.is_dir() and prefix.samefile(ROOT):
+            return ROOT / path.relative_to(prefix)
+    return path
+
+
 def patch_files(payload):
     action = None
     lines = []
@@ -33,7 +43,7 @@ def patch_files(payload):
         if action:
             yield action, path, lines
         action, name = match.groups()
-        path = (Path(payload['cwd']) / name).resolve()
+        path = checkout_path(payload['cwd'], name)
         lines = []
     if action:
         yield action, path, lines
@@ -65,12 +75,14 @@ def check_new_files(files):
             elif line.startswith('-'):
                 delta -= line.count(marker)
         origins[path] = original, delta
-        if path == original or path.suffix not in ('.ts', '.tsx', '.mts', '.cts'):
+        if path.suffix not in ('.ts', '.tsx', '.mts', '.cts'):
             continue
-        if original and not original.is_relative_to(ROOT):
-            print('Cannot verify a TypeScript move from outside the checkout. Supply the new file contents.', file=sys.stderr)
-            return 2
-        if original and original.is_file():
+        if original:
+            if not original.is_relative_to(ROOT) or not original.is_file():
+                print('Cannot verify the TypeScript source. Use an exact path in this checkout or supply the new file contents.', file=sys.stderr)
+                return 2
+            if path == original:
+                continue
             delta += original.read_bytes().count(marker.encode())
         if delta > 0 and run_hook('no-strict-ignore-new-file.sh', path, marker):
             return 2

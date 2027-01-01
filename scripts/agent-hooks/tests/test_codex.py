@@ -44,6 +44,7 @@ class CodexHooks(unittest.TestCase):
         return results[-1]
 
     def test_guard_checks_each_addition_without_blocking_existing_files(self):
+        (self.root / 'app.ts').touch()
         patch = '*** Begin Patch\n*** Update File: app.ts\n@@\n+// @ts-strict-ignore\n*** Add File: some file.tsx\n+// @ts-strict-ignore\n*** End Patch'
         self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
         self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch.replace('tsx', 'md')).returncode, 0)
@@ -82,6 +83,24 @@ class CodexHooks(unittest.TestCase):
                 self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
         patch = '*** Begin Patch\n*** Update File: example.md\n@@\n *** Add File: new.ts\n+// @ts-strict-ignore\n*** End Patch'
         self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 0)
+
+    def test_untracked_alias_cannot_be_grandfathered_as_an_existing_file(self):
+        for body in (
+            '*** Add File: new.ts\n+ok\n*** Update File: New.ts\n@@\n ok\n+// @ts-strict-ignore',
+            '*** Add File: x.txt\n+// @ts-strict-ignore\n+ok\n*** Update File: X.txt\n*** Move to: final.ts\n@@\n-ok\n+updated',
+        ):
+            with self.subTest(body=body):
+                patch = f'*** Begin Patch\n{body}\n*** End Patch'
+                self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
+
+    def test_absolute_checkout_paths_follow_filesystem_identity(self):
+        alias = self.root.with_name(self.root.name.swapcase())
+        if not alias.exists():
+            alias.symlink_to(self.root)
+            self.addCleanup(alias.unlink)
+        self.assertTrue(self.root.samefile(alias))
+        patch = f'*** Begin Patch\n*** Add File: {alias}/new.ts\n+// @ts-strict-ignore\n*** End Patch'
+        self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
 
     def test_later_operations_cannot_cancel_a_violation_if_they_fail(self):
         patch = ('*** Begin Patch\n*** Add File: a.ts\n+// @ts-strict-ignore\n'

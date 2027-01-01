@@ -398,7 +398,7 @@ class Sync(RepoCase):
         skill = self.root / '.agents/skills/ship-it'
         policy = skill / 'agents/openai.yaml'
         write(skill / 'SKILL.md', SKILL.replace('name:', 'disable-model-invocation: true\nname:'))
-        custom = 'interface:\n  display_name: "Ship"\n'
+        custom = 'interface:\n  display_name: "Ship"\n  short_description: "Help with allow_implicit_invocation"\n'
         write(policy, custom)
         self.assertIn(agent_files.CONFLICT, self.sync(harnesses=('codex',))[0])
         self.assertEqual(policy.read_text(), custom)

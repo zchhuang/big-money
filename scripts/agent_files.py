@@ -425,18 +425,25 @@ def custom_policy_matches(text: str, explicit: bool) -> bool:
     """Recognize direct boolean settings in block YAML. Leave unfamiliar forms for manual review."""
     lines = [re.split(r'\s+#', line, maxsplit=1)[0].rstrip() for line in text.splitlines()
              if line.strip() and not line.lstrip().startswith('#')]
-    if not any('allow_implicit_invocation' in line for line in lines):
-        return not explicit
     roots = [line for line in lines if not line.startswith(' ') and unquote(line.partition(':')[0]) == 'policy']
-    if roots != ['policy:'] or sum('allow_implicit_invocation' in line for line in lines) != 1:
+    if not roots:
+        return not explicit
+    if roots != ['policy:']:
         return False
     children = []
     for line in lines[lines.index('policy:') + 1:]:
         if not line.startswith(' '):
             break
         children.append(line)
-    flags = re.findall(r'^allow_implicit_invocation: +(true|false)$', dedent('\n'.join(children)), re.M)
-    return flags == ['false' if explicit else 'true']
+    flags = []
+    for line in dedent('\n'.join(children)).splitlines():
+        key, _, value = line.partition(':')
+        if unquote(key) != 'allow_implicit_invocation':
+            continue
+        if line.startswith(' '):
+            return False
+        flags.append(value.strip().lower())
+    return flags == ['false' if explicit else 'true'] or (not flags and not explicit)
 
 
 def sync_codex_policies(root: Path, skills: list[Path], check: bool) -> list[str]:
