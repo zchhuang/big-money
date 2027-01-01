@@ -213,6 +213,43 @@ export type BillAlertReport = {
   unchecked: Array<{ scheduleId: string; date: string }>;
 };
 
+/**
+ * Bank sync holds changes back that only the person can let in. One alert for
+ * a budget, however many it holds.
+ */
+export type HeldAttentionAlert = {
+  type: 'held.attention';
+  payload: {
+    /** The budget's file on the server. */
+    budgetId: string;
+    /** How many changes are held back now. */
+    count: number;
+    /** The names of the accounts they are in, where known. */
+    accountNames: string[];
+    /** The person's own day when it was worked out, YYYY-MM-DD. */
+    asOf: string;
+    /** What was told of already. */
+    told: string[];
+    /** How many times something new was told. */
+    news: number;
+    /** Why a resolved alert ended. */
+    ended?: 'settled' | 'turned-off';
+  };
+};
+
+/** What the app found bank sync holds back in the open budget. */
+export type HeldAlertReport = {
+  /** The person's own day, YYYY-MM-DD. */
+  today: string;
+  held: Array<{
+    /** What is told once: a transaction, or an account that is closed. */
+    topic: string;
+    accountName: string | null;
+    /** How many changes it stands for. */
+    count: number;
+  }>;
+};
+
 /** One of this person's phones stopped receiving pushes (W10 M3). */
 export type ChannelStoppedAlert = {
   type: 'channel.push_stopped';
@@ -242,6 +279,8 @@ export type ProfileAlertSettings = {
   'budget.limit': { enabled: boolean } & BudgetAlertSettings;
   /** Absent from a server from before these alerts. */
   'bill.attention'?: { enabled: boolean };
+  /** Absent from a server from before these alerts. */
+  'held.attention'?: { enabled: boolean };
   'transaction.large': { enabled: boolean; threshold: AlertMoney };
   'balance.low': {
     enabled: boolean;
@@ -300,6 +339,7 @@ export type AlertSettingsChange = {
   profile?: {
     'budget.limit'?: Partial<BudgetAlertSettings>;
     'bill.attention'?: { enabled: boolean };
+    'held.attention'?: { enabled: boolean };
     'transaction.large'?: Partial<ProfileAlertSettings['transaction.large']>;
     'balance.low'?: Partial<ProfileAlertSettings['balance.low']>;
   };
@@ -314,6 +354,7 @@ export type AlertEntity = (
   | BalanceLowAlert
   | BudgetLimitAlert
   | BillAttentionAlert
+  | HeldAttentionAlert
   | ChannelStoppedAlert
 ) & {
   id: string;

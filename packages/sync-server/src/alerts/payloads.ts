@@ -14,6 +14,7 @@ import type {
   BillReason,
   BudgetLevel,
   BudgetLimitEnding,
+  HeldEnding,
 } from './models';
 
 const healthStates = new Set<string>([
@@ -240,11 +241,54 @@ function budgetLimit(raw: unknown): AlertPayloads['budget.limit'] {
   };
 }
 
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isStrings(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) && value.every(entry => typeof entry === 'string')
+  );
+}
+
+function heldAttention(raw: unknown): AlertPayloads['held.attention'] {
+  if (typeof raw !== 'object' || raw === null) {
+    throw new Error('alert-payload-invalid');
+  }
+  const budgetId = field(raw, 'budgetId');
+  const count = field(raw, 'count');
+  const accountNames = field(raw, 'accountNames');
+  const asOf = field(raw, 'asOf');
+  const told = field(raw, 'told');
+  const news = field(raw, 'news');
+  if (
+    typeof budgetId !== 'string' ||
+    !isCount(count) ||
+    !isStrings(accountNames) ||
+    typeof asOf !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(asOf) ||
+    !isStrings(told) ||
+    !isCount(news)
+  ) {
+    throw new Error('alert-payload-invalid');
+  }
+  return {
+    budgetId,
+    count,
+    accountNames,
+    asOf,
+    told,
+    news,
+    ...settledOrOff(field(raw, 'ended')),
+  };
+}
+
 function isReason(value: unknown): value is BillReason {
   return value === 'low' || value === 'overdue';
 }
 
-function billEnded(ended: unknown): { ended?: BillEnding } {
+/** How an alert the app reports of can end: a bill, or held-back changes. */
+function settledOrOff(ended: unknown): { ended?: BillEnding & HeldEnding } {
   if (ended === undefined) return {};
   if (ended === 'settled' || ended === 'turned-off') return { ended };
   throw new Error('alert-payload-invalid');
@@ -292,7 +336,7 @@ function billAttention(raw: unknown): AlertPayloads['bill.attention'] {
     short: short === null ? null : readMoney(short),
     asOf,
     told,
-    ...billEnded(field(raw, 'ended')),
+    ...settledOrOff(field(raw, 'ended')),
   };
 }
 
@@ -396,6 +440,7 @@ const parsers: { [T in AlertType]: (raw: unknown) => AlertPayloads[T] } = {
   'balance.low': balanceLow,
   'budget.limit': budgetLimit,
   'bill.attention': billAttention,
+  'held.attention': heldAttention,
   'channel.push_stopped': channelStopped,
 };
 

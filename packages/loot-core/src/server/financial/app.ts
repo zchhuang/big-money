@@ -103,6 +103,7 @@ import {
   saveEquityCompany,
   saveEquityGrant,
 } from './equity';
+import { reportHeldAlerts } from './held-alerts';
 import {
   getPortfolioAccount,
   getPortfolioHolding,
@@ -151,6 +152,7 @@ export type FinancialHandlers = {
   'alerts-dismiss': typeof dismissAlerts;
   'alerts-budget-report': typeof reportBudgetAlerts;
   'alerts-bills-report': typeof reportBillAlerts;
+  'alerts-held-report': typeof reportHeldAlerts;
   'alerts-settings-get': typeof getAlertSettings;
   'alerts-settings-set': typeof setAlertSettings;
   'alerts-channels-get': typeof getAlertChannels;
@@ -1357,6 +1359,7 @@ app.method('alerts-mark-read', markAlertsRead);
 app.method('alerts-dismiss', dismissAlerts);
 app.method('alerts-budget-report', reportBudgetAlerts);
 app.method('alerts-bills-report', reportBillAlerts);
+app.method('alerts-held-report', reportHeldAlerts);
 app.method('alerts-settings-get', getAlertSettings);
 app.method('alerts-settings-set', setAlertSettings);
 app.method('alerts-channels-get', getAlertChannels);

@@ -1,4 +1,4 @@
-import type { HeldListReason } from '#types/models';
+import type { HeldListReason, HeldRow } from '#types/models';
 
 // The reasons the held list shows (W2.3 slice 2, plans/w2-3-held.md): the
 // conflicts the user can act on. Not the user's own choices
@@ -19,4 +19,24 @@ const LISTED: ReadonlySet<string> = new Set<HeldListReason>([
 
 export function isListedHeldReason(reason: string): reason is HeldListReason {
   return LISTED.has(reason);
+}
+
+/**
+ * Whether a hold waits for the person. The others end by themselves: another
+ * device's rows arrive, or a holding gets its price.
+ */
+export function waitsForPerson({
+  kind,
+  reason,
+  rowId,
+}: Pick<HeldRow, 'kind' | 'reason' | 'rowId'>): boolean {
+  switch (reason) {
+    case 'missing-row':
+    case 'value-incomplete':
+      return false;
+    case 'mapping-conflict':
+      return rowId !== null && kind !== 'valuation';
+    default:
+      return true;
+  }
 }

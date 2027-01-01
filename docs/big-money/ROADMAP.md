@@ -1149,7 +1149,8 @@ through it (W4's bills and renewals) rather than building their own.
   (2026-12-17, `plans/budget-alerts.md`, L058), told while an app is open
   somewhere. Bills the account looks too low for, or that are overdue, are told
   the same way (2026-12-27, L073); bills that will just be paid are not.
-  Held-back changes are next.
+  Held-back changes that wait for the person are told too, as one alert for a
+  budget (2026-12-31, L074).
 
 **Done when:** an alert is raised once per condition and resolves when the
 condition ends; each member of a profile sees its alerts with their own read

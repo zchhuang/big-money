@@ -17,6 +17,7 @@ import type { StatusTone } from '#components/banksync/connectionStatus';
 import { describeBillAlert } from './billAlertText';
 import { describeBudgetAlert } from './budgetAlertText';
 import { formatMoney, formatOutflow } from './formatAlertMoney';
+import { describeHeldAlert } from './heldAlertText';
 
 export type AlertText = {
   title: string;
@@ -233,6 +234,13 @@ export function describeAlert(
     return {
       ...describeBillAlert(t, alert, language),
       // Overdue is newer than the day the account looked too low.
+      when: openedOrResolved(t, { ...alert, openedAt: alert.changedAt }, now),
+    };
+  }
+  if (alert.type === 'held.attention') {
+    return {
+      ...describeHeldAlert(t, alert),
+      // Something new was held back since the first.
       when: openedOrResolved(t, { ...alert, openedAt: alert.changedAt }, now),
     };
   }

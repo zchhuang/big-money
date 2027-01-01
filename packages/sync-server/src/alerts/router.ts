@@ -13,6 +13,7 @@ import {
 
 import { applyBillReport, parseBillReport } from './bill-reports';
 import { applyBudgetReport, parseBudgetReport } from './budget-reports';
+import { applyHeldReport, parseHeldReport } from './held-reports';
 import { MAX_IDS } from './service';
 import type { AlertService } from './service';
 import { isSettingsRefusal } from './settings-service';
@@ -161,6 +162,7 @@ export function createAlertsRouter(
     'invalid-budget-report',
   );
   report('/bills', parseBillReport, applyBillReport, 'invalid-bill-report');
+  report('/held', parseHeldReport, applyHeldReport, 'invalid-held-report');
 
   function settingsFor(res: Response) {
     let settings: AlertSettingsService | null;

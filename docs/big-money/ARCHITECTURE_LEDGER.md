@@ -2399,3 +2399,22 @@ Rejected:
   needs nothing teaches the person to ignore the next.
 - Judging by when the server last collected the bank: the payment may be there
   and not yet in this budget.
+
+### L074 — Held-back bank changes are one alert for a budget, told from Review's own list
+
+**Status:** implemented on `claude/held-back-alert` (2026-12-31, W10.4).
+Contract: [ALERTS.md](ALERTS.md#heldattention).
+
+- **One alert, not one for each row.** They are settled in one place, Review,
+  and a closed account or a busy month can hold many. The alert is new again
+  only when something is held that was never told.
+- **Only holds that wait for the person.** One that clears when another device
+  syncs, or when a price arrives, needs nothing from them.
+- **Same split as L058 and L073.** The app reads the held list and reports; the
+  server keeps what was told. Account names, counts and the canonical ids reach
+  it, sealed; no payee, amount or date.
+- **On by default, with its own switch:** a balance here can differ from the
+  bank's until the person acts, and until now only Review, the account's page
+  and a message after a sync said so.
+- **Consequence:** `isListedHeldReason` and `waitsForPerson` decide together
+  what is told; a new held reason needs a place in both.

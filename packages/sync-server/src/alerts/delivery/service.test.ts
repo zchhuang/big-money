@@ -17,6 +17,7 @@ import {
 
 import { applyBillReport, parseBillReport } from '#alerts/bill-reports';
 import { applyBudgetReport, parseBudgetReport } from '#alerts/budget-reports';
+import { applyHeldReport, parseHeldReport } from '#alerts/held-reports';
 import {
   createAlertDelivery,
   createAlertSettings,
@@ -380,6 +381,47 @@ describe('bill pushes', () => {
     await runDue();
     expect(shown()).toHaveLength(1);
     expect(JSON.stringify(shown())).not.toMatch(/Fixture|\$/);
+  });
+});
+
+describe('held-back pushes', () => {
+  function reportHeld(names: string[]) {
+    const report = parseHeldReport(
+      {
+        today: new Date(clock).toISOString().slice(0, 10),
+        held: names.map((accountName, index) => ({
+          topic: `txn-${index}`,
+          accountName,
+          count: 1,
+        })),
+      },
+      clock,
+    );
+    if (!report) throw new Error('refused');
+    const alerts = store();
+    delivery().fanOut(
+      alerts.occurrences(
+        applyHeldReport(alerts, 'budget-1', 'user-a', report, clock),
+      ),
+    );
+  }
+
+  it('says how many and where, and no account in generic text', async () => {
+    await phone('user-a', 'DEVICEA1');
+    reportHeld([]);
+    reportHeld(['Fixture Card']);
+    clock += 60_000;
+    await runDue();
+    expect(shown()[0]).toMatchObject({
+      title: 'A bank change was held back',
+      body: 'In Fixture Card. Review says why, and what lets it in.',
+    });
+    person('user-a', { lockScreen: 'generic' });
+    reportHeld(['Fixture Card', 'Fixture Checking']);
+    clock += 60_000;
+    await runDue();
+    expect(shown()).toHaveLength(2);
+    expect(JSON.stringify(shown()[1])).not.toMatch(/Fixture/);
   });
 });
 

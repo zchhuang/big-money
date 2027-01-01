@@ -11,9 +11,10 @@ const SETTLED_AFTER_MS = 5000;
 const REPEAT_EVERY_MS = 60 * 60_000;
 
 /**
- * Tells the server which budgets are close to their limit or over it, and which
- * bills need the person, whenever the budget here changes. The server cannot read a budget, so while no app is
- * open nothing is found.
+ * Tells the server which budgets are close to their limit or over it, which
+ * bills need the person, and what bank sync holds back, whenever the budget
+ * here changes. The server cannot read a budget, so while no app is open
+ * nothing is found.
  */
 export function useAlertReports() {
   const queryClient = useQueryClient();
@@ -21,10 +22,11 @@ export function useAlertReports() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     function report() {
       timer = undefined;
-      // One that fails does not keep the other from being told.
+      // One that fails does not keep the others from being told.
       for (const name of [
         'alerts-budget-report',
         'alerts-bills-report',
+        'alerts-held-report',
       ] as const) {
         send(name).then(
           ({ sent }) => {

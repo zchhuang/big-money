@@ -214,6 +214,23 @@ describe('/alerts/budget', () => {
     expect(store(ME).list('genericAdmin', T0 + 1000).alerts).toHaveLength(1);
   });
 
+  it('raises what bank sync holds back once, and refuses a bad report', async () => {
+    const pushed: string[] = [];
+    const held = (list: object[]) =>
+      send([], { path: '/held', body: { held: list }, pushed });
+    const coffee = { topic: 'txn-1', accountName: 'Fixture Card', count: 1 };
+    await held([]);
+    expect((await held([coffee])).body.data).toEqual({ raised: 1 });
+    expect((await held([coffee])).body.data).toEqual({ raised: 0 });
+    expect(pushed).toEqual([ME]);
+    expect(store(ME).list('genericAdmin', T0 + 1000).alerts).toMatchObject([
+      { type: 'held.attention', payload: { count: 1 } },
+    ]);
+    const bad = await held([coffee, coffee]);
+    expect(bad.status).toBe(400);
+    expect(bad.body.reason).toBe('invalid-held-report');
+  });
+
   it('keeps the alert when the phones cannot be told', async () => {
     await send([]);
     expect((await send([food], { fails: true })).status).toBe(200);
