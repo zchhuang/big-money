@@ -315,7 +315,8 @@ export function createAlertService(
         if (
           type === 'balance.low' ||
           type === 'budget.limit' ||
-          type === 'bill.attention'
+          type === 'bill.attention' ||
+          type === 'held.attention'
         ) {
           for (const open of repository.openKeys(type)) {
             const row = repository.find(type, open.dedupeKey);
@@ -327,7 +328,11 @@ export function createAlertService(
             });
           }
         }
-        if (type === 'budget.limit' || type === 'bill.attention') {
+        if (
+          type === 'budget.limit' ||
+          type === 'bill.attention' ||
+          type === 'held.attention'
+        ) {
           // Back on starts over, quietly: what happened meanwhile is not told
           // all at once.
           for (const subject of repository.marks(type).keys()) {

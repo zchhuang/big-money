@@ -10,36 +10,55 @@ import {
 } from '#mocks';
 
 import { BillAlerts } from './BillAlerts';
+import { HeldAlerts } from './HeldAlerts';
 
-// The real setting; `send` stands in for the server, which keeps it.
+// The real settings; `send` stands in for the server, which keeps it.
 vi.mock('@actual-app/core/platform/client/connection', () => ({
   send: vi.fn(),
   listen: vi.fn(() => vi.fn()),
   unlisten: vi.fn(),
 }));
 
-let bills: { enabled: boolean } | undefined;
+const SWITCHES = [
+  {
+    type: 'bill.attention',
+    report: 'alerts-bills-report',
+    name: 'Bills that need attention',
+    Switch: BillAlerts,
+  },
+  {
+    type: 'held.attention',
+    report: 'alerts-held-report',
+    name: 'Bank changes held back',
+    Switch: HeldAlerts,
+  },
+] as const;
+
+let setting: { enabled: boolean } | undefined;
 let refuse: string | null;
-let reports: number;
+let reports: string[];
+
+function profile() {
+  return { 'bill.attention': setting, 'held.attention': setting };
+}
 
 beforeEach(() => {
-  bills = { enabled: true };
+  setting = { enabled: true };
   refuse = null;
-  reports = 0;
+  reports = [];
   vi.mocked(send).mockImplementation((async (name: string, args: never) => {
     switch (name) {
       case 'alerts-settings-get':
-        return { data: { profile: { 'bill.attention': bills } } };
+        return { data: { profile: profile() } };
       case 'alerts-settings-set': {
         if (refuse) return { error: refuse };
-        const change = args as {
-          profile: { 'bill.attention': { enabled: boolean } };
-        };
-        bills = change.profile['bill.attention'];
-        return { data: { profile: { 'bill.attention': bills } } };
+        const change = args as { profile: Record<string, typeof setting> };
+        [setting] = Object.values(change.profile);
+        return { data: { profile: profile() } };
       }
       case 'alerts-bills-report':
-        reports += 1;
+      case 'alerts-held-report':
+        reports.push(name);
         return { sent: true };
       default:
         throw new Error(`unexpected ${name}`);
@@ -47,30 +66,30 @@ beforeEach(() => {
   }) as unknown as typeof send);
 });
 
-function renderSettings() {
-  return render(
-    <TestProviders
-      store={createTestAppStore()}
-      queryClient={createTestQueryClient()}
-    >
-      <BillAlerts />
-    </TestProviders>,
-  );
-}
+describe.each(SWITCHES)('$type', ({ type, report, name, Switch }) => {
+  function renderSettings() {
+    return render(
+      <TestProviders
+        store={createTestAppStore()}
+        queryClient={createTestQueryClient()}
+      >
+        <Switch />
+      </TestProviders>,
+    );
+  }
+  const toggle = () => screen.findByRole('checkbox', { name });
 
-const toggle = () =>
-  screen.findByRole('checkbox', { name: 'Bills that need attention' });
-
-describe('BillAlerts', () => {
   it('turns the alerts off and on, and looks again at once', async () => {
     renderSettings();
     expect(await toggle()).toBeChecked();
     await userEvent.click(await toggle());
     await waitFor(async () => expect(await toggle()).not.toBeChecked());
-    expect(bills).toEqual({ enabled: false });
+    expect(send).toHaveBeenCalledWith('alerts-settings-set', {
+      profile: { [type]: { enabled: false } },
+    });
     await userEvent.click(await toggle());
-    await waitFor(() => expect(bills).toEqual({ enabled: true }));
-    await waitFor(() => expect(reports).toBe(2));
+    await waitFor(() => expect(setting).toEqual({ enabled: true }));
+    await waitFor(() => expect(reports).toEqual([report, report]));
   });
 
   it('says when a change was not saved', async () => {
@@ -84,7 +103,7 @@ describe('BillAlerts', () => {
   });
 
   it('shows nothing with a server that has no such alerts', async () => {
-    bills = undefined;
+    setting = undefined;
     const { container } = renderSettings();
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith('alerts-settings-get'),

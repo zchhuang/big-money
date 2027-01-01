@@ -2,7 +2,13 @@
 // any source's report is.
 import type { Money } from '#financial/models';
 
-import { isAmount, isDay, isRecord, readAppReport } from './app-reports';
+import {
+  isAmount,
+  isDay,
+  isRecord,
+  isTextOrNull,
+  readAppReport,
+} from './app-reports';
 import type { AlertService } from './service';
 import { billAttention } from './sources/bill-attention';
 import type { BillDate, BillFound } from './sources/bill-attention';
@@ -24,10 +30,6 @@ function readDate(raw: unknown): BillDate | null {
 
 function isAmountOrNull(value: unknown): value is number | null {
   return value === null || isAmount(value);
-}
-
-function isTextOrNull(value: unknown): value is string | null {
-  return value === null || typeof value === 'string';
 }
 
 function readBill(

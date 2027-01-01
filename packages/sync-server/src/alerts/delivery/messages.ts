@@ -6,6 +6,7 @@ import type {
   AlertView,
   BillAttentionPayload,
   BudgetLimitPayload,
+  HeldAttentionPayload,
 } from '#alerts/models';
 import type { Money } from '#financial/models';
 
@@ -127,6 +128,25 @@ function billText(payload: BillAttentionPayload): {
   };
 }
 
+function heldText({ count, accountNames }: HeldAttentionPayload): {
+  title: string;
+  body: string;
+} {
+  const where =
+    accountNames.length === 0
+      ? ''
+      : accountNames.length > 2
+        ? `In ${accountNames.length} accounts. `
+        : `In ${accountNames.join(' and ')}. `;
+  return {
+    title:
+      count === 1
+        ? 'A bank change was held back'
+        : `${count} bank changes are held back`,
+    body: `${where}Review says why, and what lets ${count === 1 ? 'it' : 'each one'} in.`,
+  };
+}
+
 /** The alert's own words, before the lock-screen choice. */
 function detailed(
   alert: AlertView,
@@ -182,6 +202,10 @@ function detailed(
       if ('scheduleId' in payload) return billText(payload);
       break;
     }
+    case 'held.attention': {
+      if ('accountNames' in payload) return heldText(payload);
+      break;
+    }
     case 'backup.attention':
       return {
         title: 'Server backups need you',
@@ -227,6 +251,10 @@ const GENERIC: Record<AlertView['type'], { title: string; body: string }> = {
   'bill.attention': {
     title: 'A bill needs you',
     body: 'Open Big Money to see it.',
+  },
+  'held.attention': {
+    title: 'Bank changes were held back',
+    body: 'Open Big Money to see them.',
   },
   'backup.attention': {
     title: 'Server backups need you',

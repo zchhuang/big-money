@@ -195,6 +195,28 @@ function billAlert(
   };
 }
 
+type HeldAlert = Extract<AlertEntity, { type: 'held.attention' }>;
+
+function heldAlert(
+  payload: Partial<HeldAlert['payload']> = {},
+  patch: Partial<Omit<HeldAlert, 'type' | 'payload'>> = {},
+): HeldAlert {
+  return {
+    ...lowAlert('held'),
+    type: 'held.attention',
+    payload: {
+      budgetId: 'budget-1',
+      count: 3,
+      accountNames: ['Fixture Checking', 'Fixture Card'],
+      asOf: '2017-01-01',
+      told: [],
+      news: 1,
+      ...payload,
+    },
+    ...patch,
+  };
+}
+
 type Reply = { data: unknown } | { error: string };
 let alerts: AlertEntity[];
 let getReply: (() => Reply) | null;
@@ -257,6 +279,7 @@ function renderPage(entry = '/inbox') {
           <Route path="/connections" element={<Landed />} />
           <Route path="/budget" element={<Landed />} />
           <Route path="/schedules" element={<Landed />} />
+          <Route path="/review" element={<Landed />} />
           <Route path="/more" element={<Landed />} />
           <Route path="/settings/general" element={<Landed />} />
         </Routes>
@@ -922,5 +945,32 @@ describe('UnreadCount', () => {
       }),
     );
     expect(screen.getByTestId('landed')).toHaveTextContent('/schedules');
+  });
+
+  it('says what bank sync holds back and where, and opens Review', async () => {
+    alerts = [heldAlert()];
+    renderPage();
+    const row = await screen.findByRole('listitem', {
+      name: 'Bank changes held back',
+    });
+    expect(row).toHaveTextContent('! 3 held back');
+    expect(row).toHaveTextContent('In Fixture Checking and Fixture Card.');
+    await userEvent.click(
+      within(row).getByRole('button', { name: 'Open Review' }),
+    );
+    expect(screen.getByTestId('landed')).toHaveTextContent('/review');
+  });
+
+  it('says when nothing is held back any more', async () => {
+    alerts = [
+      heldAlert(
+        { ended: 'settled' },
+        { state: 'resolved', resolvedAt: ago(HOUR) },
+      ),
+    ];
+    renderPage();
+    expect(
+      await screen.findByRole('listitem', { name: 'Bank changes held back' }),
+    ).toHaveTextContent('Nothing is held back any more.');
   });
 });

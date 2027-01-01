@@ -68,6 +68,7 @@ export function AlertRow({
   const canOpenBankSync = isOpen && alert.type === 'connection.attention';
   const canOpenBudget = isOpen && alert.type === 'budget.limit';
   const canOpenPayments = isOpen && alert.type === 'bill.attention';
+  const canOpenReview = isOpen && alert.type === 'held.attention';
   // A phone that stopped is set up again in Settings.
   const canOpenSettings = isOpen && alert.type === 'channel.push_stopped';
 
@@ -137,6 +138,7 @@ export function AlertRow({
       {(canOpenBankSync ||
         canOpenBudget ||
         canOpenPayments ||
+        canOpenReview ||
         canOpenSettings ||
         canDismiss) && (
         <View
@@ -177,6 +179,15 @@ export function AlertRow({
               onPress={() => navigate('/schedules')}
             >
               <Trans>Open expected payments</Trans>
+            </Button>
+          )}
+          {canOpenReview && (
+            <Button
+              size={size}
+              variant="normal"
+              onPress={() => navigate('/review')}
+            >
+              <Trans>Open Review</Trans>
             </Button>
           )}
           {canOpenSettings && (

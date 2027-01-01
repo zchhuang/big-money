@@ -286,6 +286,11 @@ export function useSearchDestinations(): SearchDestinations {
             t('overdue bills, low account, due soon, reminders, notify'),
           ),
           setting(
+            'held-alerts',
+            t('Bank sync alerts'),
+            t('held back, bank changes, reconciled, notify'),
+          ),
+          setting(
             'phone-notifications',
             t('Phone notifications'),
             t('push notifications, quiet hours, lock screen, phones'),

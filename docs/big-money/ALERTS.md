@@ -15,7 +15,8 @@ count in the navigation (M2). M4.1 adds event alerts and
 watched accounts, a person's timezone and summary time), `balance.low`,
 and keyed digests for the dedupe keys that would name a transaction or an
 account. `budget.limit` (W10.4, 2026-12-17) tells of budgets, with its own
-settings group, and `bill.attention` (W10.4, 2026-12-27) of bills. There is no phone delivery (M3), no settings screen (M4.3) and no
+settings group, `bill.attention` (W10.4, 2026-12-27) of bills, and
+`held.attention` (W10.4, 2026-12-31) of what bank sync holds back. There is no phone delivery (M3), no settings screen (M4.3) and no
 `summary.daily` (M4.4) yet.
 
 ## Where it lives
@@ -36,7 +37,9 @@ settings group, and `bill.attention` (W10.4, 2026-12-27) of bills. There is no p
 | `budget-reports.ts`                                                             | Checks the app's budget report and applies it                                                                               |
 | `sources/bill-attention.ts`                                                     | Pure: the bills the app says need the person to alerts                                                                      |
 | `bill-reports.ts`                                                               | Checks the app's bill report and applies it                                                                                 |
-| `app-reports.ts`                                                                | What both reports share: the day, the currency, plain checks                                                                |
+| `sources/held-attention.ts`                                                     | Pure: what the app says bank sync holds back to one alert                                                                   |
+| `held-reports.ts`                                                               | Checks the app's held-back report and applies it                                                                            |
+| `app-reports.ts`                                                                | What the reports share: the day, the currency, plain checks                                                                 |
 | `sources/backup-attention.ts`                                                   | Pure: the backup job's status to the server owner's alert (W8.2)                                                            |
 | `sources/backup-key-changed.ts`                                                 | Pure: the owner's last key replacement to a `backup.key-changed` event                                                      |
 | `vault-key.ts`                                                                  | The key alerts are sealed with: `PLAID_ENCRYPTION_KEY`, Plaid on or not                                                     |
@@ -50,8 +53,8 @@ settings group, and `bill.attention` (W10.4, 2026-12-27) of bills. There is no p
 loot-core calls the routes from `server/financial/alerts.ts`
 (`alerts-get`, `alerts-mark-read`, `alerts-dismiss`, `alerts-settings-get`,
 `alerts-settings-set`); `server/financial/budget-alerts.ts` adds
-`alerts-budget-report` and `bill-alerts.ts` `alerts-bills-report`, both sent
-through `alert-reports.ts`. The types are `AlertEntity`, `AlertInbox`,
+`alerts-budget-report`, `bill-alerts.ts` `alerts-bills-report` and
+`held-alerts.ts` `alerts-held-report`, all sent through `alert-reports.ts`. The types are `AlertEntity`, `AlertInbox`,
 `AlertSettings` and `AlertSettingsChange` in `types/models/alert.ts`.
 
 Alerts are on exactly when the server has its vault key
@@ -344,6 +347,32 @@ device has it open.
   neither is the first after the type is turned back on.
 - **It ends** (`settled`) when a report no longer has it: paid, moved, or the
   account covers it; or when the type is turned off.
+
+### `held.attention`
+
+Bank sync holds changes back that only the person can let in (W10.4, L074): the
+rows of Review's "Held back by bank sync" list. What is held depends on the
+budget's own rows, so the app works it out from that same list
+(`financial-held-review`), and nothing is told while no device has it open.
+
+- **Which holds** (`waitsForPerson` in `loot-core/src/shared/held.ts`):
+  reconciled, split, in the budget twice, a copy that is not the row bank sync
+  wrote, and a closed account. Not those that clear by themselves: another
+  device's rows still to arrive, and a holding still without a price. Review
+  lists those too, so its count can be higher.
+- **`POST /alerts/held`** `{today, held}`: for each topic its account's name and
+  how many changes it stands for. A topic is the held change; a closed account
+  is one topic, however many transactions its bank still sends. No payee, amount
+  or date is sent. A list that cannot be read is not sent, so what was told
+  stands. A report of a day before one already reported changes nothing.
+- **One alert per budget,** with the count and the accounts. It is new again only
+  when a topic is held that was never told (`told`, and `news` in the variant):
+  fewer of them, or one that comes back, is not news. Severity: `warning`.
+- **The first report of a budget is not news**, as for `budget.limit`, and
+  neither is the first after the type is turned back on.
+- **It ends** (`settled`) when nothing waits for the person, or when the type is
+  turned off. "Keep it as it is" is an answer too: dismissed, it stays hidden
+  until something new is held.
 
 ### `connection.attention`
 
@@ -887,6 +916,6 @@ Alerts:
 - A second channel kind (Web Push or a webhook, M5), per-type channel
   choices, and a self-hosted Bark server.
 - The settings screen (M4.3) and `summary.daily` (M4.4).
-- Budget and bill alerts while no app is open, and scheduled payments counted for one
+- Budget, bill and held-back alerts while no app is open, and scheduled payments counted for one
   category.
-- Held-back bank changes (W10.4), and changed prices of a bill (W4.2 M3).
+- Changed prices of a bill (W4.2 M3).

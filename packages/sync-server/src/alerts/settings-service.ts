@@ -39,9 +39,13 @@ const DEFAULTS: ProfileAlertSettings = {
     categories: [],
   },
   'bill.attention': { enabled: true },
+  'held.attention': { enabled: true },
   'transaction.large': { enabled: true, threshold: DEFAULT_THRESHOLD },
   'balance.low': { enabled: false, accounts: [] },
 };
+
+/** The types that are on or off, with nothing else to choose. */
+const SWITCH_ONLY = ['bill.attention', 'held.attention'] as const;
 
 /** Low balances are watched on bank accounts only (plans/alerts.md M4). */
 // Accounts that hold money: a bank's, and a wallet's (a Venmo balance).
@@ -237,6 +241,11 @@ export function readProfileSettings(
         repository.typeSetting('bill.attention')?.enabled ??
         DEFAULTS['bill.attention'].enabled,
     },
+    'held.attention': {
+      enabled:
+        repository.typeSetting('held.attention')?.enabled ??
+        DEFAULTS['held.attention'].enabled,
+    },
     'transaction.large': {
       enabled: large?.enabled ?? DEFAULTS['transaction.large'].enabled,
       threshold:
@@ -288,12 +297,13 @@ export function createAlertSettingsService(
       if (budget !== undefined) {
         change.profile['budget.limit'] = readBudgetChange(budget);
       }
-      const bills = raw.profile['bill.attention'];
-      if (bills !== undefined) {
-        if (!isRecord(bills) || typeof bills.enabled !== 'boolean') {
+      for (const type of SWITCH_ONLY) {
+        const next = raw.profile[type];
+        if (next === undefined) continue;
+        if (!isRecord(next) || typeof next.enabled !== 'boolean') {
           fail('invalid-alert-settings');
         }
-        change.profile['bill.attention'] = { enabled: bills.enabled };
+        change.profile[type] = { enabled: next.enabled };
       }
       const large = raw.profile['transaction.large'];
       if (large !== undefined) {
@@ -462,12 +472,13 @@ export function createAlertSettingsService(
             now,
           );
         }
-        const bills = change.profile?.['bill.attention'];
-        if (bills) {
+        for (const type of SWITCH_ONLY) {
+          const next = change.profile?.[type];
+          if (!next) continue;
           saveType(
-            'bill.attention',
-            current['bill.attention'].enabled,
-            { enabled: bills.enabled, params: null },
+            type,
+            current[type].enabled,
+            { enabled: next.enabled, params: null },
             now,
           );
         }

@@ -193,6 +193,30 @@ export type BillAttentionPayload = {
 
 export type BillEnding = 'settled' | 'turned-off';
 
+/**
+ * `held.attention`: bank sync holds changes back that only the person can let
+ * in. One alert for a budget, however many it holds. What is held depends on
+ * the budget's rows, so it is the app that reports this.
+ */
+export type HeldAttentionPayload = {
+  /** The budget's file. */
+  budgetId: string;
+  /** How many changes are held back now. */
+  count: number;
+  /** The names of the accounts they are in, where known. */
+  accountNames: string[];
+  /** The person's own day when the app worked it out (YYYY-MM-DD). */
+  asOf: string;
+  /** What was told of already: it is not told again. */
+  told: string[];
+  /** How many times something new was told. */
+  news: number;
+  /** Why a resolved alert ended. */
+  ended?: HeldEnding;
+};
+
+export type HeldEnding = 'settled' | 'turned-off';
+
 /** Every alert type and its payload. A new type is a new entry here. */
 export type AlertPayloads = {
   'connection.attention': ConnectionAttentionPayload;
@@ -202,6 +226,7 @@ export type AlertPayloads = {
   'balance.low': BalanceLowPayload;
   'budget.limit': BudgetLimitPayload;
   'bill.attention': BillAttentionPayload;
+  'held.attention': HeldAttentionPayload;
   'channel.push_stopped': ChannelStoppedPayload;
 };
 
@@ -224,6 +249,7 @@ export const ALERT_TYPES: readonly AlertType[] = [
   'balance.low',
   'budget.limit',
   'bill.attention',
+  'held.attention',
   'channel.push_stopped',
 ];
 
@@ -246,6 +272,7 @@ export type ProfileAlertSettings = {
   /** `enabled` follows from the levels: off when both are never. */
   'budget.limit': { enabled: boolean } & BudgetLimitSettings;
   'bill.attention': { enabled: boolean };
+  'held.attention': { enabled: boolean };
   'transaction.large': { enabled: boolean; threshold: Money };
   'balance.low': {
     enabled: boolean;
@@ -258,6 +285,7 @@ export type SwitchableType = keyof ProfileAlertSettings;
 export const SWITCHABLE_TYPES: readonly SwitchableType[] = [
   'budget.limit',
   'bill.attention',
+  'held.attention',
   'transaction.large',
   'balance.low',
 ];
@@ -287,6 +315,7 @@ export type AlertSettingsChange = {
   profile?: {
     'budget.limit'?: Partial<BudgetLimitSettings>;
     'bill.attention'?: { enabled: boolean };
+    'held.attention'?: { enabled: boolean };
     'transaction.large'?: Partial<ProfileAlertSettings['transaction.large']>;
     'balance.low'?: Partial<ProfileAlertSettings['balance.low']>;
   };

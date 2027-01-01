@@ -42,6 +42,7 @@ import { EncryptionSettings } from './Encryption';
 import { ExperimentalFeatures } from './Experimental';
 import { ExportBudget } from './Export';
 import { FormatSettings } from './Format';
+import { HeldAlerts } from './HeldAlerts';
 import { LanguageSettings } from './LanguageSettings';
 import { MarketData } from './MarketData';
 import { PhoneNotifications } from './PhoneNotifications';
@@ -312,6 +313,7 @@ export function GeneralSettings() {
       </SettingsGroup>
       {serverURL && <BudgetAlerts />}
       {serverURL && <BillAlerts />}
+      {serverURL && <HeldAlerts />}
       {serverURL && <PhoneNotifications />}
       {serverURL && <AiSuggestions />}
       {serverURL && <MarketData />}

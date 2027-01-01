@@ -7,6 +7,7 @@ const SETTINGS_PAGE_BY_ANCHOR = {
   'budget-type': 'general',
   'budget-alerts': 'general',
   'bill-alerts': 'general',
+  'held-alerts': 'general',
   'phone-notifications': 'general',
   'ai-suggestions': 'general',
   'ai-all-names': 'general',

@@ -3,6 +3,12 @@
 Big Money's releases, newest first. `yarn version:bump` writes each entry from
 the notes in `upcoming-release-notes/`; see docs/big-money/RELEASES.md.
 
+## 1.16.0 (2026-12-31)
+
+### Features
+
+- Get an alert when bank sync holds a change back until you review it. ([#249](https://github.com/zchhuang/big-money/pull/249))
+
 ## 1.15.3 (2026-12-30)
 
 ### Bugfixes

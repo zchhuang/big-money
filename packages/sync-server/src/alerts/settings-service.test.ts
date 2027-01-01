@@ -72,6 +72,7 @@ describe('alert settings', () => {
       profile: {
         'budget.limit': BUDGETS,
         'bill.attention': { enabled: true },
+        'held.attention': { enabled: true },
         'transaction.large': {
           enabled: true,
           threshold: { ...usd, minor: '50000' },
@@ -110,6 +111,7 @@ describe('alert settings', () => {
       profile: {
         'budget.limit': BUDGETS,
         'bill.attention': { enabled: true },
+        'held.attention': { enabled: true },
         'transaction.large': {
           enabled: true,
           threshold: { ...usd, minor: '75000' },
@@ -369,6 +371,7 @@ describe('alert settings', () => {
       profile: {
         'budget.limit': BUDGETS,
         'bill.attention': { enabled: true },
+        'held.attention': { enabled: true },
         'transaction.large': {
           enabled: true,
           threshold: { ...usd, minor: '50000' },

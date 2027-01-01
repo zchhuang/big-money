@@ -11,6 +11,7 @@ import type {
   AlertSettingsChange,
   BillAlertReport,
   BudgetAlertReport,
+  HeldAlertReport,
 } from '#types/models';
 
 import { session, settle } from './session';
@@ -70,6 +71,13 @@ export async function sendBudgetAlertReport(report: BudgetAlertReport) {
 export async function sendBillAlertReport(report: BillAlertReport) {
   return alerts<{ raised: number }>((url, headers) =>
     post(`${url}/bills`, report, headers),
+  );
+}
+
+/** Tells the server what bank sync holds back; it decides what is new. */
+export async function sendHeldAlertReport(report: HeldAlertReport) {
+  return alerts<{ raised: number }>((url, headers) =>
+    post(`${url}/held`, report, headers),
   );
 }
 
