@@ -410,12 +410,13 @@ def policy_lines(text: str) -> list[str] | None:
     for line in text.split('\n'):
         if not line.strip(' \t'):
             continue
-        if block_indent is not None and line.startswith(' '):
+        if block_indent is not None:
             depth = len(line) - len(line.lstrip(' '))
-            if depth < block_indent and not line.lstrip(' ').startswith('#'):
-                return None
-            block_indent = block_indent or depth
-            continue
+            if depth and depth >= block_indent:
+                block_indent = block_indent or depth
+                continue
+            # A dedented comment also terminates the scalar.
+            block_indent = None
         if line.lstrip(' ').startswith('#'):
             continue
         key, _, raw = line.partition(':')
@@ -456,15 +457,16 @@ def explicit_invocation(text: str) -> bool | None:
         return None
     explicit = False
     roots = set()
-    child_indent = None
+    child_shape = None
     for line in lines:
         if line.startswith(' '):
             # The supported nested forms are flat lists and flat mappings.
             depth = len(line) - len(line.lstrip(' '))
-            if child_indent is None or child_indent not in (0, depth):
+            is_list = line[depth:].startswith('- ')
+            if child_shape is None or child_shape not in ((), (depth, is_list)):
                 return None
-            child_indent = depth
-            if not line[depth:].startswith('- '):
+            child_shape = (depth, is_list)
+            if not is_list:
                 key, colon, value = line.partition(':')
                 name = policy_key(key)
                 if not colon or not name or name in children or not value.startswith((' ', '\t')):
@@ -476,7 +478,7 @@ def explicit_invocation(text: str) -> bool | None:
         if not colon or not name or name in roots or (value and not value.startswith((' ', '\t'))):
             return None
         roots.add(name)
-        child_indent = None if value else 0
+        child_shape = None if value else ()
         children = set()
         if name != 'disable-model-invocation':
             continue

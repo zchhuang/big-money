@@ -87,3 +87,7 @@
   that still depended on Claude manifests. Verified both and added nested
   indentation cases. The history guide now collects delegate replies and
   confines extraction to Claude transcripts. No private history was read.
+- At `850a11d77` both reviews found malformed mixed collections. Sync
+  now requires consistent indentation and collection type and respects a
+  dedented comment ending a scalar. Confirmed the YAML failures with Ruby
+  and verified policy preservation in four new cases.
