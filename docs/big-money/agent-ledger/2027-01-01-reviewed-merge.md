@@ -107,3 +107,7 @@
   a leading tab before a slash. Scratch runs confirmed that the patch tool
   anchors paths before stripping tabs and CR. Verified the revised guard
   and formatter against those paths and parent segments.
+- At `8670cb2fa` the CLI review cleared the revision. The subagent identified
+  four extra characters Python trims from file names. Confirmed all four
+  against the installed patch tool and matched its Unicode whitespace set.
+  Ordinary and nonbreaking spaces remained covered by the same fixture.

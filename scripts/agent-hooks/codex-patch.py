@@ -11,6 +11,8 @@ import unicodedata
 HOOKS = Path(__file__).resolve().parent
 ROOT = HOOKS.parents[1]
 HEADER = re.compile(r'\*\*\* (Add File|Update File|Delete File|Move to): (.+)')
+# Rust trims Unicode White_Space. Python also strips the filename characters U+001C–U+001F.
+HEADER_SPACE = '\t\n\v\f\r \x85\xa0\u1680\u2028\u2029\u202f\u205f\u3000' + ''.join(map(chr, range(0x2000, 0x200B)))
 MARKER = '@ts-strict-ignore'
 DASHES = str.maketrans({dash: '-' for dash in '‐‑‒–—―−'})
 
@@ -45,7 +47,7 @@ def patch_files(payload):
     for line in args['command'].split('\n'):
         # In an update hunk, leading spaces denote context, even for text
         # that looks like a patch header. Outer headers accept indentation.
-        candidate = line.rstrip() if action in ('Update File', 'Move to') else line.strip()
+        candidate = line.rstrip(HEADER_SPACE) if action in ('Update File', 'Move to') else line.strip(HEADER_SPACE)
         match = HEADER.fullmatch(candidate)
         if not match:
             lines.append(line)

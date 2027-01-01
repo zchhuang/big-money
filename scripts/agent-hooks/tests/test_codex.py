@@ -218,6 +218,16 @@ class CodexHooks(unittest.TestCase):
                 actual.unlink()
                 (self.root / 'formatted').unlink()
 
+    def test_header_trimming_keeps_filename_controls_used_by_the_patch_tool(self):
+        (self.root / 'file.md').write_text('ok\n')
+        for suffix in ('\x1c', '\x1d', '\x1e', '\x1f', '\u00a0', ' '):
+            with self.subTest(suffix=suffix):
+                (self.root / f'file.md{suffix}').write_text('// @ts-strict-ignore\nok\n')
+                patch = (f'*** Begin Patch\n*** Update File: file.md{suffix}\n*** Move to: new.ts\n'
+                         '@@\n-ok\n+export const value = 1\n*** End Patch')
+                expected = 0 if suffix in ('\u00a0', ' ') else 2
+                self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, expected)
+
     def test_single_file_writes_and_edits_use_shared_guards(self):
         target = self.root / 'new.ts'
         self.assertEqual(self.invoke('PreToolUse', 'Write', file_path=str(target), content='// @ts-strict-ignore').returncode, 2)
