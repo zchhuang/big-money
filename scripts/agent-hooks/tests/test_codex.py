@@ -64,6 +64,16 @@ class CodexHooks(unittest.TestCase):
                 patch = f'*** Begin Patch\n*** Update File: old.txt\n*** Move to: new.ts\n@@\n{context}-second\n+third\n*** End Patch'
                 self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
 
+    def test_guard_follows_new_files_through_the_entire_patch(self):
+        patches = [
+            '*** Add File: new.ts\n+ok\n*** Update File: new.ts\n@@\n ok\n+// @ts-strict-ignore',
+            '*** Add File: new.txt\n+// @ts-strict-ignore\n*** Update File: new.txt\n*** Move to: new.ts\n@@\n // @ts-strict-ignore\n+ok',
+        ]
+        for body in patches:
+            with self.subTest(body=body):
+                patch = f'*** Begin Patch\n{body}\n*** End Patch'
+                self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
+
     def test_strictness_applies_to_typescript_modules(self):
         for suffix in ('.mts', '.cts'):
             with self.subTest(suffix=suffix):

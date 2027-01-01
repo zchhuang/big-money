@@ -330,6 +330,14 @@ class Sync(RepoCase):
         self.sync(harnesses=('codex',))
         self.assertFalse(policy.exists())
 
+    def test_codex_sync__ignores_nested_flags_and_description_examples(self) -> None:
+        skill = self.root / '.agents/skills/ship-it'
+        for field in ('metadata:', 'description: |-\n  Use when shipping.'):
+            with self.subTest(field=field):
+                text = SKILL if field == 'metadata:' else SKILL.replace('description: Ships the thing. Use when asked to ship.\n', '')
+                write(skill / 'SKILL.md', text.replace('name:', f'{field}\n  disable-model-invocation: true\nname:'))
+                self.assertEqual(self.sync(harnesses=('codex',), check=True), [])
+
     def test_codex_sync__protects_policy_with_quoted_spaced_or_duplicate_keys(self) -> None:
         skill = self.root / '.agents/skills/ship-it'
         policy = skill / 'agents/openai.yaml'
@@ -374,6 +382,17 @@ class Sync(RepoCase):
         self.assertEqual(self.sync(harnesses=('codex',)), [])
         write(policy, 'policy:\n  other:\n    allow_implicit_invocation: false\n')
         self.assertIn(agent_files.CONFLICT, self.sync(harnesses=('codex',))[0])
+
+    def test_codex_sync__refuses_ambiguous_custom_policy(self) -> None:
+        skill = self.root / '.agents/skills/ship-it'
+        policy = skill / 'agents/openai.yaml'
+        write(skill / 'SKILL.md', SKILL.replace('name:', 'disable-model-invocation: true\nname:'))
+        for duplicate in ('  allow_implicit_invocation : true', '  "allow_implicit_invocation": true', 'policy : {}'):
+            with self.subTest(duplicate=duplicate):
+                custom = f'policy:\n  allow_implicit_invocation: false\n{duplicate}\n'
+                write(policy, custom)
+                self.assertIn(agent_files.CONFLICT, self.sync(harnesses=('codex',))[0])
+                self.assertEqual(policy.read_text(), custom)
 
     def test_codex_sync__leaves_custom_metadata_intact(self) -> None:
         skill = self.root / '.agents/skills/ship-it'

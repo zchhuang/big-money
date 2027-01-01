@@ -65,9 +65,9 @@ The **deep-mode** skill shows the shape. Read it for granularity. Don't copy its
 
 ### 4. Draft the skill
 
-Use the **write-skill** skill to author the skill, then run `python3 scripts/agent_files.py check` and `sync --harness claude --harness codex`. Placement:
+Use the **write-skill** skill to author the skill. Choose the destination first.
 
-- Path: preserve an existing mode skill's category. For a new mode, use `.agents/skills/<handle>/<handle>-mode/SKILL.md` when the repo has an established personal category for that handle. Otherwise default to `.agents/skills/<handle>-mode/SKILL.md` in the project (or the host’s personal skills folder if the user prefers a personal skill). A project mode skill is public in this repo, so it holds working style, never personal or financial details.
+- Path: preserve an existing mode skill's category. For a new mode in Big Money, use `.agents/skills/<handle>-mode/SKILL.md` in the project (or the host’s personal skills folder if the user prefers a personal skill). A project mode skill is public in this repo, so it holds working style, never personal or financial details.
 - Handle: the user's first name or chosen identifier.
 - Frontmatter `description`: trigger on their name + `/<handle>-mode` + "work in their style", not on generic keywords like "write code" or "review PR".
 - Frontmatter formatting: follow `write-skill`'s rules and the checker in `scripts/agent_files.py`. Keep `description` as one YAML scalar. Quote it or use `description: >-` with indented continuation lines when punctuation or wrapping requires it.
@@ -81,7 +81,15 @@ Show the draft to the user and take feedback. Expect multiple iterations. Cut ru
 
 ### 6. Land it
 
+For a repository skill, run `python3 scripts/agent_files.py check` and
+`python3 scripts/agent_files.py sync --harness claude --harness codex`.
 Work in a worktree off main. Commit and open a PR. Don't push to main directly.
+
+For personal skills, keep the files local. Repository sync only handles direct
+children of the project's `.agents/skills/`. For a personal or nested Codex mode,
+set `policy.allow_implicit_invocation` in the skill's `agents/openai.yaml` to
+`false` for explicit-only use or `true` for automatic use. Preserve unrelated
+metadata and verify discovery and invocation policy in the target client.
 
 ## Guardrails
 

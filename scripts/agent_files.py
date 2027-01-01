@@ -406,7 +406,7 @@ def explicit_invocation(text: str) -> bool | None:
     block = text.split('\n---', 1)[0]
     values = []
     for line in block.splitlines():
-        if line.lstrip().startswith('#') or 'disable-model-invocation' not in line:
+        if line.startswith((' ', '\t', '#')) or 'disable-model-invocation' not in line:
             continue
         key, _, value = line.partition(':')
         if unquote(key) != 'disable-model-invocation':
@@ -427,7 +427,8 @@ def custom_policy_matches(text: str, explicit: bool) -> bool:
              if line.strip() and not line.lstrip().startswith('#')]
     if not any('allow_implicit_invocation' in line for line in lines):
         return not explicit
-    if lines.count('policy:') != 1:
+    roots = [line for line in lines if not line.startswith(' ') and unquote(line.partition(':')[0]) == 'policy']
+    if roots != ['policy:'] or sum('allow_implicit_invocation' in line for line in lines) != 1:
         return False
     children = []
     for line in lines[lines.index('policy:') + 1:]:

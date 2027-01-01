@@ -21,7 +21,7 @@ a skill and this page disagree with `AGENTS.md`, `AGENTS.md` wins.
 - When hooks are skipped, read `brain/index.md`, enforce the root and GitHub
   rules directly and run `yarn lint:fix`. Shell writes bypass file hooks. After
   adding, moving or deleting brain notes, refresh the index from the root with
-  `echo '{"tool_input":{"file_path":"brain/index.md"}}' | scripts/agent-hooks/auto-index-brain.sh`.
+  `echo '{"tool_input":{"file_path":"brain/index.md"}}' | CLAUDE_PROJECT_DIR="$PWD" scripts/agent-hooks/auto-index-brain.sh`.
 - Impeccable is installed separately. Use the root guide's setup and test
   server commands. Claude launch profiles and local permission grants stay local.
 

@@ -19,35 +19,62 @@ def run_hook(script, path, content=''):
     return result.returncode
 
 
-def main(payload):
+def patch_files(payload):
     patch = payload['tool_input']['command']
     headers = list(HEADER.finditer(patch))
-    before = payload['hook_event_name'] == 'PreToolUse'
-    status = 0
-    reindex = False
-    source = None
     for index, header in enumerate(headers):
         action, name = header.groups()
         path = (Path(payload['cwd']) / name.strip()).resolve()
+        end = headers[index + 1].start() if index + 1 < len(headers) else len(patch)
+        yield action, path, patch[header.end():end].splitlines()
+
+
+def check_new_files(files):
+    # Follow each destination back to its original file and count the net
+    # change in suppressions across all hunks, including repeated updates.
+    marker = '@ts-strict-ignore'
+    origins = {}
+    source = None
+    for action, path, lines in files:
         if action == 'Update File':
-            source = path if path.is_relative_to(ROOT) else None
+            source = path
         if not path.is_relative_to(ROOT):
             continue
-        if before:
-            if action in ('Add File', 'Move to') and path.suffix in ('.ts', '.tsx', '.mts', '.cts'):
-                end = headers[index + 1].start() if index + 1 < len(headers) else len(patch)
-                lines = patch[header.end():end].splitlines()
-                added = '\n'.join(line[1:] for line in lines if line.startswith('+'))
-                if action == 'Move to' and source and source.is_file():
-                    # A move can retain a suppression outside every patch hunk.
-                    marker = '@ts-strict-ignore'
-                    removed = sum(line.count(marker) for line in lines if line.startswith('-'))
-                    if source.read_bytes().count(marker.encode()) > removed:
-                        added += marker
-                if run_hook('no-strict-ignore-new-file.sh', path, added):
-                    return 2
+        if action == 'Delete File':
+            origins.pop(path, None)
             continue
+        if action == 'Add File':
+            original, delta = None, 0
+        elif action == 'Move to':
+            original, delta = origins.pop(source, (source, 0))
+        else:
+            original, delta = origins.get(path, (path, 0))
+        for line in lines:
+            if line.startswith('+'):
+                delta += line.count(marker)
+            elif line.startswith('-'):
+                delta -= line.count(marker)
+        origins[path] = original, delta
 
+    for path, (original, delta) in origins.items():
+        if path == original or path.suffix not in ('.ts', '.tsx', '.mts', '.cts'):
+            continue
+        if original and original.is_relative_to(ROOT) and original.is_file():
+            delta += original.read_bytes().count(marker.encode())
+        if delta > 0 and run_hook('no-strict-ignore-new-file.sh', path, marker):
+            return 2
+    return 0
+
+
+def main(payload):
+    files = patch_files(payload)
+    if payload['hook_event_name'] == 'PreToolUse':
+        return check_new_files(files)
+    status = 0
+    reindex = False
+    for action, path, _ in files:
+        if not path.is_relative_to(ROOT):
+            continue
         reindex |= path.is_relative_to(ROOT / 'brain')
         if action == 'Delete File' or not path.is_file():
             continue

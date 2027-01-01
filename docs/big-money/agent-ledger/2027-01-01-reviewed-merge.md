@@ -22,3 +22,12 @@
   project. A two-directory test exercises this directly. Sync handles quoted
   or spaced flag keys and reports duplicates. Moves check for suppressions
   that survive outside edited lines as well as newly added ones.
+- At `f4c679a6f` a fresh reviewer reproduced the cross-checkout issue in
+  the manual fallback too. The revised command updated only the intended
+  scratch vault. Sync now ignores nested metadata and description examples
+  when looking for the root invocation flag.
+- The CLI review also identified repeated edits within one patch, duplicate
+  custom policy keys and the limits of repository sync for personal skills.
+  The guard follows changes across the patch, sync reports ambiguous policies,
+  and personal skill instructions cover local metadata. Both test suites
+  passed with these regression cases.
