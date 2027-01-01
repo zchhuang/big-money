@@ -398,6 +398,29 @@ CODEX_EXPLICIT = (
 )
 
 
+def explicit_invocation(text: str) -> bool | None:
+    """Read the frontmatter flag conservatively before changing a generated policy."""
+    meta, _ = parse_frontmatter(text)
+    if not meta:
+        return None
+    block = text.split('\n---', 1)[0]
+    values = []
+    for line in block.splitlines():
+        if line.lstrip().startswith('#') or 'disable-model-invocation' not in line:
+            continue
+        key, _, value = line.partition(':')
+        if unquote(key) != 'disable-model-invocation':
+            if key.strip() in meta:
+                continue
+            return None
+        values.append(re.split(r'\s+#', value, maxsplit=1)[0].strip().lower())
+    if not values:
+        return False
+    if len(values) != 1 or values[0] not in ('true', 'false'):
+        return None
+    return values[0] == 'true'
+
+
 def custom_policy_matches(text: str, explicit: bool) -> bool:
     """Recognize direct boolean settings in block YAML. Leave unfamiliar forms for manual review."""
     lines = [re.split(r'\s+#', line, maxsplit=1)[0].rstrip() for line in text.splitlines()
@@ -427,13 +450,10 @@ def sync_codex_policies(root: Path, skills: list[Path], check: bool) -> list[str
             continue
         if not skill.is_file():
             continue
-        meta, _ = parse_frontmatter(skill.read_text())
-        flag = meta.get('disable-model-invocation', 'false')
-        value = re.split(r'\s+#', as_text(flag), maxsplit=1)[0].lower()
-        if not meta or not isinstance(flag, str) or value not in ('true', 'false'):
+        explicit = explicit_invocation(skill.read_text())
+        if explicit is None:
             changes.append(f'{skill.relative_to(root)}: {CONFLICT}. Check frontmatter and disable-model-invocation')
             continue
-        explicit = value == 'true'
         existing = path.read_text() if path.is_file() else None
         if existing not in (None, CODEX_EXPLICIT):
             if not custom_policy_matches(existing, explicit):

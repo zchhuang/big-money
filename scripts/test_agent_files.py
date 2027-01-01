@@ -330,6 +330,18 @@ class Sync(RepoCase):
         self.sync(harnesses=('codex',))
         self.assertFalse(policy.exists())
 
+    def test_codex_sync__protects_policy_with_quoted_spaced_or_duplicate_keys(self) -> None:
+        skill = self.root / '.agents/skills/ship-it'
+        policy = skill / 'agents/openai.yaml'
+        for key in ('"disable-model-invocation"', 'disable-model-invocation ', "'disable-model-invocation'"):
+            with self.subTest(key=key):
+                write(skill / 'SKILL.md', SKILL.replace('name:', f'{key}: true\nname:'))
+                self.sync(harnesses=('codex',))
+                self.assertTrue(policy.is_file())
+        write(skill / 'SKILL.md', SKILL.replace('name:', 'disable-model-invocation: true\ndisable-model-invocation: false\nname:'))
+        self.assertIn(agent_files.CONFLICT, self.sync(harnesses=('codex',))[0])
+        self.assertTrue(policy.is_file())
+
     def test_codex_sync__retires_only_the_old_generated_skill_links(self) -> None:
         links = self.root / '.codex/skills'
         links.mkdir(parents=True)

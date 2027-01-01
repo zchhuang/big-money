@@ -17,3 +17,8 @@
   and move destinations. Hook tests isolate the caller's environment.
   The checker and hook tests passed after these fixes, including a run with
   a different scratch Claude project configured.
+- Both reviewers reproduced three additional cases at `8ae54fbac`. Codex
+  hooks now use the current checkout even when launched from another Claude
+  project. A two-directory test exercises this directly. Sync handles quoted
+  or spaced flag keys and reports duplicates. Moves check for suppressions
+  that survive outside edited lines as well as newly added ones.

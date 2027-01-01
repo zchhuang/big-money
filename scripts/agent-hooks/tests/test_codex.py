@@ -57,6 +57,13 @@ class CodexHooks(unittest.TestCase):
         clean = patch.replace('-old\n+// @ts-strict-ignore', '-// @ts-strict-ignore\n+export const value = 1')
         self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=clean).returncode, 0)
 
+    def test_new_typescript_destination_cannot_keep_an_existing_suppression(self):
+        (self.root / 'old.txt').write_text('// @ts-strict-ignore\nfirst\nsecond\n')
+        for context in (' // @ts-strict-ignore\n first\n', ' first\n'):
+            with self.subTest(context=context):
+                patch = f'*** Begin Patch\n*** Update File: old.txt\n*** Move to: new.ts\n@@\n{context}-second\n+third\n*** End Patch'
+                self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
+
     def test_strictness_applies_to_typescript_modules(self):
         for suffix in ('.mts', '.cts'):
             with self.subTest(suffix=suffix):
@@ -72,6 +79,18 @@ class CodexHooks(unittest.TestCase):
         note.rename(self.root / 'test.md')
         self.invoke('PostToolUse', 'apply_patch', command='*** Begin Patch\n*** Update File: brain/test.md\n*** Move to: test.md\n@@\n-foo\n+bar\n*** End Patch')
         self.assertNotIn('[[test]]', self.invoke('SessionStart').stdout)
+
+    def test_codex_ignores_inherited_claude_checkout(self):
+        with tempfile.TemporaryDirectory() as other:
+            self.env['CLAUDE_PROJECT_DIR'] = other
+            foreign = Path(other) / 'brain/index.md'
+            foreign.parent.mkdir()
+            foreign.write_text('Other project')
+            (self.root / 'brain/new.md').write_text('Note')
+            patch = '*** Begin Patch\n*** Add File: brain/new.md\n+Note\n*** End Patch'
+            self.invoke('PostToolUse', 'apply_patch', command=patch)
+            self.assertEqual(foreign.read_text(), 'Other project')
+            self.assertIn('[[new]]', self.invoke('SessionStart').stdout)
 
     def test_formatter_sees_only_changed_files_inside_checkout(self):
         binary = self.root / 'node_modules/.bin/oxfmt'

@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$(git rev-parse --show-toplevel)/scripts/agent-hooks/inject-brain.sh\""
+            "command": "unset CLAUDE_PROJECT_DIR && \"$(git rev-parse --show-toplevel)/scripts/agent-hooks/inject-brain.sh\""
           }
         ]
       }
