@@ -207,7 +207,7 @@ class CodexHooks(unittest.TestCase):
         binary.parent.mkdir(parents=True)
         binary.write_text('#!/bin/sh\nprintf "%s" "$2" > formatted\n')
         binary.chmod(0o755)
-        for name in ('link/../new.ts', 'new.t\ts', 'new.t\rs'):
+        for name in ('link/../new.ts', 'new.t\ts', 'new.t\rs', '\t/new.ts', '\r/new.ts', '\t/../new.ts'):
             with self.subTest(name=name):
                 patch = f'*** Begin Patch\n*** Add File: {name}\n+// @ts-strict-ignore\n*** End Patch'
                 self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)

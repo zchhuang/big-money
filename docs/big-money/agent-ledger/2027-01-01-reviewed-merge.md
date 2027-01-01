@@ -103,3 +103,7 @@
   Left the upstream Impeccable launcher alone. Both relative paths were
   identical in the base, so start Codex at the repository root for those
   checks. Verified the fixes with disposable checkout tests.
+- At `9e7da7710` the subagent found no issues. The CLI review identified
+  a leading tab before a slash. Scratch runs confirmed that the patch tool
+  anchors paths before stripping tabs and CR. Verified the revised guard
+  and formatter against those paths and parent segments.

@@ -53,8 +53,11 @@ def patch_files(payload):
         if action:
             yield action, path, lines, is_link
         action, name = match.groups()
-        # apply_patch strips tabs and CR and collapses ".." before following links.
-        target = Path(os.path.normpath(cwd / name.replace('\t', '').replace('\r', '')))
+        # Anchor and collapse parent segments before stripping tabs and CR.
+        # Stripping can reveal new parent segments. Collapse those before
+        # following symlinks, just as apply_patch does.
+        anchored = os.path.normpath(cwd / name)
+        target = Path(os.path.normpath(anchored.replace('\t', '').replace('\r', '')))
         is_link = target.is_symlink()
         path = checkout_path(target)
         lines = []
