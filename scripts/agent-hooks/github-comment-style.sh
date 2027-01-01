@@ -33,24 +33,11 @@ robot=$(printf '\360\237\244\226')
 # within a valid `.tool_input` is fine (nothing to mark).
 fields=$(printf '%s' "$input" | jq -e '.tool_input | objects' 2>/dev/null) ||
   block "Blocked: could not read the hook payload (.tool_input). (scripts/agent-hooks/github-comment-style.sh)"
-body=$(printf '%s' "$fields" | jq -r '.body // empty')
-title=$(printf '%s' "$fields" | jq -r '.title // empty')
-
-# A field passes if it's empty/whitespace-only (nothing to mark) or, after
-# stripping leading whitespace, begins with the robot emoji.
-starts_with_robot() {
-  # ${1%%[![:space:]]*} is the leading whitespace; strip it off the front. A
-  # whitespace-only (or empty) field strips down to "" and passes too.
-  trimmed=${1#"${1%%[![:space:]]*}"}
-  case "$trimmed" in
-    "" | "$robot"*) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-starts_with_robot "$title" ||
-  block "Blocked: GitHub issue titles must start with the robot emoji 🤖 to mark them as agent-authored. Prefix the title with 🤖 and try again. (scripts/agent-hooks/github-comment-style.sh)"
-starts_with_robot "$body" ||
-  block "Blocked: GitHub comments, reviews and issues must start with the robot emoji 🤖 to mark them as agent-authored. Prefix the body with 🤖 and try again. (scripts/agent-hooks/github-comment-style.sh)"
+# The Codex connector sends comment, review and per-file bodies separately.
+printf '%s' "$fields" | jq -e --arg robot "$robot" '
+  [.title, .body, .comment, .review, .file_comments[]?.body]
+  | all(. == null or (type == "string" and (test("^\\s*$") or (sub("^\\s+"; "") | startswith($robot)))))
+' >/dev/null ||
+  block "Blocked: GitHub comments, reviews and issue titles and bodies must start with 🤖. (scripts/agent-hooks/github-comment-style.sh)"
 
 exit 0

@@ -18,6 +18,10 @@ Build a brain snapshot: `sh .agents/skills/meditate/scripts/snapshot.sh brain/ /
 
 ### 2. Locate conversations
 
+For Codex chats, follow the scoped history instructions in `.agents/harness.md`.
+Skip the Claude extractor and use scoped chat references for the analysis
+batches. Skip temporary export cleanup if no export was created.
+
 Find the project conversation directory (Claude Code; other harnesses keep transcripts elsewhere, see `.agents/harness.md`):
 
 ```

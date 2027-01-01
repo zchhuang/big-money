@@ -18,7 +18,7 @@ Name the generated skill `verify-big-money`. Most answers below are already in t
 - **Evidence:** screenshots fit the before and after rules in `.github/agents/pr-and-commit-rules.md`. Plaid flows need sandbox credentials, so mark them `unverified` when none are configured.
 - **Features to seed the map:** budget setup and onboarding, one-offs and the "Outside the month" group, categorization review, recurring activity, and a bank connection. Pick from `docs/big-money/ROADMAP.md` what has shipped.
 
-Then run `python3 scripts/agent_files.py sync --harness claude` and `check`.
+Then run `python3 scripts/agent_files.py sync --harness claude --harness codex` and `check`.
 
 ## 1. Interview the repo, not the user
 

@@ -1,0 +1,8 @@
+name = "deep-agent"
+description = "Take one delegated Big Money task during deep mode. The parent owns the playbook and orchestration."
+developer_instructions = """
+Read .agents/skills/deep-mode/worker.md first, then follow the delegate instructions in
+.claude/agents/deep-agent.md from the repository root. Use the Markdown body only.
+Use the Codex mappings in .agents/harness.md. If a required file is missing, report it
+to the parent and stop. Work within the assigned scope and return evidence to the parent.
+"""

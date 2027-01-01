@@ -106,7 +106,7 @@ Run the full explain flow above (Steps 1-4). You need to understand the architec
 
 ### Step 2 — Spawn Critics
 
-After the explanation is complete, spawn architectural critics. Launch all in a single message:
+After the explanation is complete, spawn architectural critics. Use the Codex panel guidance in `.agents/harness.md` when these models are unavailable. Launch all in a single message:
 
 | Subagent | Seat                                                            |
 | -------- | --------------------------------------------------------------- |

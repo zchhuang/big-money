@@ -66,7 +66,7 @@ Skills rot faster than code, because nothing fails when they are wrong.
 
 ## Test it
 
-1. `python3 scripts/agent_files.py check`, then `python3 scripts/agent_files.py sync --harness claude` to link the new skill.
+1. `python3 scripts/agent_files.py check`, then `python3 scripts/agent_files.py sync --harness claude --harness codex` to link the skill and sync its invocation policy.
 2. In a fresh session, try three requests that should trigger it and two that should not.
 3. Use it on a real task and read the transcript. Find where the agent hesitated, improvised or skipped a step, and fix the skill at that spot.
 4. When it misses in real use, fix it the same day, while you still know why.

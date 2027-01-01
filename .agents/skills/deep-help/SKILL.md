@@ -36,6 +36,6 @@ Principles are notes in `brain/principles/`, indexed in `brain/principles.md`. H
 
 ## 3. Hand back a prompt
 
-Give one prompt, filled in with their real paths and a done check that can pass or fail. Pick from the recipes in [`references/recipes.md`](references/recipes.md). When the prompt is long or unattended, apply [`references/prompting.md`](references/prompting.md): a done predicate, the evidence wanted, and what to stop for.
+In Codex, write skill invocations as `$name`. Give one prompt, filled in with their real paths and a done check that can pass or fail. Pick from the recipes in [`references/recipes.md`](references/recipes.md). When the prompt is long or unattended, apply [`references/prompting.md`](references/prompting.md): a done predicate, the evidence wanted, and what to stop for.
 
 **Reply:** one or two sentences answering the question, then the prompt in a code block.

@@ -19,15 +19,15 @@ If there is code that shows the miss, the code is the ground truth. Use the user
 
 ## 2. Pick the layer: the lowest one that can express the rule
 
-| If the rule can be checked by                | Put it in                                                                                                | Because                                              |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| a linter, a type, a schema, a test           | that tool's config, or a test                                                                            | it cannot be forgotten or argued with                |
-| a pattern on a file path or a shell command  | an agent hook under `scripts/agent-hooks/` (wired in `.claude/settings.json`) or a deny rule in settings | it blocks the action before it happens               |
-| a reviewer reading a diff                    | `.agents/review/rules.md`                                                                                | it is enforced at review, in a fresh context         |
-| a noise complaint ("stop reporting X")       | `.agents/review/do-not-report.md`                                                                        | it removes noise without weakening real rules        |
-| judgment while writing code in certain paths | the matching file in `.agents/guidelines/`                                                               | it loads only when those paths are touched           |
-| judgment that applies everywhere             | `AGENTS.md`                                                                                              | it is read every session, so the bar is highest here |
-| a fact about one package or module           | that package's `AGENTS.md`, or the module's contract doc in `docs/big-money/`                            | it loads when someone works there                    |
+| If the rule can be checked by                | Put it in                                                                                        | Because                                              |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| a linter, a type, a schema, a test           | that tool's config, or a test                                                                    | it cannot be forgotten or argued with                |
+| a pattern on a file path or a shell command  | an agent hook under `scripts/agent-hooks/` (see `.agents/harness.md`) or a deny rule in settings | it blocks the action before it happens               |
+| a reviewer reading a diff                    | `.agents/review/rules.md`                                                                        | it is enforced at review, in a fresh context         |
+| a noise complaint ("stop reporting X")       | `.agents/review/do-not-report.md`                                                                | it removes noise without weakening real rules        |
+| judgment while writing code in certain paths | the matching file in `.agents/guidelines/`                                                       | it loads only when those paths are touched           |
+| judgment that applies everywhere             | `AGENTS.md`                                                                                      | it is read every session, so the bar is highest here |
+| a fact about one package or module           | that package's `AGENTS.md`, or the module's contract doc in `docs/big-money/`                    | it loads when someone works there                    |
 
 Prefer a row higher in the table. Prose is the weakest enforcement: use it only when nothing mechanical can express the rule. If you choose prose where a check was possible, say why.
 

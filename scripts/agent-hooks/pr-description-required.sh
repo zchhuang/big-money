@@ -40,7 +40,7 @@ else
   # this hook exists to stop.
   printf '%s' "$input" | jq -e . >/dev/null 2>&1 || exit 0
   # An update that leaves the description alone has nothing to check.
-  if [ "$(printf '%s' "$input" | jq -r '.tool_name // ""')" = mcp__github__update_pull_request ] &&
+  if printf '%s' "$input" | jq -e '.tool_name == "mcp__github__update_pull_request" or .tool_name == "mcp__codex_apps__github_update_pull_request"' >/dev/null &&
     [ "$(printf '%s' "$input" | jq -r '.tool_input | has("body") and .body != null')" != true ]; then
     exit 0
   fi

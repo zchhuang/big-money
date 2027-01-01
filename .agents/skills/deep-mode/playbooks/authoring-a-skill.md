@@ -2,7 +2,7 @@
 
 **You own the skill's voice.**
 
-1. Use the **write-skill** skill, then run `python3 scripts/agent_files.py check` and `sync --harness claude`.
+1. Use the **write-skill** skill, then run `python3 scripts/agent_files.py check` and `sync --harness claude --harness codex`.
 2. Validate the skill: frontmatter has `name` and `description`, referenced files exist, cross-skill links resolve.
 3. Test cases if structural. Skip if subjective.
 4. Run **Opening a PR**.
