@@ -29,9 +29,11 @@ def main(payload):
         if not path.is_relative_to(ROOT):
             continue
         if before:
-            if action == 'Add File' and path.suffix in ('.ts', '.tsx'):
+            if action in ('Add File', 'Move to') and path.suffix in ('.ts', '.tsx', '.mts', '.cts'):
                 end = headers[index + 1].start() if index + 1 < len(headers) else len(patch)
-                if run_hook('no-strict-ignore-new-file.sh', path, patch[header.end():end]):
+                lines = patch[header.end():end].splitlines()
+                added = '\n'.join(line[1:] for line in lines if line.startswith('+'))
+                if run_hook('no-strict-ignore-new-file.sh', path, added):
                     return 2
             continue
 

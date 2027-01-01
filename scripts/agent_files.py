@@ -28,6 +28,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from textwrap import dedent
 
 SKILLS_DIR = '.agents/skills'
 GUIDELINES_DIR = '.agents/guidelines'
@@ -397,25 +398,45 @@ CODEX_EXPLICIT = (
 )
 
 
+def custom_policy_matches(text: str, explicit: bool) -> bool:
+    """Recognize direct boolean settings in block YAML. Leave unfamiliar forms for manual review."""
+    lines = [re.split(r'\s+#', line, maxsplit=1)[0].rstrip() for line in text.splitlines()
+             if line.strip() and not line.lstrip().startswith('#')]
+    if not any('allow_implicit_invocation' in line for line in lines):
+        return not explicit
+    if lines.count('policy:') != 1:
+        return False
+    children = []
+    for line in lines[lines.index('policy:') + 1:]:
+        if not line.startswith(' '):
+            break
+        children.append(line)
+    flags = re.findall(r'^allow_implicit_invocation: +(true|false)$', dedent('\n'.join(children)), re.M)
+    return flags == ['false' if explicit else 'true']
+
+
 def sync_codex_policies(root: Path, skills: list[Path], check: bool) -> list[str]:
     """Codex discovers .agents/skills directly but uses separate invocation metadata."""
     changes = []
     for folder in skills:
         skill = folder / 'SKILL.md'
+        path = folder / 'agents/openai.yaml'
+        rel = path.relative_to(root).as_posix()
+        if any(item.is_symlink() for item in (folder, skill, path.parent, path)):
+            changes.append(f'{rel}: {CONFLICT}. Check the invocation policy manually')
+            continue
         if not skill.is_file():
             continue
         meta, _ = parse_frontmatter(skill.read_text())
-        explicit = as_text(meta.get('disable-model-invocation')).lower() == 'true'
-        path = folder / 'agents/openai.yaml'
-        rel = path.relative_to(root).as_posix()
-        if folder.is_symlink() or path.is_symlink() or path.parent.is_symlink():
-            changes.append(f'{rel}: {CONFLICT}. Check the invocation policy manually')
+        flag = meta.get('disable-model-invocation', 'false')
+        value = re.split(r'\s+#', as_text(flag), maxsplit=1)[0].lower()
+        if not meta or not isinstance(flag, str) or value not in ('true', 'false'):
+            changes.append(f'{skill.relative_to(root)}: {CONFLICT}. Check frontmatter and disable-model-invocation')
             continue
+        explicit = value == 'true'
         existing = path.read_text() if path.is_file() else None
         if existing not in (None, CODEX_EXPLICIT):
-            # Keep authored metadata. Recognize the standard block form, flag ambiguity.
-            disabled = re.search(r'^policy:\s*\n(?:[ \t]+.*\n)*?[ \t]+allow_implicit_invocation: *false *$', existing, re.M)
-            if bool(disabled) != explicit:
+            if not custom_policy_matches(existing, explicit):
                 changes.append(f'{rel}: {CONFLICT}. Align policy.allow_implicit_invocation with SKILL.md')
             continue
         if explicit == (existing is not None):
@@ -437,12 +458,24 @@ def run_sync(root: Path, harnesses: list[str], check: bool) -> list[str]:
     Anything else with the same name is reported and left alone.
     """
     changes: list[str] = []
+    if (root / '.agents').is_symlink() or (root / SKILLS_DIR).is_symlink():
+        return [f'{SKILLS_DIR}: {CONFLICT}. Refusing to sync through a symlink']
     skills = skill_folders(root=root)
     for harness in harnesses:
+        links_dir = root / f'.{harness}' / 'skills'
         if harness == 'codex':
             changes.extend(sync_codex_policies(root, skills, check))
+            # Retire only exact same-name relative links from the old generator.
+            if links_dir.parent.is_symlink() or links_dir.is_symlink():
+                changes.append(f'.codex/skills: {CONFLICT}. Check legacy links manually')
+            elif links_dir.is_dir():
+                for link in sorted(links_dir.iterdir()):
+                    target = os.path.relpath(root / SKILLS_DIR / link.name, links_dir)
+                    if link.is_symlink() and os.readlink(link) == target:
+                        changes.append(f'.codex/skills/{link.name}: remove legacy skill link')
+                        if not check:
+                            link.unlink()
             continue
-        links_dir = root / f'.{harness}' / 'skills'
         wanted = {folder.name: os.path.relpath(folder, links_dir) for folder in skills}
         for name, target in wanted.items():
             link = links_dir / name

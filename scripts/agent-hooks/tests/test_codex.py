@@ -1,6 +1,7 @@
 """Exercise the project hook commands on Codex payloads in a scratch checkout."""
 
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -17,7 +18,10 @@ class CodexHooks(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(prefix='codex checkout ')
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
-        subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
+        self.env = os.environ.copy()
+        for key in ('CLAUDE_PROJECT_DIR', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE'):
+            self.env.pop(key, None)
+        subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True, env=self.env)
         shutil.copytree(ROOT / 'scripts/agent-hooks', self.root / 'scripts/agent-hooks')
         (self.root / 'brain').mkdir()
         (self.root / 'brain/index.md').write_text('# Brain\n')
@@ -30,7 +34,7 @@ class CodexHooks(unittest.TestCase):
                 continue
             for hook in group['hooks']:
                 result = subprocess.run(['sh', '-c', hook['command']], cwd=self.root, input=json.dumps(payload),
-                                        capture_output=True, text=True)
+                                        capture_output=True, text=True, env=self.env)
                 self.assertIn(result.returncode, (0, 2), result.stderr)
                 if result.returncode == 2:
                     self.assertTrue(result.stderr)
@@ -43,6 +47,21 @@ class CodexHooks(unittest.TestCase):
         patch = '*** Begin Patch\n*** Update File: app.ts\n@@\n+// @ts-strict-ignore\n*** Add File: some file.tsx\n+// @ts-strict-ignore\n*** End Patch'
         self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
         self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch.replace('tsx', 'md')).returncode, 0)
+
+    def test_new_typescript_destination_checks_added_but_not_removed_suppressions(self):
+        source = self.root / 'notes.md'
+        source.write_text('old\n')
+        patch = '*** Begin Patch\n*** Update File: notes.md\n*** Move to: test.ts\n@@\n-old\n+// @ts-strict-ignore\n*** End Patch'
+        self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
+        source.write_text('// @ts-strict-ignore\n')
+        clean = patch.replace('-old\n+// @ts-strict-ignore', '-// @ts-strict-ignore\n+export const value = 1')
+        self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=clean).returncode, 0)
+
+    def test_strictness_applies_to_typescript_modules(self):
+        for suffix in ('.mts', '.cts'):
+            with self.subTest(suffix=suffix):
+                patch = f'*** Begin Patch\n*** Add File: module{suffix}\n+// @ts-strict-ignore\n*** End Patch'
+                self.assertEqual(self.invoke('PreToolUse', 'apply_patch', command=patch).returncode, 2)
 
     def test_start_and_patch_follow_notes_moved_out_of_brain(self):
         note = self.root / 'brain/test.md'

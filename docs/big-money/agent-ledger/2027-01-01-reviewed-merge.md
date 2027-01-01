@@ -10,3 +10,10 @@
 - Checked the existing prompt, review rules, package guide pointers, PR
   template and branch history. The PR records the checks and review for
   the published revision. Remote merge verification follows publication.
+- PR #250's first independent review and CLI review found gaps at `c0986882e`.
+  Reproduced them with scratch files. Sync now protects symlinked paths,
+  handles inline comments and direct policy fields, rejects ambiguous flags
+  and retires only matching legacy links. The patch guard checks new module
+  and move destinations. Hook tests isolate the caller's environment.
+  The checker and hook tests passed after these fixes, including a run with
+  a different scratch Claude project configured.

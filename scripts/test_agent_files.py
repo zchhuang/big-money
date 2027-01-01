@@ -310,6 +310,59 @@ class Sync(RepoCase):
         self.sync(harnesses=('codex',))
         self.assertFalse(policy.exists())
 
+    def test_codex_sync__commented_and_invalid_flags_preserve_explicit_policy(self) -> None:
+        skill = self.root / '.agents/skills/ship-it'
+        policy = skill / 'agents/openai.yaml'
+        def set_flag(value: str) -> None:
+            write(skill / 'SKILL.md', SKILL.replace('name:', f'disable-model-invocation: {value}\nname:'))
+
+        set_flag('true')
+        self.sync(harnesses=('codex',))
+        before = policy.read_text()
+        set_flag('true # user initiated only')
+        self.assertEqual(self.sync(harnesses=('codex',)), [])
+        for value in ('maybe', '', 'true#typo'):
+            with self.subTest(value=value):
+                set_flag(value)
+                self.assertIn(agent_files.CONFLICT, self.sync(harnesses=('codex',))[0])
+                self.assertEqual(policy.read_text(), before)
+        set_flag('false # automatic')
+        self.sync(harnesses=('codex',))
+        self.assertFalse(policy.exists())
+
+    def test_codex_sync__retires_only_the_old_generated_skill_links(self) -> None:
+        links = self.root / '.codex/skills'
+        links.mkdir(parents=True)
+        for name in ('ship-it', 'gone'):
+            (links / name).symlink_to(f'../../.agents/skills/{name}')
+        (links / 'personal').symlink_to('../../.agents/skills/ship-it')
+        write(links / 'local/SKILL.md', SKILL)
+        self.assertEqual(len(self.sync(check=True, harnesses=('codex',))), 2)
+        self.assertTrue((links / 'gone').is_symlink())
+        self.sync(harnesses=('codex',))
+        self.assertEqual(sorted(p.name for p in links.iterdir()), ['local', 'personal'])
+        self.assertEqual(self.sync(check=True, harnesses=('codex',)), [])
+
+    def test_codex_sync__rejects_symlinks_above_the_skill(self) -> None:
+        with tempfile.TemporaryDirectory() as other:
+            base = self.root / '.agents/skills'
+            outside = Path(other) / 'skills'
+            base.rename(outside)
+            base.symlink_to(outside)
+            skill = outside / 'ship-it'
+            write(skill / 'SKILL.md', SKILL.replace('name:', 'disable-model-invocation: true\nname:'))
+            self.assertIn(agent_files.CONFLICT, self.sync(harnesses=('codex',))[0])
+            self.assertFalse((skill / 'agents/openai.yaml').exists())
+
+    def test_codex_sync__checks_only_direct_policy_fields(self) -> None:
+        skill = self.root / '.agents/skills/ship-it'
+        policy = skill / 'agents/openai.yaml'
+        write(skill / 'SKILL.md', SKILL.replace('name:', 'disable-model-invocation: true\nname:'))
+        write(policy, 'policy:\n  allow_implicit_invocation: false # manual\n')
+        self.assertEqual(self.sync(harnesses=('codex',)), [])
+        write(policy, 'policy:\n  other:\n    allow_implicit_invocation: false\n')
+        self.assertIn(agent_files.CONFLICT, self.sync(harnesses=('codex',))[0])
+
     def test_codex_sync__leaves_custom_metadata_intact(self) -> None:
         skill = self.root / '.agents/skills/ship-it'
         policy = skill / 'agents/openai.yaml'
