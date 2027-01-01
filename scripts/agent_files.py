@@ -401,14 +401,23 @@ CODEX_EXPLICIT = (
 def policy_lines(text: str) -> list[str] | None:
     """A quoted example spanning lines could look like a real policy. Fail closed."""
     lines = []
+    in_block = False
     for line in text.split('\n'):
         if not line.strip(' \t') or line.lstrip(' \t').startswith('#'):
             continue
-        value = line.partition(':')[2].strip(' \t')
+        if in_block and line.startswith(' '):
+            continue
+        key, _, raw = line.partition(':')
+        value = raw.strip(' \t')
         if value.startswith(("'", '"')):
-            if not re.fullmatch(r"""(?:'(?:''|[^'])*'|"(?:\\.|[^"\\])*")(?:[ \t]+#.*)?""", value):
+            quoted = re.fullmatch(r"""('(?:''|[^'])*'|"(?:\\.|[^"\\])*")(?:[ \t]+#.*)?""", value)
+            if not quoted:
                 return None
-        lines.append(re.split(r'[ \t]+#', line, maxsplit=1)[0].rstrip(' \t'))
+            line = key + ':' + raw[:len(raw) - len(raw.lstrip(' \t'))] + quoted[1]
+        else:
+            line = re.split(r'[ \t]+#', line, maxsplit=1)[0].rstrip(' \t')
+        in_block = not line.startswith(' ') and line.partition(':')[2].strip(' \t') in ('|', '>', '|-', '>-', '|+', '>+')
+        lines.append(line)
     return lines
 
 
@@ -444,7 +453,7 @@ def explicit_invocation(text: str) -> bool | None:
         name = policy_key(key)
         if not colon or not name:
             return None
-        allows_children = value.strip(' \t') in ('', '|', '>', '|-', '>-', '|+', '>+')
+        allows_children = not value
         if name != 'disable-model-invocation':
             continue
         if explicit is not None:
@@ -457,35 +466,40 @@ def explicit_invocation(text: str) -> bool | None:
 
 
 def custom_policy_matches(text: str, explicit: bool) -> bool:
-    """Recognize direct boolean settings in block YAML. Leave unfamiliar forms for manual review."""
+    """Accept two simple block mappings. Richer hand-authored YAML needs manual review."""
     lines = policy_lines(text)
-    if lines is None:
+    if not lines:
         return False
-    if lines and lines[0] == '---':
+    if lines[0] == '---':
         lines = lines[1:]
     if lines and lines[-1] == '...':
         lines = lines[:-1]
-    lines = dedent('\n'.join(lines)).split('\n')
-    top = [line for line in lines if not line.startswith(' ')]
-    if any(not re.fullmatch(r'[a-zA-Z_][\w-]*:(?:[ \t]+.*)?', line) for line in top):
-        return False
-    roots = [line for line in top if line.startswith('policy:')]
-    if not roots:
-        return not explicit
-    if roots != ['policy:']:
-        return False
-    children = []
-    for line in lines[lines.index('policy:') + 1:]:
+    sections = {}
+    section = None
+    for line in dedent('\n'.join(lines)).split('\n'):
         if not line.startswith(' '):
-            break
-        children.append(line)
-    # Only a single direct boolean is in the generated policy schema.
-    # Leave richer policy blocks for manual review without rewriting them.
-    if len(children) != 1:
-        return False
-    key, _, value = children[0].partition(':')
-    expected = 'false' if explicit else 'true'
-    return policy_key(key) == 'allow_implicit_invocation' and policy_boolean(value) == expected
+            if line not in ('interface:', 'policy:') or line in sections:
+                return False
+            section = line
+            sections[section] = set()
+            indent = None
+            continue
+        key, colon, value = line.partition(':')
+        name = policy_key(key)
+        depth = len(key) - len(key.lstrip(' '))
+        if not section or not colon or not name or name in sections[section]:
+            return False
+        if indent is not None and indent != depth:
+            return False
+        indent = depth
+        sections[section].add(name)
+        if section == 'policy:':
+            expected = 'false' if explicit else 'true'
+            if name != 'allow_implicit_invocation' or policy_boolean(value) != expected:
+                return False
+        elif not re.fullmatch(r"""[ \t]+(?:'(?:''|[^'])*'|"(?:\\.|[^"\\])*"|[\w./][\w ./_-]*)""", value):
+            return False
+    return all(sections.values()) and ('policy:' in sections or not explicit)
 
 
 def sync_codex_policies(root: Path, skills: list[Path], check: bool) -> list[str]:

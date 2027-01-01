@@ -343,6 +343,13 @@ class Sync(RepoCase):
                 self.assertTrue(any(agent_files.CONFLICT in change for change in self.sync(harnesses=('codex',))))
                 self.assertEqual(policy.read_text(), agent_files.CODEX_EXPLICIT)
 
+    def test_codex_sync__leaves_folded_description_prose_alone(self) -> None:
+        skill = self.root / '.agents/skills/ship-it'
+        write(skill / 'SKILL.md', SKILL.replace('description: Ships the thing. Use when asked to ship.',
+            'description: >-\n  Use for requests like: "ship this" or "open a PR".\ndisable-model-invocation: true'))
+        self.sync(harnesses=('codex',))
+        self.assertTrue((skill / 'agents/openai.yaml').is_file())
+
     def test_codex_sync__ignores_nested_flags_and_description_examples(self) -> None:
         skill = self.root / '.agents/skills/ship-it'
         for field in ('metadata:', 'description: |-\n  Use when shipping.'):
@@ -439,9 +446,13 @@ class Sync(RepoCase):
         self.assertIn(agent_files.CONFLICT, self.sync(harnesses=('codex',))[0])
         self.assertEqual(policy.read_text(), custom)
         example = 'interface:\n  short_description: "Example\npolicy:\n  allow_implicit_invocation: false # end"\n'
-        write(policy, example)
-        self.assertTrue(any(agent_files.CONFLICT in change for change in self.sync(harnesses=('codex',))))
-        self.assertEqual(policy.read_text(), example)
+        for value in (example, example.replace(': "Example', ':\n    "Example'),
+                      example.replace(': "Example', ': &value "Example'),
+                      example.replace('interface:\n  ', 'interface: {').rstrip() + '}'):
+            with self.subTest(value=value):
+                write(policy, value)
+                self.assertTrue(any(agent_files.CONFLICT in change for change in self.sync(harnesses=('codex',))))
+                self.assertEqual(policy.read_text(), value)
         write(policy, custom + 'policy:\n  allow_implicit_invocation: false\n')
         self.assertEqual(self.sync(harnesses=('codex',)), [])
 

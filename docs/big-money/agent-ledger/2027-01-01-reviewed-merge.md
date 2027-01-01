@@ -72,3 +72,8 @@
   Ruby YAML and connector fixtures. Declined the context replacement claim.
   The installed patch tool preserved the Unicode dashes in unchanged lines
   in the reported example and variants, so no literal suppression resulted.
+- At `c14849fac` reviewers found that quoted examples could also start
+  on a continuation line, in a flow collection or after an anchor.
+  Custom metadata checks now require simple interface and policy blocks.
+  Source checks skip prose inside folded and literal descriptions. Verified
+  all reported examples, including valid quotes in a folded description.
