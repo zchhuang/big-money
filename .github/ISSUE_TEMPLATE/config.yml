@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Bank-sync issues
-    url: https://discord.gg/pRYNYr4W5A
-    about: Is bank-sync not working? Returning too much or too few information? Reach out to the community on Discord.
-  - name: Translations
-    url: https://hosted.weblate.org/projects/actualbudget/actual/
-    about: Found a string that needs a better translation? Add your suggestion or upvote an existing one in Weblate.
+  - name: Report a security vulnerability privately
+    url: https://github.com/zchhuang/big-money/security/advisories/new
+    about: Use a private report for security concerns or suspected exposure of sensitive data.
+  - name: Set up a test server or contribute a change
+    url: https://github.com/zchhuang/big-money/blob/main/CONTRIBUTING.md
+    about: Run Big Money on your machine, test a fix, and prepare a pull request.
