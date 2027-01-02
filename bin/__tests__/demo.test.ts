@@ -35,7 +35,6 @@ describe('local demo launcher', () => {
     try {
       await expect(
         runDemo(
-          '.',
           async () => {
             throw new Error('started installation');
           },
@@ -79,13 +78,13 @@ describe('local demo launcher', () => {
             `
           import { runDemo } from ${JSON.stringify(launcher.href)};
           process.stdin.once('data', () => process.emit('SIGTERM', 'SIGTERM'));
-          await runDemo(process.cwd(), async web => {
+          await runDemo(async web => {
             console.log(web);
             if ('${stage}' === 'preparation') {
               console.error('preparing');
               await new Promise(resolve => setTimeout(resolve, 500));
             }
-            return async () => console.log('opened');
+            return { root: process.cwd(), showDemo: async () => console.log('opened') };
           }, true, ${port});
         `,
           ],
@@ -140,13 +139,15 @@ describe('local demo launcher', () => {
       );
       await expect(
         runDemo(
-          root,
           async web => {
             data = dirname(web);
-            return async (url, _smoke, signal) => {
-              const closed = once(signal, 'abort');
-              await fetch(url);
-              await closed;
+            return {
+              root,
+              showDemo: async (url, _smoke, signal) => {
+                const closed = once(signal, 'abort');
+                await fetch(url);
+                await closed;
+              },
             };
           },
           false,
@@ -192,20 +193,22 @@ describe('local demo launcher', () => {
       );
       await expect(
         runDemo(
-          root,
           async webRoot => {
             data = dirname(webRoot);
             expect(isAbsolute(webRoot)).toBe(true);
-            return async url => {
-              const settings = await (await fetch(url)).json();
-              expect(settings).toEqual({
-                config: join(data, 'config.json'),
-                users: join(data, 'user-files'),
-                web: webRoot,
-                sandbox: 'sandbox',
-                inheritedSecrets: false,
-              });
-              throw new Error('browser unavailable');
+            return {
+              root,
+              showDemo: async url => {
+                const settings = await (await fetch(url)).json();
+                expect(settings).toEqual({
+                  config: join(data, 'config.json'),
+                  users: join(data, 'user-files'),
+                  web: webRoot,
+                  sandbox: 'sandbox',
+                  inheritedSecrets: false,
+                });
+                throw new Error('browser unavailable');
+              },
             };
           },
           true,

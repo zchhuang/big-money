@@ -38,8 +38,10 @@ type ShowDemo = (
 ) => Promise<void>;
 
 export async function runDemo(
-  root: string,
-  prepare: (webRoot: string, signal: AbortSignal) => Promise<ShowDemo>,
+  prepare: (
+    webRoot: string,
+    signal: AbortSignal,
+  ) => Promise<{ root: string; showDemo: ShowDemo }>,
   smoke: boolean,
   port = 5007,
 ) {
@@ -57,7 +59,7 @@ export async function runDemo(
   process.once('SIGTERM', stop);
   try {
     const env = demoEnvironment(dir, port);
-    const showDemo = await prepare(env.ACTUAL_WEB_ROOT, abort.signal);
+    const { root, showDemo } = await prepare(env.ACTUAL_WEB_ROOT, abort.signal);
     abort.signal.throwIfAborted();
     const server = spawn(
       process.execPath,

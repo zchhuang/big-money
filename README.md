@@ -26,9 +26,10 @@ cd big-money
 node bin/demo.mts
 ```
 
-Leave port 5007 free. The first run needs an internet connection to install
-dependencies and Playwright's Chromium. Allow time for the web build. The
-launcher starts a local server and opens **Test Budget** in a separate browser
+Leave port 5007 free. Each run builds the current commit in a temporary
+checkout, so uncommitted changes stay out of the demo. Allow a few GB of
+free space and an internet connection for dependencies and Playwright's
+Chromium. The launcher starts a local server and opens **Test Budget** in a separate browser
 window. Open **Budget** to explore spending by category, or **Portfolio** to
 inspect sample holdings.
 

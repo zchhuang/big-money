@@ -125,6 +125,7 @@ actual.config.js
 !.env.*.example
 packages/sync-server/.server.lock.sqlite*
 .local-data/
+big-money-demo-*/
 
 # Agent working notes (debug logs, diff explanations); may contain personal data
 notes/

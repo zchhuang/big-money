@@ -11,6 +11,7 @@
 **/.env
 **/.env.*
 **/.local-data
+**/big-money-demo-*
 **/.claude/worktrees
 **/.server.lock.sqlite*
 **/*.key
@@ -23,6 +24,3 @@ packages/sync-server/user-files
 packages/sync-server/server-files
 packages/sync-server/backups
 packages/desktop-client/locale
-packages/*/build
-packages/*/lib-dist
-packages/*/dist

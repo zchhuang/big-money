@@ -53,3 +53,20 @@ An intercepted HTTP 503 on the fixture stopped an interactive run with
 exit status 1 before it printed “Demo ready”. The relative-path regression
 failed before the fix. All five launcher tests and a full smoke run with
 `TMPDIR=.` and `PUBLIC_URL=/app/` passed afterward.
+
+## Independent review of `a9af43ff7`
+
+The fresh reviewer reproduced both a failed HTTP request and a successful
+HTTP response containing an application error. Both stopped the launcher.
+The CLI review found two build interactions.
+
+- The nested browser build replaces the worker used by a development
+  server. The launcher now installs and builds in a temporary local clone
+  of the current commit. A smoke run with no global Yarn, a relative temp
+  directory and a custom public URL preserved sentinel development worker
+  and sync-server files and left no installation in the original checkout.
+  This costs a fresh install and a few GB of temporary disk per run.
+- Two existing Dockerfiles consume prebuilt assets. A disposable Docker
+  context check failed before restoring those inputs and passed afterward
+  with both builds present and local environment and lock files excluded.
+  The documented quick start still built and served the app as UID 1001.
