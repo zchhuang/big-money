@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
   existsSync,
@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -173,7 +173,11 @@ describe('local demo launcher', () => {
     await once(server, 'close');
     let data = '';
     try {
-      vi.stubEnv('TMPDIR', '.');
+      const temp = join(root, 'untracked');
+      mkdirSync(temp);
+      for (const key of ['TMPDIR', 'TEMP', 'TMP']) {
+        vi.stubEnv(key, relative(process.cwd(), temp));
+      }
       vi.stubEnv('ACTUAL_CONFIG_PATH', join(root, 'personal.json'));
       vi.stubEnv('ACTUAL_USER_FILES', root);
       vi.stubEnv('PLAID_SECRET', 'outside-demo');
@@ -198,8 +202,19 @@ describe('local demo launcher', () => {
       );
       await expect(
         runDemo(
-          async webRoot => {
+          async (webRoot, _signal, buildEnv) => {
             data = dirname(webRoot);
+            // Yarn must be able to write to the caller's temp directory even
+            // when the relative directory does not exist in the checkout.
+            const built = execFileSync(
+              process.execPath,
+              [
+                '-e',
+                "process.stdout.write(require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'build-')))",
+              ],
+              { cwd: root, env: buildEnv, encoding: 'utf8' },
+            );
+            expect(dirname(built)).toBe(temp);
             expect(isAbsolute(webRoot)).toBe(true);
             return {
               root,

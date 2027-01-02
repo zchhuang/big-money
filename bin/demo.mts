@@ -22,7 +22,7 @@ if (cache && cache !== '0') {
 }
 
 try {
-  await runDemo(async (webRoot, signal) => {
+  await runDemo(async (webRoot, signal, buildEnv) => {
     const root = resolve(dirname(webRoot), 'source');
     const execute = async (
       command: string,
@@ -34,7 +34,7 @@ try {
       const child = spawn(command, args, {
         cwd,
         stdio: 'inherit',
-        env: { ...process.env, ...env },
+        env: { ...buildEnv, ...env },
       });
       const cancel = () => {
         child.kill();

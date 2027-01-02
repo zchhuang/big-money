@@ -80,3 +80,12 @@ A hangup regression failed before the fix. All seven launcher tests passed
 afterward. Sending SIGHUP during a real install returned 1 and cleanup
 removed the checkout. A new Chromium download into a relative cache
 followed by the full smoke run passed.
+
+## Independent review of `184085ea4`
+
+The fresh reviewer reported no actionable defects. The CLI review identified
+a relative temporary path that existed only in the calling checkout. A real
+install with `TMPDIR=./.local-data` failed while linking dependencies in
+the disposable checkout. Passing absolute temporary paths to build tools
+fixed the install. The child-process regression and full browser smoke test
+passed, and the demo checkout was removed.

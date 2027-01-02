@@ -41,6 +41,7 @@ export async function runDemo(
   prepare: (
     webRoot: string,
     signal: AbortSignal,
+    buildEnv: NodeJS.ProcessEnv,
   ) => Promise<{ root: string; showDemo: ShowDemo }>,
   smoke: boolean,
   port = 5007,
@@ -52,14 +53,22 @@ export async function runDemo(
   probe.close();
   await once(probe, 'close');
 
-  const dir = await mkdtemp(resolve(tmpdir(), 'big-money-demo-'));
+  const temp = resolve(tmpdir());
+  const dir = await mkdtemp(join(temp, 'big-money-demo-'));
   const abort = new AbortController();
   const stop = () => abort.abort();
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
   for (const signal of signals) process.on(signal, stop);
   try {
     const env = demoEnvironment(dir, port);
-    const { root, showDemo } = await prepare(env.ACTUAL_WEB_ROOT, abort.signal);
+    // Preparation changes cwd. Resolve the caller's temp path once for
+    // Node, Yarn and native dependency builds on every platform.
+    const buildEnv = { ...process.env, TMPDIR: temp, TMP: temp, TEMP: temp };
+    const { root, showDemo } = await prepare(
+      env.ACTUAL_WEB_ROOT,
+      abort.signal,
+      buildEnv,
+    );
     abort.signal.throwIfAborted();
     const server = spawn(
       process.execPath,
