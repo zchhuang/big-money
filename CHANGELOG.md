@@ -3,6 +3,21 @@
 Big Money's releases, newest first. `yarn version:bump` writes each entry from
 the notes in `upcoming-release-notes/`; see docs/big-money/RELEASES.md.
 
+## 1.17.0 (2027-01-01)
+
+### Enhancements
+
+- Try Big Money with a temporary budget and sample investments without connecting a bank. ([#251](https://github.com/zchhuang/big-money/pull/251))
+
+### Bugfixes
+
+- Say on Wealth when a month has no budget yet, instead of that every category is within its balance ([#252](https://github.com/zchhuang/big-money/pull/252))
+
+### Maintenance
+
+- Bring the shared agent workflows and repository checks to Codex. ([#250](https://github.com/zchhuang/big-money/pull/250))
+- Require an independent review of each new PR revision before an authorized agent merge. ([#250](https://github.com/zchhuang/big-money/pull/250))
+
 ## 1.16.0 (2026-12-31)
 
 ### Features
