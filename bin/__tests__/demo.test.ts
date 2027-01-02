@@ -48,9 +48,14 @@ describe('local demo launcher', () => {
     }
   });
 
-  it.each(['preparation', 'startup'])(
-    'rejects an interruption during %s without opening a browser',
-    async stage => {
+  it.each([
+    ['preparation', 'SIGTERM'],
+    ['startup', 'SIGTERM'],
+    ['preparation', 'SIGHUP'],
+    ['startup', 'SIGINT'],
+  ])(
+    'rejects an interruption during %s from %s without opening a browser',
+    async (stage, interrupt) => {
       const root = mkdtempSync(join(tmpdir(), 'demo-test-'));
       const entry = join(root, 'packages/sync-server/build/app.js');
       const { server, port } = await reservePort();
@@ -77,7 +82,7 @@ describe('local demo launcher', () => {
             '-e',
             `
           import { runDemo } from ${JSON.stringify(launcher.href)};
-          process.stdin.once('data', () => process.emit('SIGTERM', 'SIGTERM'));
+          process.stdin.once('data', () => process.emit('${interrupt}', '${interrupt}'));
           await runDemo(async web => {
             console.log(web);
             if ('${stage}' === 'preparation') {

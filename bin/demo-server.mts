@@ -55,8 +55,8 @@ export async function runDemo(
   const dir = await mkdtemp(resolve(tmpdir(), 'big-money-demo-'));
   const abort = new AbortController();
   const stop = () => abort.abort();
-  process.once('SIGINT', stop);
-  process.once('SIGTERM', stop);
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+  for (const signal of signals) process.on(signal, stop);
   try {
     const env = demoEnvironment(dir, port);
     const { root, showDemo } = await prepare(env.ACTUAL_WEB_ROOT, abort.signal);
@@ -111,8 +111,10 @@ export async function runDemo(
       await closed;
     }
   } finally {
-    process.off('SIGINT', stop);
-    process.off('SIGTERM', stop);
-    await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+    try {
+      await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+    } finally {
+      for (const signal of signals) process.off(signal, stop);
+    }
   }
 }

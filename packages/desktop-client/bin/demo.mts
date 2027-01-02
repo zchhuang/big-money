@@ -18,6 +18,7 @@ export async function showDemo(
     args: ['--window-size=1280,840'],
     handleSIGINT: false,
     handleSIGTERM: false,
+    handleSIGHUP: false,
   });
   const close = () => {
     void browser.close();

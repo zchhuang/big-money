@@ -11,6 +11,16 @@ import { runDemo } from './demo-server.mts';
 
 const source = resolve(import.meta.dirname, '..');
 
+// Yarn installs in the temporary checkout. Playwright launches in this
+// process, so both must agree on the browser cache before either starts.
+const cache = process.env.PLAYWRIGHT_BROWSERS_PATH;
+if (cache && cache !== '0') {
+  process.env.PLAYWRIGHT_BROWSERS_PATH = resolve(
+    process.env.INIT_CWD || process.cwd(),
+    cache,
+  );
+}
+
 try {
   await runDemo(async (webRoot, signal) => {
     const root = resolve(dirname(webRoot), 'source');

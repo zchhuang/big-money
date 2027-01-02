@@ -17,7 +17,7 @@ Based on `562931302`. This work covers public onboarding and developer tooling.
 ## Verification
 
 A fresh checkout ran `node bin/demo.mts --smoke` through signup, Test Budget
-and the HTMX holding. Five launcher tests passed, covering an occupied port, browser
+and the HTMX holding. Seven launcher tests passed, covering an occupied port, browser
 failure, interrupted preparation and startup, and an unexpected server exit. Both Budget Check regression tests passed.
 The exercise passed two proposed examples, failed the intended cross-month
 case and passed all six checks with a corrected scratch copy.
@@ -70,3 +70,13 @@ The CLI review found two build interactions.
   context check failed before restoring those inputs and passed afterward
   with both builds present and local environment and lock files excluded.
   The documented quick start still built and served the app as UID 1001.
+
+## Independent review of `fe02b6b02`
+
+The fresh review found no actionable issues. The CLI review found that
+terminal hangups could leave a temporary checkout behind and a relative
+Playwright browser cache could resolve differently for install and launch.
+A hangup regression failed before the fix. All seven launcher tests passed
+afterward. Sending SIGHUP during a real install returned 1 and cleanup
+removed the checkout. A new Chromium download into a relative cache
+followed by the full smoke run passed.
