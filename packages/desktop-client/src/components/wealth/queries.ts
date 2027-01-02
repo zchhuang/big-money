@@ -103,8 +103,11 @@ export const wealthQueries = {
         return {
           month,
           // Spending is stored negative, and so is the envelope budget.
-          spent: Math.max(0, -figure('total-spent')),
-          budgeted: Math.abs(figure('total-budgeted')),
+          spent: Math.max(0, 0 - figure('total-spent')),
+          budgeted:
+            budgetType === 'tracking'
+              ? figure('total-budgeted')
+              : 0 - figure('total-budgeted'),
           over: categories.list
             .map(({ id, name }) => ({ name, left: figure(`leftover-${id}`) }))
             .filter(({ left }) => left < 0)

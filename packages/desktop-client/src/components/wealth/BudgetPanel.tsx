@@ -27,13 +27,15 @@ export function BudgetPanel() {
   );
   if (!data) return null;
   const { month, spent, budgeted, over } = data;
+  const monthName = monthUtils.format(month, 'MMMM', locale);
+  // On the first of a month every budget is still 0: nothing is within it, and
+  // whatever was spent is not over it.
+  const hasBudget = budgeted > 0;
   const names = over.slice(0, SHOWN).join(', ');
   const more = over.length - SHOWN;
   return (
     <WealthPanel
-      title={t('{{month}} budget', {
-        month: monthUtils.format(month, 'MMMM', locale),
-      })}
+      title={t('{{month}} budget', { month: monthName })}
       action={
         <Link variant="internal" to="/budget">
           <Trans>Budget</Trans>
@@ -44,19 +46,23 @@ export function BudgetPanel() {
         <PrivacyFilter>
           <span style={{ fontSize: 18 }}>{format(spent, 'financial')}</span>{' '}
           <span style={{ color: theme.pageTextSubdued }}>
-            {t('of {{amount}}', { amount: format(budgeted, 'financial') })}
+            {hasBudget
+              ? t('of {{amount}}', { amount: format(budgeted, 'financial') })
+              : t('spent')}
           </span>
         </PrivacyFilter>
       </span>
       <span style={{ fontSize: 12, color: theme.pageTextSubdued }}>
-        {over.length === 0
-          ? t('Every category is within its balance.')
-          : more > 0
-            ? t('Overspent: {{names}} and {{count}} more', {
-                names,
-                count: more,
-              })
-            : t('Overspent: {{names}}', { names })}
+        {!hasBudget
+          ? t('No budget for {{month}} yet.', { month: monthName })
+          : over.length === 0
+            ? t('Every category is within its balance.')
+            : more > 0
+              ? t('Overspent: {{names}} and {{count}} more', {
+                  names,
+                  count: more,
+                })
+              : t('Overspent: {{names}}', { names })}
       </span>
     </WealthPanel>
   );

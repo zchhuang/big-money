@@ -474,7 +474,8 @@ home.
 - **Disagreement:** where the bank's last reading and the rows here differ,
   needs attention shows both, the reading's date, and which one counts. The
   budget's total does, once the account has a starting balance.
-- **Side column:** needs attention, recent changes, this month's budget. Only
+- **Side column:** needs attention, recent changes, this month's budget, which
+  says so when nothing is budgeted yet rather than that all is within it. Only
   the first expired login is a Primary button.
 
 **What it's made of** (`/wealth/made-of`): a Stat Strip of net worth and each

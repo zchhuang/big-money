@@ -2,7 +2,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 
 import type { SyncedPrefs } from '@actual-app/core/types/prefs';
 import { onlineManager } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import {
@@ -92,6 +92,7 @@ beforeEach(() => {
       { name: 'budget201701!leftover-food', value: -500 },
       { name: 'budget201701!leftover-fun', value: 700 },
     ],
+    'tracking-budget-month': [],
     'get-categories': {
       grouped: [],
       list: [
@@ -323,6 +324,36 @@ describe('WealthPage', () => {
     expect(panel).toHaveTextContent('Overspent: Food');
     expect(panel).not.toHaveTextContent('Fun');
   });
+
+  it.each([
+    ['envelope', 'envelope-budget-month', 2_500],
+    ['tracking', 'tracking-budget-month', -2_500],
+  ] as const)(
+    'says a month has no budget rather than that all is well (%s)',
+    async (budgetType, reply, negativeTotal) => {
+      const cells = (budgeted: number, food: number) => [
+        { name: 'budget201701!total-spent', value: -16_200 },
+        { name: 'budget201701!total-budgeted', value: budgeted },
+        { name: 'budget201701!leftover-food', value: food },
+      ];
+      // Spent from last month's money, past it, and with money taken out.
+      for (const [budgeted, food] of [
+        [0, 700],
+        [0, -500],
+        [negativeTotal, -500],
+      ]) {
+        replies[reply] = cells(budgeted, food);
+        renderPage({ budgetType });
+        const panel = await screen.findByRole('region', {
+          name: 'January budget',
+        });
+        expect(panel).toHaveTextContent('162.00 spent');
+        expect(panel).toHaveTextContent('No budget for January yet.');
+        expect(panel).not.toHaveTextContent(/within its balance|Overspent/);
+        cleanup();
+      }
+    },
+  );
 
   it('works from the budget alone without a bank server', async () => {
     const error = { error: 'financial-not-configured' };
