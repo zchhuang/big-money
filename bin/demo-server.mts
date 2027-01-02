@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const host = '127.0.0.1';
@@ -50,7 +50,7 @@ export async function runDemo(
   probe.close();
   await once(probe, 'close');
 
-  const dir = await mkdtemp(join(tmpdir(), 'big-money-demo-'));
+  const dir = await mkdtemp(resolve(tmpdir(), 'big-money-demo-'));
   const abort = new AbortController();
   const stop = () => abort.abort();
   process.once('SIGINT', stop);

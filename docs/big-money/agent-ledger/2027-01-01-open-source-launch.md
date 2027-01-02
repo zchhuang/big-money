@@ -42,3 +42,14 @@ data, existing volume migration or deployment was tested.
   the next command and returned exit status 1.
 - The issue links need GitHub Issues enabled when the new forms reach the
   default branch. Private vulnerability reporting is already enabled.
+
+## Independent review of `1c08419ad`
+
+The fresh reviewer found no blockers. The CLI review identified three
+environment and readiness cases. The launcher now checks the investment
+fixture response in both modes, builds the worker for the local site root,
+and resolves the temporary path before switching working directories.
+An intercepted HTTP 503 on the fixture stopped an interactive run with
+exit status 1 before it printed “Demo ready”. The relative-path regression
+failed before the fix. All five launcher tests and a full smoke run with
+`TMPDIR=.` and `PUBLIC_URL=/app/` passed afterward.

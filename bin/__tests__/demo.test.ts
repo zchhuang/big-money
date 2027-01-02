@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -167,6 +167,7 @@ describe('local demo launcher', () => {
     await once(server, 'close');
     let data = '';
     try {
+      vi.stubEnv('TMPDIR', '.');
       vi.stubEnv('ACTUAL_CONFIG_PATH', join(root, 'personal.json'));
       vi.stubEnv('ACTUAL_USER_FILES', root);
       vi.stubEnv('PLAID_SECRET', 'outside-demo');
@@ -194,6 +195,7 @@ describe('local demo launcher', () => {
           root,
           async webRoot => {
             data = dirname(webRoot);
+            expect(isAbsolute(webRoot)).toBe(true);
             return async url => {
               const settings = await (await fetch(url)).json();
               expect(settings).toEqual({

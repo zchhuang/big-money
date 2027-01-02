@@ -58,7 +58,19 @@ export async function showDemo(
     await page.getByTestId('budget-name').waitFor();
     await account.switchFile();
     console.log('Loading the sample budget and investments…');
-    await page.goto('/dev/demo?portfolio=1');
+    // The app can still open Wealth after a failed fixture request.
+    const [fixture] = await Promise.all([
+      page.context().waitForEvent('response', {
+        timeout: 60_000,
+        predicate: response =>
+          response.url() === baseURL + '/financial/dev/portfolio-fixture' &&
+          response.request().method() === 'POST',
+      }),
+      page.goto('/dev/demo?portfolio=1'),
+    ]);
+    if (!fixture.ok() || (await fixture.json())?.status !== 'ok') {
+      throw new Error('Could not load the sample investments.');
+    }
     await expect(page.getByTestId('budget-name')).toHaveText('Test Budget', {
       timeout: 60_000,
     });

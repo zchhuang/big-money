@@ -53,7 +53,7 @@ try {
       // Keep the fixture-enabled bundle separate from production builds.
       await run(
         ['workspace', '@actual-app/web', 'build:browser', '--outDir', webRoot],
-        { REACT_APP_NETLIFY: 'true' },
+        { REACT_APP_NETLIFY: 'true', PUBLIC_URL: '/' },
       );
       const { showDemo } =
         await import('../packages/desktop-client/bin/demo.mts');
