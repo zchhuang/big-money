@@ -14,7 +14,8 @@
         "bin/*.mts",
         "bin/big-money-server/cli.mts",
         "bin/generate-brand-assets.mjs",
-        "bin/setup-plaid.mjs"
+        "bin/setup-plaid.mjs",
+        "examples/verified-change/verify.mts"
       ],
       "ignoreBinaries": ["iconutil", "osascript", "pgrep", "tail"],
       "ignore": ["lage.config.js", ".claude/**", ".agents/**"]

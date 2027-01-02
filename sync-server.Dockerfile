@@ -1,7 +1,6 @@
 FROM node:24.22.1-bookworm AS deps
 
-# Install required packages
-RUN apt-get update && apt-get install -y openssl
+ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1
 
 WORKDIR /app
 
@@ -9,6 +8,9 @@ WORKDIR /app
 COPY .yarn ./.yarn
 COPY yarn.lock package.json .yarnrc.yml tsconfig.json lage.config.js ./
 COPY packages/api/package.json packages/api/package.json
+COPY packages/ci-actions/package.json packages/ci-actions/package.json
+COPY packages/cli/package.json packages/cli/package.json
+COPY packages/mobile-client/package.json packages/mobile-client/package.json
 COPY packages/component-library/package.json packages/component-library/package.json
 COPY packages/crdt/package.json packages/crdt/package.json
 COPY packages/desktop-client/package.json packages/desktop-client/package.json
@@ -21,12 +23,13 @@ COPY packages/vite-plugin-peggy/package.json packages/vite-plugin-peggy/package.
 
 COPY ./bin/package-browser ./bin/package-browser
 
-RUN yarn install
+RUN node .yarn/releases/yarn-4.17.1.cjs install --immutable
 
 FROM deps AS builder
 
 WORKDIR /app
 
+COPY .gitignore ./
 COPY packages/ ./packages/
 
 # Increase memory limit for the build process to 8GB
@@ -36,13 +39,21 @@ ENV NODE_OPTIONS=--max_old_space_size=8192
 # needs a git repo even when individual targets disable caching. .dockerignore
 # omits the real .git, so seed a throwaway repo with a single commit here.
 RUN git -c init.defaultBranch=master init -q \
-    && git -c user.email=build@docker -c user.name=docker-build add -A \
+    && git add -A \
     && git -c user.email=build@docker -c user.name=docker-build commit -qm build
 
-RUN yarn build:server
+# Preserve the translated build by default. The local quick start uses the
+# source strings so it needs no separate checkout of upstream translations.
+ARG SKIP_TRANSLATIONS=false
+RUN if [ "$SKIP_TRANSLATIONS" = true ]; then \
+      node .yarn/releases/yarn-4.17.1.cjs build:browser --skip-translations; \
+    else \
+      node .yarn/releases/yarn-4.17.1.cjs build:browser; \
+    fi \
+    && node .yarn/releases/yarn-4.17.1.cjs workspace @actual-app/sync-server build
 
 # Focus the workspaces in production mode (including @actual-app/web you just built)
-RUN yarn workspaces focus @actual-app/sync-server --production
+RUN node .yarn/releases/yarn-4.17.1.cjs workspaces focus @actual-app/sync-server --production
 
 # Remove symbolic links for @actual-app/web and @actual-app/sync-server
 RUN rm -rf ./node_modules/@actual-app/web ./node_modules/@actual-app/sync-server
@@ -72,6 +83,7 @@ COPY --from=builder /app/node_modules /app/node_modules
 COPY --from=builder /app/packages/sync-server/package.json ./
 COPY --from=builder /app/packages/sync-server/build ./build
 
+USER ${USERNAME}
 ENTRYPOINT ["/usr/bin/tini", "-g", "--"]
 EXPOSE 5006
 CMD ["node", "build/app.js"]

@@ -111,6 +111,8 @@ jobs:
         uses: ./.github/actions/setup
         with:
           download-translations: 'false'
+      - name: Check demo isolation and cleanup
+        run: yarn vitest run bin/__tests__/demo.test.ts
       - name: Test
         run: yarn test
   check-gh-actions:

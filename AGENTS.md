@@ -95,7 +95,8 @@ yarn typecheck          # run before committing
 yarn lint:fix           # oxlint + oxfmt, with auto-fix
 yarn test               # all packages via lage; runs once and exits
 yarn start              # web app only (3001); no server, so an error screen
-yarn start:test-server  # sync server + web app on localhost:5007, throwaway data
+node bin/demo.mjs       # disposable sample budget and holdings on 127.0.0.1:5007
+yarn start:test-server  # development server on port 5007, keeps test files
 yarn start:desktop      # Electron app
 ```
 
