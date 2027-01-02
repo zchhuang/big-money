@@ -2,7 +2,7 @@
 
 Based on `562931302`. This work covers public onboarding and developer tooling.
 
-- [The demo](../../../bin/demo.mjs) uses the existing browser fixtures and a
+- [The demo](../../../bin/demo.mts) uses the existing browser fixtures and a
   loopback sync process. It builds the fixture client separately and gives the
   server a temporary data root and an explicit environment. This keeps the
   visitor's regular profile, data and provider settings out of the demo.
@@ -16,13 +16,29 @@ Based on `562931302`. This work covers public onboarding and developer tooling.
 
 ## Verification
 
-A fresh checkout ran `node bin/demo.mjs --smoke` through signup, Test Budget
-and the HTMX holding. Two launcher tests passed, including an occupied port
-and cleanup after a browser error. Both Budget Check regression tests passed.
+A fresh checkout ran `node bin/demo.mts --smoke` through signup, Test Budget
+and the HTMX holding. Five launcher tests passed, covering an occupied port, browser
+failure, interrupted preparation and startup, and an unexpected server exit. Both Budget Check regression tests passed.
 The exercise passed two proposed examples, failed the intended cross-month
 case and passed all six checks with a corrected scratch copy.
 
 The Docker quick start returned UP and served Big Money as UID 1001 on an
 isolated local port. Lint, type checks, Knip, agent-file checks, PR hook tests
-and local documentation links passed. The browser run was headless. No live
-bank, production data, existing volume migration or deployment was tested.
+and local documentation links passed. Both Docker build modes served the app. A disposable named volume
+kept its test file across container replacement. No live bank, production
+data, existing volume migration or deployment was tested.
+
+## Independent review of `a9417f540`
+
+- Moved both launch scripts into the TypeScript check and verified them
+  with strict mode. Enabled Chromium sandboxing. The file switcher is
+  hidden on small screens, so the launcher now uses a desktop layout
+  during setup and restores the window size before handing over control.
+  A 960-pixel interactive run reached Wealth and removed its temporary
+  directory after the window closed.
+- Reproduced false success on cancellation and server failure. The new
+  regression cases failed on the original launcher and passed after the
+  changes. Interrupting the CLI during a disposable install stopped before
+  the next command and returned exit status 1.
+- The issue links need GitHub Issues enabled when the new forms reach the
+  default branch. Private vulnerability reporting is already enabled.

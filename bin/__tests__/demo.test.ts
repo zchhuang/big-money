@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
   existsSync,
@@ -9,6 +10,7 @@ import {
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -44,6 +46,116 @@ describe('local demo launcher', () => {
       expect(server.listening).toBe(true);
     } finally {
       server.close();
+    }
+  });
+
+  it.each(['preparation', 'startup'])(
+    'rejects an interruption during %s without opening a browser',
+    async stage => {
+      const root = mkdtempSync(join(tmpdir(), 'demo-test-'));
+      const entry = join(root, 'packages/sync-server/build/app.js');
+      const { server, port } = await reservePort();
+      server.close();
+      await once(server, 'close');
+      try {
+        mkdirSync(dirname(entry), { recursive: true });
+        writeFileSync(
+          entry,
+          `
+          console.error('starting');
+          setTimeout(() => console.log('Listening on 127.0.0.1:${port}...'), 500);
+        `,
+        );
+        // Emit inside the disposable process. On Windows kill('SIGTERM')
+        // terminates a process without letting its signal handlers run.
+        const launcher = pathToFileURL(
+          join(import.meta.dirname, '../demo-server.mts'),
+        );
+        const child = spawn(
+          process.execPath,
+          [
+            '--input-type=module',
+            '-e',
+            `
+          import { runDemo } from ${JSON.stringify(launcher.href)};
+          process.stdin.once('data', () => process.emit('SIGTERM', 'SIGTERM'));
+          await runDemo(process.cwd(), async web => {
+            console.log(web);
+            if ('${stage}' === 'preparation') {
+              console.error('preparing');
+              await new Promise(resolve => setTimeout(resolve, 500));
+            }
+            return async () => console.log('opened');
+          }, true, ${port});
+        `,
+          ],
+          { cwd: root },
+        );
+        let output = '';
+        let interrupted = false;
+        child.stdout.on('data', chunk => {
+          output += chunk;
+        });
+        child.stderr.on('data', chunk => {
+          if (
+            !interrupted &&
+            String(chunk).includes(
+              stage === 'preparation' ? 'preparing' : 'starting',
+            )
+          ) {
+            interrupted = true;
+            child.stdin.end('stop');
+          }
+        });
+        const [code] = await once(child, 'close');
+        expect(interrupted).toBe(true);
+        expect(code).toBe(1);
+        expect(output).not.toContain('opened');
+        expect(output.trim()).toMatch(/big-money-demo-/);
+        expect(existsSync(dirname(output.trim()))).toBe(false);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it('fails if the server exits while the window is open', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'demo-test-'));
+    const entry = join(root, 'packages/sync-server/build/app.js');
+    const { server, port } = await reservePort();
+    server.close();
+    await once(server, 'close');
+    let data = '';
+    try {
+      mkdirSync(dirname(entry), { recursive: true });
+      writeFileSync(
+        entry,
+        `
+        require('node:http').createServer((req, res) => {
+          res.end('closing', () => process.exit(1));
+        }).listen(${port}, '127.0.0.1', () => {
+          console.log('Listening on 127.0.0.1:${port}...');
+        });
+      `,
+      );
+      await expect(
+        runDemo(
+          root,
+          async web => {
+            data = dirname(web);
+            return async (url, _smoke, signal) => {
+              const closed = once(signal, 'abort');
+              await fetch(url);
+              await closed;
+            };
+          },
+          false,
+          port,
+        ),
+      ).rejects.toThrow('Demo server stopped unexpectedly');
+      expect(existsSync(data)).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 

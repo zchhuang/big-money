@@ -23,7 +23,7 @@ then run the demo from its root.
 ```sh
 git clone https://github.com/zchhuang/big-money.git
 cd big-money
-node bin/demo.mjs
+node bin/demo.mts
 ```
 
 Leave port 5007 free. The first run needs an internet connection to install

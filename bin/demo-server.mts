@@ -39,7 +39,7 @@ type ShowDemo = (
 
 export async function runDemo(
   root: string,
-  prepare: (webRoot: string) => Promise<ShowDemo>,
+  prepare: (webRoot: string, signal: AbortSignal) => Promise<ShowDemo>,
   smoke: boolean,
   port = 5007,
 ) {
@@ -57,8 +57,8 @@ export async function runDemo(
   process.once('SIGTERM', stop);
   try {
     const env = demoEnvironment(dir, port);
-    const showDemo = await prepare(env.ACTUAL_WEB_ROOT);
-    if (abort.signal.aborted) return;
+    const showDemo = await prepare(env.ACTUAL_WEB_ROOT, abort.signal);
+    abort.signal.throwIfAborted();
     const server = spawn(
       process.execPath,
       [join(root, 'packages/sync-server/build/app.js')],
@@ -69,7 +69,6 @@ export async function runDemo(
       },
     );
     const closed = once(server, 'close');
-    server.once('close', stop);
     const lines = createInterface({ input: server.stdout });
     try {
       // A request to /health could succeed against someone else's server.
@@ -82,6 +81,7 @@ export async function runDemo(
       const timeout = AbortSignal.timeout(60_000);
       await Promise.race([
         ready,
+        once(abort.signal, 'abort').then(() => abort.signal.throwIfAborted()),
         closed.then(() => {
           throw new Error(`Demo server could not start. Check port ${port}.`);
         }),
@@ -89,7 +89,20 @@ export async function runDemo(
           throw new Error('Demo server timed out.');
         }),
       ]);
-      await showDemo(`http://${host}:${port}`, smoke, abort.signal);
+      abort.signal.throwIfAborted();
+      // A crash also closes the window. Keep that separate from the user
+      // closing it or stopping an interactive session.
+      const onExit = () =>
+        abort.abort(new Error('Demo server stopped unexpectedly.'));
+      server.once('close', onExit);
+      try {
+        await showDemo(`http://${host}:${port}`, smoke, abort.signal);
+        if (smoke || abort.signal.reason?.name !== 'AbortError') {
+          abort.signal.throwIfAborted();
+        }
+      } finally {
+        server.off('close', onExit);
+      }
     } finally {
       lines.close();
       server.kill();

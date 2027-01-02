@@ -1,14 +1,19 @@
 import { randomBytes } from 'node:crypto';
-import { once } from 'node:events';
 
 import { chromium, expect } from '@playwright/test';
 
 import { AccountAuthPage } from '../e2e/page-models/account-auth-page.ts';
 import { PortfolioPage } from '../e2e/page-models/portfolio-page.ts';
 
-export async function showDemo(baseURL, smoke, signal) {
+export async function showDemo(
+  baseURL: string,
+  smoke: boolean,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
   const browser = await chromium.launch({
     channel: 'chromium',
+    chromiumSandbox: true,
     headless: smoke,
     args: ['--window-size=1280,840'],
     handleSIGINT: false,
@@ -24,6 +29,15 @@ export async function showDemo(baseURL, smoke, signal) {
       baseURL,
       locale: 'en-US',
       viewport: null,
+    });
+    // The file switcher is hidden at narrow widths. Emulate desktop layout
+    // only during setup, without resizing the user's window.
+    const session = await page.context().newCDPSession(page);
+    await session.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 760,
+      deviceScaleFactor: 0,
+      mobile: false,
     });
     page.setDefaultTimeout(60_000);
     const account = new AccountAuthPage(page);
@@ -54,10 +68,14 @@ export async function showDemo(baseURL, smoke, signal) {
       await new PortfolioPage(page).holding('HTMX').waitFor();
       console.log('Demo verified: Test Budget and sample holdings loaded.');
     } else {
+      await session.send('Emulation.clearDeviceMetricsOverride');
+      await session.detach();
       console.log(
         'Demo ready. Close the window or press Ctrl+C to discard this session.',
       );
-      if (!page.isClosed()) await once(page, 'close');
+      if (!page.isClosed()) {
+        await new Promise<void>(resolve => page.once('close', () => resolve()));
+      }
     }
   } finally {
     signal.removeEventListener('abort', close);
