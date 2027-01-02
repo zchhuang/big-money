@@ -9,10 +9,11 @@ export async function showDemo(
   baseURL: string,
   smoke: boolean,
   signal: AbortSignal,
+  channel: 'chromium' | 'chrome' = 'chromium',
 ) {
   signal.throwIfAborted();
   const browser = await chromium.launch({
-    channel: 'chromium',
+    channel,
     chromiumSandbox: true,
     headless: smoke,
     args: ['--window-size=1280,840'],

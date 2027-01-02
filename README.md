@@ -29,9 +29,15 @@ node bin/demo.mts
 Leave port 5007 free. Each run builds the current commit in a temporary
 checkout, so uncommitted changes stay out of the demo. Allow a few GB of
 free space and an internet connection for dependencies and Playwright's
-Chromium. The launcher starts a local server and opens **Test Budget** in a separate browser
-window. Open **Budget** to explore spending by category, or **Portfolio** to
-inspect sample holdings.
+Chromium. The launcher starts a local server and opens **Test Budget** in a
+separate browser window. Open **Budget** to explore spending by category,
+or **Portfolio** to inspect sample holdings.
+
+On Linux, the desktop must allow sandboxed Chromium and have its browser
+libraries installed. If your system restricts downloaded browsers, use
+`node bin/demo.mts --chrome` with an installed Google Chrome that your
+system allows. This skips the Chromium download and still uses a fresh
+profile. Keep the browser sandbox enabled.
 
 The demo uses a disposable local account. You need no bank login, API key,
 or AI subscription. Keep real financial data out of it. Close the window or

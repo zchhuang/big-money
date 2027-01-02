@@ -89,3 +89,13 @@ install with `TMPDIR=./.local-data` failed while linking dependencies in
 the disposable checkout. Passing absolute temporary paths to build tools
 fixed the install. The child-process regression and full browser smoke test
 passed, and the demo checkout was removed.
+
+## Independent review of `f1d8c4b9f`
+
+The fresh reviewer found no blockers. The CLI review identified long
+Windows paths and Linux sandbox policy as portability risks. The temporary
+clone now enables Git long paths locally. The optional `--chrome` flag
+uses installed Chrome with sandboxing and a separate profile. On macOS
+the temporary clone reported `core.longpaths=true` and the Chrome smoke
+test reached the expected holding with no Chromium download. Native
+Windows checkout and restricted Linux desktop policies remain unverified.

@@ -10,6 +10,7 @@ import type * as BrowserDriver from '../packages/desktop-client/bin/demo.mts';
 import { runDemo } from './demo-server.mts';
 
 const source = resolve(import.meta.dirname, '..');
+const channel = process.argv.includes('--chrome') ? 'chrome' : 'chromium';
 
 // Yarn installs in the temporary checkout. Playwright launches in this
 // process, so both must agree on the browser cache before either starts.
@@ -59,6 +60,10 @@ try {
       [
         'clone',
         '--quiet',
+        // Snapshot names can exceed Git for Windows' default path limit
+        // below the extra temporary checkout prefix.
+        '--config',
+        'core.longpaths=true',
         '--shared',
         '--no-tags',
         '--single-branch',
@@ -74,14 +79,16 @@ try {
     const run = (args: string[], env?: NodeJS.ProcessEnv) =>
       execute(process.execPath, [yarn, ...args], root, env);
     await run(['install', '--immutable']);
-    await run([
-      'workspace',
-      '@actual-app/web',
-      'playwright',
-      'install',
-      'chromium',
-      '--no-shell',
-    ]);
+    if (channel === 'chromium') {
+      await run([
+        'workspace',
+        '@actual-app/web',
+        'playwright',
+        'install',
+        'chromium',
+        '--no-shell',
+      ]);
+    }
     await run(['build:plugins-service']);
     await run(['workspace', '@actual-app/sync-server', 'build']);
     // Keep the fixture-enabled bundle separate from production builds.
@@ -93,7 +100,10 @@ try {
       resolve(root, 'packages/desktop-client/bin/demo.mts'),
     );
     const { showDemo }: typeof BrowserDriver = await import(driver.href);
-    return { root, showDemo };
+    return {
+      root,
+      showDemo: (url, smoke, signal) => showDemo(url, smoke, signal, channel),
+    };
   }, process.argv.includes('--smoke'));
 } catch (error) {
   console.error(
